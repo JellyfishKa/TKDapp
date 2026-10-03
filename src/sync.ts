@@ -1,0 +1,120 @@
+import * as Crypto from 'expo-crypto';
+import { bootstrap, changes, sendCommands } from './api';
+import { addConflict, deleteRecords, enqueue, getMeta, putMeta, readCollections, readConflicts, readOutbox, removeConflict, removeOutbox, saveProfile, storeCollections } from './local';
+import { attendanceKey, localIdFor, projectPending, resolveReferences, supersededAttendanceIds } from './offlineQueue';
+import { Bootstrap, Collections, Command, Conflict, Federation, Staff } from './types';
+
+export type AppData = { federation: Federation; staff: Staff; collections: Collections; outbox: Command[]; conflicts: Conflict[]; cursor: string; idMappings?: Record<string, string> };
+export function newCommand(type: string, payload: Record<string, unknown>, entityId?: string | number, baseVersion?: number): Command {
+  return { id: Crypto.randomUUID(), type, payload, ...(entityId === undefined ? {} : { entityId }), ...(baseVersion === undefined ? {} : { baseVersion }) };
+}
+export async function loadData(federation: Federation, staff: Staff): Promise<AppData> {
+  const [collections, outbox, conflicts, cursor] = await Promise.all([readCollections(), readOutbox(), readConflicts(), getMeta('cursor')]);
+  const locals = new Set<string>();
+  for (const command of outbox) {
+    if (command.type === 'event.create' || command.type === 'lesson.create') locals.add(localIdFor(command.id));
+    for (const reference of [command.payload.eventId, command.payload.lessonId])
+      if (typeof reference === 'string' && reference.startsWith('local:')) locals.add(reference);
+  }
+  const mappings = new Map(await Promise.all([...locals].map(async local => [local, await getMeta(`idmap:${local}`)] as const)));
+  return { federation, staff, collections: projectPending(collections, outbox, local => mappings.get(local) || null), outbox, conflicts, cursor: cursor || '0', idMappings: Object.fromEntries([...mappings].filter((entry): entry is [string, string] => entry[1] !== null)) };
+}
+export async function acceptBootstrap(data: Bootstrap): Promise<AppData> {
+  await storeCollections(data.collections, true);
+  await saveProfile(data.federation, data.staff, data.cursor);
+  return loadData(data.federation, data.staff);
+}
+export async function queueCommand(command: Command): Promise<void> { await enqueue(command); }
+let syncTail: Promise<unknown> = Promise.resolve();
+export function synchronize(base: string, token: string, previous: AppData): Promise<AppData> {
+  const next = syncTail.then(() => runSynchronization(base, token, previous));
+  syncTail = next.catch(() => {});
+  return next;
+}
+async function runSynchronization(base: string, token: string, previous: AppData): Promise<AppData> {
+  let pending = await readOutbox();
+  while (pending.length) {
+    const localLessons = [...new Set(pending.map(command => command.payload.lessonId).filter((value): value is string => typeof value === 'string' && value.startsWith('local:')))];
+    const lessonMappings = new Map(await Promise.all(localLessons.map(async local => [local, await getMeta(`idmap:${local}`)] as const)));
+    const lookupLesson = (local: string) => lessonMappings.get(local) || null;
+    const sentVersions = new Map<string, number | undefined>();
+    for (const command of pending) {
+      if (attendanceKey(command) === null) continue;
+      const sentRaw = await getMeta(`attendance-sent:${command.id}`);
+      if (sentRaw) {
+        try { sentVersions.set(command.id, JSON.parse(sentRaw).baseVersion); } catch { /* Send again with the original version. */ }
+      }
+    }
+    const superseded = supersededAttendanceIds(pending, new Set(sentVersions.keys()), lookupLesson);
+    for (const id of superseded) await removeOutbox(id);
+    pending = pending.filter(command => !superseded.includes(command.id));
+    let progressed = false;
+    for (const command of pending) {
+      const references = [command.payload.eventId, command.payload.lessonId].filter((value): value is string => typeof value === 'string' && value.startsWith('local:'));
+      const mappings = new Map(await Promise.all(references.map(async local => [local, await getMeta(`idmap:${local}`)] as const)));
+      const resolved = resolveReferences(command, local => mappings.get(local) || null);
+      if (!resolved) continue;
+      const key = attendanceKey(command, lookupLesson);
+      const appliedRaw = key === null ? null : await getMeta(`attendance-applied:${key}`);
+      let applied: { baseVersion: number; serverVersion: number } | null = null;
+      if (appliedRaw) {
+        try { applied = JSON.parse(appliedRaw); } catch { /* Ignore invalid local metadata. */ }
+      }
+      const selfVersion = !sentVersions.has(command.id) && applied && typeof command.baseVersion === 'number'
+        && Number.isInteger(applied.baseVersion) && Number.isInteger(applied.serverVersion)
+        && command.baseVersion >= applied.baseVersion && command.baseVersion < applied.serverVersion
+        ? applied.serverVersion : null;
+      const outgoing = sentVersions.has(command.id)
+        ? { ...resolved, baseVersion: sentVersions.get(command.id) }
+        : selfVersion === null ? resolved : { ...resolved, baseVersion: selfVersion };
+      if (key !== null && !sentVersions.has(command.id)) await putMeta(`attendance-sent:${command.id}`, JSON.stringify({ baseVersion: outgoing.baseVersion }));
+      const response = await sendCommands(base, token, [outgoing]);
+      const result = response.results.find(item => item.id === command.id);
+      if (!result) throw new Error('Сервер не подтвердил отправленное действие');
+      if (result.status === 'applied') {
+        if (key !== null) {
+          const serverVersion = result.serverVersion ?? result.entity?.version;
+          if (typeof serverVersion === 'number' && typeof command.baseVersion === 'number') {
+            const baseVersion = applied && applied.serverVersion === outgoing.baseVersion ? applied.baseVersion : command.baseVersion;
+            await putMeta(`attendance-applied:${key}`, JSON.stringify({ baseVersion, serverVersion }));
+          }
+        }
+        if (result.entity && (command.type === 'event.create' || command.type === 'lesson.create')) {
+          await putMeta(`idmap:${localIdFor(command.id)}`, String(result.entity.id));
+          if (command.type === 'lesson.create') lessonMappings.set(localIdFor(command.id), String(result.entity.id));
+          if (typeof command.entityId === 'string' && command.entityId.startsWith('local:'))
+            await putMeta(`idmap:${command.entityId}`, String(result.entity.id));
+          if (command.type === 'lesson.create' && typeof command.entityId === 'string' && command.entityId.startsWith('local:'))
+            lessonMappings.set(command.entityId, String(result.entity.id));
+          await storeCollections(command.type === 'event.create' ? { events: [result.entity] } : { lessons: [result.entity] });
+        } else if (result.entity && command.type === 'event.entry.create') {
+          await storeCollections({ eventEntries: [result.entity] });
+        }
+        await removeOutbox(command.id);
+      } else {
+        await addConflict({ id: command.id, command, result });
+        await removeOutbox(command.id);
+      }
+      progressed = true;
+    }
+    if (!progressed) break;
+    pending = await readOutbox();
+  }
+  const cursor = (await getMeta('cursor')) || '0';
+  const delta = await changes(base, token, cursor);
+  // The current server returns a full scoped snapshot. Replace collections it includes.
+  await storeCollections(delta.collections, true);
+  if (delta.deleted?.length) await deleteRecords(delta.deleted);
+  const federation = delta.federation || previous.federation;
+  const staff = delta.staff || previous.staff;
+  await saveProfile(federation, staff, delta.cursor);
+  return loadData(federation, staff);
+}
+export async function discardConflict(id: string): Promise<void> { await removeConflict(id); }
+export async function retryConflict(conflict: Conflict): Promise<void> {
+  const { command, result } = conflict;
+  const entityId = command.type === 'event.create' || command.type === 'lesson.create' ? command.entityId || localIdFor(command.id) : command.entityId;
+  await enqueue(newCommand(command.type, command.payload, entityId, result.serverVersion));
+  await removeConflict(conflict.id);
+}
+export { bootstrap };

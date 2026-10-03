@@ -1,0 +1,8 @@
+node_modules/
+.expo/
+android/
+ios/
+*.log
+dist/
+.expo-export-check/
+.expo-check/

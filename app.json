@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "TKDapp",
+    "slug": "tkdapp",
+    "scheme": "tkdapp",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": { "package": "ru.tkdapp.staff", "permissions": ["CAMERA"] },
+    "ios": { "bundleIdentifier": "ru.tkdapp.staff", "supportsTablet": true },
+    "plugins": [
+      ["expo-sqlite", { "useSQLCipher": true }],
+      ["expo-camera", { "cameraPermission": "Разрешите сканирование QR-кода федерации", "recordAudioAndroid": false }],
+      ["expo-secure-store", { "configureAndroidBackup": true }]
+    ]
+  }
+}
