@@ -7,7 +7,9 @@ export function normalizeServerUrl(input: string): string {
     const decoded = JSON.parse(trimmed) as { serverUrl?: string; url?: string };
     candidate = decoded.serverUrl || decoded.url || candidate;
   } catch { /* invite may be a plain URL */ }
-  const url = new URL(candidate);
+  let url: URL;
+  try { url = new URL(candidate); }
+  catch { throw new Error('Введите полный адрес сервера, например https://tkdrm.ru'); }
   const local = ['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('Адрес федерации должен использовать HTTPS');
   if (url.username || url.password) throw new Error('Адрес федерации не должен содержать пароль');
