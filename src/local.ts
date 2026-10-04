@@ -63,18 +63,30 @@ export async function getMeta(key: string): Promise<string | null> {
 export async function putMeta(key: string, value: string): Promise<void> { await (await openLocal()).runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', key, value); }
 export async function deleteMeta(key: string): Promise<void> { await (await openLocal()).runAsync('DELETE FROM meta WHERE key = ?', key); }
 export async function storeCollections(collections: Collections, replace = false): Promise<void> {
-  const db = await openLocal();
-  await db.withExclusiveTransactionAsync(async tx => {
-    for (const name of COLLECTION_NAMES) {
-      const rows = collections[name];
-      if (!rows) continue;
-      if (replace) await tx.runAsync('DELETE FROM records WHERE collection = ?', name);
-      for (const raw of rows) {
-        const row = normalizeRow(name, raw);
-        await tx.runAsync('INSERT OR REPLACE INTO records(collection,id,data) VALUES(?,?,?)', name, String(row.id), JSON.stringify(row));
+  await openLocal();
+  const key = await SecureStore.getItemAsync(KEY);
+  if (!key) throw new Error('Ключ локальной базы недоступен');
+  // Expo's exclusive transaction opens another connection, which has no SQLCipher key.
+  const tx = await SQLite.openDatabaseAsync('tkdapp.db', { useNewConnection: true });
+  try {
+    await tx.execAsync(`PRAGMA key = '${key}';`);
+    await tx.execAsync('BEGIN IMMEDIATE');
+    try {
+      for (const name of COLLECTION_NAMES) {
+        const rows = collections[name];
+        if (!rows) continue;
+        if (replace) await tx.runAsync('DELETE FROM records WHERE collection = ?', name);
+        for (const raw of rows) {
+          const row = normalizeRow(name, raw);
+          await tx.runAsync('INSERT OR REPLACE INTO records(collection,id,data) VALUES(?,?,?)', name, String(row.id), JSON.stringify(row));
+        }
       }
+      await tx.execAsync('COMMIT');
+    } catch (error) {
+      try { await tx.execAsync('ROLLBACK'); } catch { /* Preserve the failing write. */ }
+      throw error;
     }
-  });
+  } finally { await tx.closeAsync(); }
 }
 export function normalizeRow(name: CollectionName, raw: Entity): Entity {
   const row: Entity = { ...raw };

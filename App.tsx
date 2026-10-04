@@ -103,7 +103,8 @@ export default function App() {
       setServer(session.base);
       await openLocal();
       const profile = await readProfile();
-      if (profile) setData(await loadData(profile.federation, profile.staff));
+      if (!profile) { setPhase('login'); return; }
+      setData(await loadData(profile.federation, profile.staff));
       setPhase(await hasPin() ? 'pin' : 'setupPin');
     } catch (error) { setOnlineError(asText((error as Error).message)); setPhase('connect'); }
   })(); }, []);
@@ -135,9 +136,9 @@ export default function App() {
     try {
       const auth = await login(server, email.trim(), password);
       await openLocal();
-      await saveSession(server, auth.token, auth.refreshToken);
       const snapshot = await bootstrap(server, auth.token);
       setData(await acceptBootstrap(snapshot));
+      await saveSession(server, auth.token, auth.refreshToken);
       setPassword(''); setPhase('setupPin');
     } catch (error) { setOnlineError(asText((error as Error).message)); }
     finally { setBusy(false); }
