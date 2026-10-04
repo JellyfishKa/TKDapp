@@ -1,3 +1,4 @@
+import { foregroundOn } from './theme';
 import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { createClub, createGroup, createInvite, createPoint, createSchedule, grantClub, grantGroup, listStaff, StaffSummary } from './api';
@@ -55,9 +56,9 @@ export function OrganizationSetup({ base, role, collections, accent, onChanged }
     } catch (e) { setError(asText((e as Error).message)); }
     finally { setBusy(false); }
   }
-  const choose = (items: Entity[], chosen: string, onChoose: (value: string) => void) => <ScrollView horizontal style={s.choices}>{items.map(item => <Pressable key={asText(item.id)} onPress={() => onChoose(asText(item.id))} style={[s.choice, sameId(item.id, chosen) && { backgroundColor: accent }]}><Text style={[s.choiceText, sameId(item.id, chosen) && s.chosenText]}>{entityName(item)}</Text></Pressable>)}</ScrollView>;
+  const choose = (items: Entity[], chosen: string, onChoose: (value: string) => void) => <ScrollView horizontal style={s.choices}>{items.map(item => <Pressable key={asText(item.id)} onPress={() => onChoose(asText(item.id))} style={[s.choice, sameId(item.id, chosen) && { backgroundColor: accent }]}><Text style={[s.choiceText, sameId(item.id, chosen) && [s.chosenText, { color: foregroundOn(accent) }]]}>{entityName(item)}</Text></Pressable>)}</ScrollView>;
   const input = (label: string, value: string, onChange: (value: string) => void, placeholder = '') => <View style={s.field}><Text style={s.label}>{label}</Text><TextInput style={s.input} value={value} onChangeText={onChange} placeholder={placeholder} autoCapitalize="sentences" /></View>;
-  const button = (title: string, onPress: () => void, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={onPress} style={[s.button, { backgroundColor: accent }, (busy || disabled) && s.disabled]}><Text style={s.buttonText}>{title}</Text></Pressable>;
+  const button = (title: string, onPress: () => void, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={onPress} style={[s.button, { backgroundColor: accent }, (busy || disabled) && s.disabled]}><Text style={[s.buttonText, { color: foregroundOn(accent) }]}>{title}</Text></Pressable>;
 
   return <View style={s.container}>
     <Text style={s.title}>Настройка занятий</Text>

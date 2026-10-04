@@ -1,3 +1,4 @@
+import { foregroundOn } from './theme';
 import React, { useEffect, useRef, useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -81,7 +82,7 @@ export function EventBilling({ collections, accent, onChanged }: { collections: 
     } catch (e) { setError(asText((e as Error).message)); }
     finally { busyLock.current = false; setBusy(false); }
   }
-  const button = (title: string, onPress: () => void, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={onPress} style={[s.button, { backgroundColor: accent }, (busy || disabled) && s.disabled]}><Text style={s.buttonText}>{title}</Text></Pressable>;
+  const button = (title: string, onPress: () => void, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={onPress} style={[s.button, { backgroundColor: accent }, (busy || disabled) && s.disabled]}><Text style={[s.buttonText, { color: foregroundOn(accent) }]}>{title}</Text></Pressable>;
 
   return <View style={s.container}>
     <Text style={s.title}>Расходы на мероприятия</Text>
@@ -91,9 +92,9 @@ export function EventBilling({ collections, accent, onChanged }: { collections: 
       <ScrollView horizontal style={s.choices}>{entries.map(entry => {
         const athlete = athletes.find(item => sameId(item.id, entry.athleteId));
         const event = events.find(item => sameId(item.id, entry.eventId));
-        return <Pressable key={asText(entry.id)} onPress={() => { setEntryId(asText(entry.id)); resetKey(); }} style={[s.choice, sameId(entry.id, selectedEntry?.id) && { backgroundColor: accent }]}><Text style={[s.choiceText, sameId(entry.id, selectedEntry?.id) && s.chosenText]}>{entityName(athlete || { id: entry.athleteId as string })} · {entityName(event || { id: entry.eventId as string })}</Text></Pressable>;
+        return <Pressable key={asText(entry.id)} onPress={() => { setEntryId(asText(entry.id)); resetKey(); }} style={[s.choice, sameId(entry.id, selectedEntry?.id) && { backgroundColor: accent }]}><Text style={[s.choiceText, sameId(entry.id, selectedEntry?.id) && [s.chosenText, { color: foregroundOn(accent) }]]}>{entityName(athlete || { id: entry.athleteId as string })} · {entityName(event || { id: entry.eventId as string })}</Text></Pressable>;
       })}</ScrollView>
-      <Text style={s.label}>Вид расхода</Text><ScrollView horizontal style={s.choices}>{kinds.map(value => <Pressable key={value} onPress={() => { setKind(value); resetKey(); }} style={[s.choice, value === selectedKind && { backgroundColor: accent }]}><Text style={[s.choiceText, value === selectedKind && s.chosenText]}>{kindLabels[value]}</Text></Pressable>)}</ScrollView>
+      <Text style={s.label}>Вид расхода</Text><ScrollView horizontal style={s.choices}>{kinds.map(value => <Pressable key={value} onPress={() => { setKind(value); resetKey(); }} style={[s.choice, value === selectedKind && { backgroundColor: accent }]}><Text style={[s.choiceText, value === selectedKind && [s.chosenText, { color: foregroundOn(accent) }]]}>{kindLabels[value]}</Text></Pressable>)}</ScrollView>
       <Text style={s.label}>Сумма, ₽</Text><TextInput style={s.input} value={amount} onChangeText={value => { setAmount(value); resetKey(); }} keyboardType="decimal-pad" placeholder="1500,00" />
       <Text style={s.label}>Оплатить до (ГГГГ-ММ-ДД), необязательно</Text><TextInput style={s.input} value={dueDate} onChangeText={value => { setDueDate(value); resetKey(); }} placeholder="2026-11-15" />
       {alreadyHasBaseCharge ? <Text style={s.help}>Начисление за участие уже есть у этой заявки.</Text> : null}

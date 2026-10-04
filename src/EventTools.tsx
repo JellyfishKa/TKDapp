@@ -1,3 +1,4 @@
+import { foregroundOn } from './theme';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { getSession, saveSession } from './local';
@@ -38,7 +39,7 @@ export function EventTools({ event, accent, onUpdate }: { event: Entity; accent:
     setDeadline(savedDeadline && !Number.isNaN(savedDeadline.getTime()) ? `${savedDeadline.getFullYear()}-${String(savedDeadline.getMonth() + 1).padStart(2, '0')}-${String(savedDeadline.getDate()).padStart(2, '0')}` : '');
     setPaymentRequired(event.paymentRequired === true);
   }, [event.id, event.version]);
-  const button = (label: string, action: () => void, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={action} style={[s.button, { backgroundColor: accent }, (busy || disabled) && s.disabled]}><Text style={s.buttonText}>{label}</Text></Pressable>;
+  const button = (label: string, action: () => void, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={action} style={[s.button, { backgroundColor: accent }, (busy || disabled) && s.disabled]}><Text style={[s.buttonText, { color: foregroundOn(accent) }]}>{label}</Text></Pressable>;
   const field = (label: string, value: string, onChangeText: (value: string) => void) => <View style={s.field}><Text style={s.label}>{label}</Text><TextInput style={s.input} value={value} onChangeText={onChangeText} /></View>;
   async function save() {
     if (busy) return;
@@ -91,10 +92,10 @@ export function PeriodReports({ accent }: { accent: string }) {
     finally { setBusy(false); }
   }
   return <View style={s.container}><Text style={s.title}>Сводный отчёт XLSX</Text><Text style={s.help}>Год сезона — год его начала в сентябре. Для весеннего периода укажите год января.</Text>
-    <View style={s.periods}>{([['month','Месяц'],['autumn','Сен–дек'],['spring','Янв–май'],['season','Сезон']] as const).map(([value,label]) => <Pressable key={value} onPress={() => { setKind(value); setYear(String(defaultReportYear(value, new Date()))); }} style={[s.period, kind === value && { backgroundColor: accent }]}><Text style={[s.periodText, kind === value && { color: '#fff' }]}>{label}</Text></Pressable>)}</View>
+    <View style={s.periods}>{([['month','Месяц'],['autumn','Сен–дек'],['spring','Янв–май'],['season','Сезон']] as const).map(([value,label]) => <Pressable key={value} onPress={() => { setKind(value); setYear(String(defaultReportYear(value, new Date()))); }} style={[s.period, kind === value && { backgroundColor: accent }]}><Text style={[s.periodText, kind === value && { color: foregroundOn(accent) }]}>{label}</Text></Pressable>)}</View>
     <Text style={s.label}>Год</Text><TextInput style={s.input} value={year} onChangeText={setYear} keyboardType="numeric" />
     {kind === 'month' ? <><Text style={s.label}>Номер месяца</Text><TextInput style={s.input} value={month} onChangeText={setMonth} keyboardType="numeric" /></> : null}
-    <Pressable accessibilityRole="button" disabled={busy} onPress={() => void exportPeriod()} style={[s.button, { backgroundColor: accent }, busy && s.disabled]}><Text style={s.buttonText}>{busy ? 'Формируем…' : 'Выгрузить отчёт'}</Text></Pressable>
+    <Pressable accessibilityRole="button" disabled={busy} onPress={() => void exportPeriod()} style={[s.button, { backgroundColor: accent }, busy && s.disabled]}><Text style={[s.buttonText, { color: foregroundOn(accent) }]}>{busy ? 'Формируем…' : 'Выгрузить отчёт'}</Text></Pressable>
     {error ? <Text style={s.error}>{error}</Text> : null}
   </View>;
 }

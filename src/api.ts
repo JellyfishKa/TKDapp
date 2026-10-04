@@ -14,15 +14,19 @@ export function normalizeServerUrl(input: string): string {
   return url.origin + url.pathname.replace(/\/$/, '');
 }
 
-async function request<T>(base: string, path: string, token?: string, body?: unknown): Promise<T> {
+async function request<T>(base: string, path: string, token?: string, body?: unknown, method?: 'GET' | 'POST' | 'PATCH'): Promise<T> {
   const response = await fetch(base + path, {
-    method: body === undefined ? 'GET' : 'POST',
+    method: method || (body === undefined ? 'GET' : 'POST'),
     headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = await response.json().catch(() => ({}));
   if (!response.ok) { const error = new Error(json.error || json.message || `Ошибка сервера (${response.status})`) as Error & { status?: number }; error.status = response.status; throw error; }
   return json as T;
+}
+export async function updateFederationTheme(base: string, token: string, name: string, logoUrl: string, primaryColor: string, secondaryColor: string): Promise<Federation> {
+  const result = await request<{ name: string; logo_url: string | null; primary_color: string; secondary_color: string }>(base, '/api/mobile/federation/theme', token, { name, logoUrl, primaryColor, secondaryColor }, 'PATCH');
+  return { name: result.name, logoUrl: result.logo_url, primaryColor: result.primary_color, secondaryColor: result.secondary_color };
 }
 
 export async function login(base: string, email: string, password: string): Promise<{ token: string; refreshToken: string; staff: Staff }> {
