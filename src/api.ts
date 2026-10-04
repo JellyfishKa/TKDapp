@@ -28,6 +28,34 @@ async function request<T>(base: string, path: string, token?: string, body?: unk
 export async function login(base: string, email: string, password: string): Promise<{ token: string; refreshToken: string; staff: Staff }> {
   return request(base, '/api/mobile/login', undefined, { email, password });
 }
+export async function acceptInvite(base: string, token: string, password: string): Promise<{ staffId: number }> {
+  return request(base, '/api/mobile/invites/accept', undefined, { token, password });
+}
+export async function createClub(base: string, token: string, name: string): Promise<{ id: number }> {
+  return request(base, '/api/mobile/clubs', token, { name });
+}
+export async function createPoint(base: string, token: string, clubId: string | number, name: string, address: string): Promise<{ id: number }> {
+  return request(base, '/api/mobile/points', token, { clubId, name, address });
+}
+export async function createGroup(base: string, token: string, pointId: string | number, name: string): Promise<{ id: number }> {
+  return request(base, '/api/mobile/groups', token, { pointId, name });
+}
+export async function createSchedule(base: string, token: string, groupId: string | number, weekday: number, startsTime: string, durationMinutes: number): Promise<void> {
+  return request(base, '/api/mobile/schedules', token, { groupId, weekday, startsTime, durationMinutes });
+}
+export type StaffSummary = { id: number; full_name: string; email: string; role: 'coach' | 'club_leader' | 'federation_admin'; active: boolean };
+export async function listStaff(base: string, token: string): Promise<StaffSummary[]> {
+  return request(base, '/api/mobile/staff', token);
+}
+export async function createInvite(base: string, token: string, fullName: string, email: string, role: StaffSummary['role']): Promise<{ token: string; expiresInHours: number }> {
+  return request(base, '/api/mobile/invites', token, { fullName, email, role });
+}
+export async function grantClub(base: string, token: string, staffId: number, clubId: string | number): Promise<void> {
+  return request(base, `/api/mobile/staff/${staffId}/clubs/${clubId}`, token, {});
+}
+export async function grantGroup(base: string, token: string, staffId: number, groupId: string | number): Promise<void> {
+  return request(base, `/api/mobile/staff/${staffId}/groups/${groupId}`, token, {});
+}
 export async function refreshToken(base: string, refresh: string): Promise<{ token: string }> { return request(base, '/api/mobile/refresh', undefined, { refreshToken: refresh }); }
 export async function bootstrap(base: string, token: string): Promise<Bootstrap> {
   return request(base, '/api/mobile/bootstrap', token);
