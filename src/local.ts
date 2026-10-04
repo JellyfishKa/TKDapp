@@ -61,6 +61,7 @@ export async function getMeta(key: string): Promise<string | null> {
   return row?.value ?? null;
 }
 export async function putMeta(key: string, value: string): Promise<void> { await (await openLocal()).runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', key, value); }
+export async function deleteMeta(key: string): Promise<void> { await (await openLocal()).runAsync('DELETE FROM meta WHERE key = ?', key); }
 export async function storeCollections(collections: Collections, replace = false): Promise<void> {
   const db = await openLocal();
   await db.withExclusiveTransactionAsync(async tx => {

@@ -1,4 +1,4 @@
-import { Bootstrap, Command, Collections, Federation, Staff, SyncResponse } from './types';
+import { Bootstrap, Command, Collections, Entity, Federation, Staff, SyncResponse } from './types';
 
 export function normalizeServerUrl(input: string): string {
   const trimmed = input.trim();
@@ -55,6 +55,12 @@ export async function grantClub(base: string, token: string, staffId: number, cl
 }
 export async function grantGroup(base: string, token: string, staffId: number, groupId: string | number): Promise<void> {
   return request(base, `/api/mobile/staff/${staffId}/groups/${groupId}`, token, {});
+}
+export async function createEventCharge(base: string, token: string, entryId: number, kind: 'event' | 'camp' | 'travel' | 'lodging', amountKopecks: number, requestKey: string, dueAt?: string): Promise<{ data: Entity }> {
+  return request(base, `/api/mobile/events/entries/${entryId}/charges`, token, { kind, amountKopecks, requestKey, ...(dueAt ? { dueAt } : {}) });
+}
+export async function remindEventCharge(base: string, token: string, chargeId: number): Promise<{ data: { balanceKopecks: number; recipients?: Array<{ status: string; error?: string }> } }> {
+  return request(base, `/api/mobile/events/charges/${chargeId}/remind`, token, {});
 }
 export async function refreshToken(base: string, refresh: string): Promise<{ token: string }> { return request(base, '/api/mobile/refresh', undefined, { refreshToken: refresh }); }
 export async function bootstrap(base: string, token: string): Promise<Bootstrap> {

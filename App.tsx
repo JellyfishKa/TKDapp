@@ -4,6 +4,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { acceptInvite, guardianLinkCode, inviteGuardian, login, normalizeServerUrl, refreshToken } from './src/api';
 import { OrganizationSetup } from './src/OrganizationSetup';
+import { EventBilling } from './src/EventBilling';
 import { checkPin, clearAccount, getMeta, getSession, hasPin, openLocal, readProfile, savePin, saveSession } from './src/local';
 import { localIdFor, pendingAttendanceFor } from './src/offlineQueue';
 import { acceptBootstrap, AppData, bootstrap, discardConflict, loadData, newCommand, queueCommand, retryConflict, synchronize } from './src/sync';
@@ -251,6 +252,7 @@ export default function App() {
       <Text style={styles.pageTitle}>Оплаты</Text>
       <Text style={styles.pageLead}>Суммы начислений сохранены по тарифу, действовавшему при оформлении.</Text>
       <View style={styles.summary}><Text style={styles.summaryLabel}>Подтверждённый остаток</Text><Text style={styles.summaryAmount}>{money(charges.filter(c => !c.reconciliationRequired).reduce((n, c) => n + Math.max(0, Number(c.amountKopecks || 0) - Number(c.paidKopecks || 0)), 0) / 100)}</Text></View>
+      {data ? <EventBilling collections={collections} accent={accent} onChanged={async () => { await refresh(data); }} /> : null}
       {charges.length ? charges.map(c => {
         const athlete = athletes.find(a => sameId(a.id, c.athleteId));
         const due = Math.max(0, Number(c.amountKopecks || 0) - Number(c.paidKopecks || 0));
