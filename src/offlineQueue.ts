@@ -2,6 +2,15 @@ import { sameId, type Collections, type Command, type Entity, type Staff } from 
 
 export function localIdFor(commandId: string): string { return `local:${commandId}`; }
 
+/** Payload keys of athlete.profile.update (= PROFILE_FIELDS of the server and of src/register/profileRules). */
+const PROFILE_KEYS = ['lastName', 'firstName', 'patronymic', 'sex', 'sportsPassportNo', 'sportRank', 'sportRankDate', 'department',
+  'weightKg', 'weightMeasuredOn', 'medicalValidUntil', 'insuranceValidUntil'] as const;
+/** The phone's local calendar day, 'YYYY-MM-DD'. */
+function localToday(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 export function canonicalLessonId(lessonId: unknown, lookup: (localId: string) => string | number | null = () => null): string {
   const value = String(lessonId);
   return value.startsWith('local:') ? String(lookup(value) ?? value) : value;
@@ -71,6 +80,25 @@ export function projectPending(collections: Collections, commands: Command[], lo
         ? { homePointId: command.payload.pointId ?? null }
         : Object.fromEntries((['fullName', 'birthDate', 'status', 'inactiveFrom'] as const).filter(key => key in command.payload).map(key => [key, command.payload[key]]));
       projected.athletes = (projected.athletes || []).map(athlete => sameId(athlete.id, athleteId) ? { ...athlete, ...changes, pendingSync: true } : athlete);
+    } else if (command.type === 'athlete.profile.update') {
+      // Partial register patch; the same derived rules as the server (services/athleteProfile.js).
+      const athleteId = command.payload.athleteId ?? command.entityId;
+      const changes: Record<string, unknown> = Object.fromEntries(PROFILE_KEYS.filter(key => key in command.payload).map(key => [key, command.payload[key] === '' ? null : command.payload[key]]));
+      // A weight without a date was measured today; clearing the weight clears its date; no rank (НЕТ) has no date.
+      if ('weightKg' in changes && !('weightMeasuredOn' in changes)) changes.weightMeasuredOn = changes.weightKg == null ? null : localToday();
+      if (changes.weightKg === null) changes.weightMeasuredOn = null;
+      if ('sportRank' in changes && (changes.sportRank == null || changes.sportRank === 'НЕТ')) changes.sportRankDate = null;
+      projected.athletes = (projected.athletes || []).map(athlete => sameId(athlete.id, athleteId) ? { ...athlete, ...changes, pendingSync: true } : athlete);
+    } else if (command.type === 'athlete.grade.record') {
+      if (lookup(localIdFor(command.id)) !== null) continue;
+      const { athleteId, grade, examDate, examiner, note } = command.payload;
+      projected.athleteGrades = [...(projected.athleteGrades || []), {
+        id: localIdFor(command.id), athleteId, grade, examDate, examiner: examiner ?? null, note: note ?? null,
+        recordedBy: actor?.id ?? null, recordedByName: actor?.fullName ?? null, voided: false, pendingSync: true,
+      }];
+    } else if (command.type === 'athlete.grade.void') {
+      projected.athleteGrades = (projected.athleteGrades || []).map(grade => sameId(grade.id, command.payload.gradeId)
+        ? { ...grade, voided: true, voidReason: command.payload.reason ?? null, pendingSync: true } : grade);
     } else if (command.type === 'event.create') {
       if (lookup(localIdFor(command.id)) !== null) continue;
       const event: Entity = { ...command.payload, id: localIdFor(command.id), version: 0, pendingSync: true };

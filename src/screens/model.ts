@@ -35,6 +35,10 @@ export function commandLabel(type: string): string {
     'charge.settle': 'Приём оплаты',
     'monthly.payment': 'Оплата абонемента',
     'settlement.void': 'Отмена записи об оплате',
+    'equipment.sale': 'Продажа экипировки',
+    'athlete.profile.update': 'Данные спортсмена для ведомости',
+    'athlete.grade.record': 'Запись об аттестации',
+    'athlete.grade.void': 'Отмена записи об аттестации',
   };
   return labels[type] || type;
 }

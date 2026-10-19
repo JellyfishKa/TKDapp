@@ -11,6 +11,9 @@ import { BackHandler } from 'react-native';
  *   navigate({ name: 'reports' });                  // «Отчёты» (month report on the phone)
  *   navigate({ name: 'addAthlete' });               // «Новый спортсмен» wizard
  *   navigate({ name: 'unassigned' });               // «Не распределены»
+ *   navigate({ name: 'register' });                 // «Ведомость спортсменов»
+ *   navigate({ name: 'athleteProfile', athleteId: 42 }); // «Профиль и аттестация»
+ *   navigate({ name: 'appVersionAdmin' });          // «Обновление приложения» (admin)
  *   back();                                         // pop; no-op on an empty stack
  *   reset();                                        // drop every pushed screen (e.g. on sign-out)
  *
@@ -29,6 +32,12 @@ export type Route =
   | { name: 'equipmentSale'; athleteId?: string | number }
   | { name: 'addAthlete'; pointId?: string; groupId?: string }
   | { name: 'unassigned' }
+  /** «Ведомость спортсменов» (draw-sheet data); coaches see their active members. */
+  | { name: 'register' }
+  /** Register profile and attestations of one athlete (from the athlete card). */
+  | { name: 'athleteProfile'; athleteId: string | number }
+  /** «Обновление приложения» (federation administrator). */
+  | { name: 'appVersionAdmin' }
   | { name: 'staff' }
   | { name: 'reports' }
   | { name: 'federationReports' }

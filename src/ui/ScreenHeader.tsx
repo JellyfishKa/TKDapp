@@ -12,7 +12,7 @@ export function ScreenHeader({ title, purpose, onBack, right }: { title: string;
   const { accent } = useUiTheme();
   const color = readableAccent(accent);
   return <View style={s.wrap}>
-    {onBack ? <Pressable accessibilityRole="button" accessibilityLabel="Назад" hitSlop={4} onPress={onBack} style={({ pressed }) => [s.back, pressed && { backgroundColor: colors.page }]}>
+    {onBack ? <Pressable testID="header-back" accessibilityRole="button" accessibilityLabel="Назад" hitSlop={4} onPress={onBack} style={({ pressed }) => [s.back, pressed && { backgroundColor: colors.page }]}>
       <Text importantForAccessibility="no" style={[s.chevron, { color }]}>‹</Text>
       <Text importantForAccessibility="no" style={[s.backText, { color }]}>Назад</Text>
     </Pressable> : null}

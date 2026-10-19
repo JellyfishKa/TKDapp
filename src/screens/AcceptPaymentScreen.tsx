@@ -89,10 +89,10 @@ export function AcceptPaymentScreen({ athleteId, initialPeriod, collections, rol
     {done ? <Notice tone="success" title="Оплата сохранена" detail={done} /> : null}
     {paidUp ? <Notice tone="info" title={`Абонемент за ${periodLabel(period)} оплачен`} detail="Чтобы принять оплату за другой месяц, выберите его кнопками выше." /> : <>
       {halls.length > 1 ? <Chips label="Зал" items={halls.map(p => ({ value: id(p), label: entityName(p) }))} value={hall} onChange={value => { setHall(value); setError(''); }} /> : null}
-      <Field label="Сумма, ₽" value={amount} onChangeText={text => { setAmount(text); setError(''); setDone(''); }} keyboardType="decimal-pad" placeholder="2750" error={error || undefined} />
-      <Chips label="Как оплатили" items={[{ value: 'cash' as const, label: 'Наличные' }, { value: 'transfer' as const, label: 'Перевод' }]} value={method} onChange={setMethod} />
+      <Field testID="accept-payment-amount" label="Сумма, ₽" value={amount} onChangeText={text => { setAmount(text); setError(''); setDone(''); }} keyboardType="decimal-pad" placeholder="2750" error={error || undefined} />
+      <Chips label="Как оплатили" items={[{ value: 'cash' as const, label: 'Наличные', testID: 'accept-payment-method-cash' }, { value: 'transfer' as const, label: 'Перевод', testID: 'accept-payment-method-transfer' }]} value={method} onChange={setMethod} />
       <View style={{ marginTop: space.l }}>
-        <Button title={busy ? 'Сохраняем…' : 'Принять оплату'} large disabled={busy} onPress={submit} accessibilityHint={`Спросит подтверждение и запишет оплату за ${periodLabel(period)}`} />
+        <Button testID="accept-payment-submit" title={busy ? 'Сохраняем…' : 'Принять оплату'} large disabled={busy} onPress={submit} accessibilityHint={`Спросит подтверждение и запишет оплату за ${periodLabel(period)}`} />
         <Button title="Готово" kind="quiet" onPress={onBack} />
       </View>
     </>}

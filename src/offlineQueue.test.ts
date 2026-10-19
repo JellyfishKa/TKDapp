@@ -154,3 +154,29 @@ describe('pending athlete edits', () => {
     expect(projectPending({ athletes }, [clear]).athletes?.[0]).toMatchObject({ homePointId: null, pendingSync: true });
   });
 });
+
+describe('offline athlete register (0.3.0)', () => {
+  const athletes = [{ id: 7, fullName: 'Иванов Пётр', sportRank: 'II разряд', sportRankDate: '2025-05-10', weightKg: 38, weightMeasuredOn: '2026-01-10', version: 3 }];
+  const staff = { id: 12, fullName: 'Тренер Тестов', role: 'coach' as const };
+
+  it('applies a profile patch with the server rules for weight date and rank НЕТ', () => {
+    const weight: Command = { id: 'p1', type: 'athlete.profile.update', payload: { athleteId: 7, weightKg: 40 }, baseVersion: 3 };
+    const row = projectPending({ athletes }, [weight]).athletes?.[0];
+    expect(row).toMatchObject({ weightKg: 40, fullName: 'Иванов Пётр', pendingSync: true });
+    expect(row?.weightMeasuredOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(row?.weightMeasuredOn).not.toBe('2026-01-10');
+    const cleared: Command = { id: 'p2', type: 'athlete.profile.update', payload: { athleteId: 7, weightKg: null, sportRank: 'НЕТ' }, baseVersion: 3 };
+    expect(projectPending({ athletes }, [cleared]).athletes?.[0]).toMatchObject({ weightKg: null, weightMeasuredOn: null, sportRank: 'НЕТ', sportRankDate: null });
+  });
+
+  it('shows a recorded grade at once and voids a synced one', () => {
+    const record: Command = { id: 'g1', type: 'athlete.grade.record', payload: { athleteId: 7, grade: '8 гуп', examDate: '2026-05-20' } };
+    const recorded = projectPending({ athletes, athleteGrades: [] }, [record], () => null, staff as never).athleteGrades;
+    expect(recorded).toEqual([expect.objectContaining({ id: localIdFor('g1'), athleteId: 7, grade: '8 гуп', recordedByName: 'Тренер Тестов', voided: false, pendingSync: true })]);
+    // Already on the server (the snapshot has it): not duplicated.
+    expect(projectPending({ athleteGrades: [] }, [record], () => 55).athleteGrades).toEqual([]);
+    const voiding: Command = { id: 'g2', type: 'athlete.grade.void', payload: { gradeId: 15, reason: 'Ошибка ввода' } };
+    expect(projectPending({ athleteGrades: [{ id: 15, grade: '7 гуп', voided: false }] }, [voiding]).athleteGrades?.[0])
+      .toMatchObject({ voided: true, voidReason: 'Ошибка ввода', pendingSync: true });
+  });
+});

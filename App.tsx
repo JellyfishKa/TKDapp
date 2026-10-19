@@ -28,11 +28,15 @@ import { ReportsScreen } from './src/schedule/ReportsScreen';
 import { EntryForms } from './src/screens/EntryForms';
 import { AcceptPaymentScreen } from './src/screens/AcceptPaymentScreen';
 import { EquipmentSaleScreen } from './src/screens/EquipmentSaleScreen';
+import { AthleteProfileForm } from './src/register/AthleteProfileForm';
+import { RegisterScreen } from './src/register/RegisterScreen';
+import { AppUpdateBanner } from './src/AppUpdateBanner';
+import { AppVersionAdmin } from './src/AppVersionAdmin';
 import { selectAttendance } from './src/screens/model';
 import type { FormInit, FormKind } from './src/screens/shared';
 
 /** Route screens that bring their own ScrollView and header; the overlay must not wrap them in another one. */
-const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance']);
+const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile']);
 /** The silent sync after taps waits this long after the last tap, so a burst of taps is sent in one sync. */
 const SILENT_REFRESH_DELAY_MS = 1800;
 /** Message shown (and thrown to the caller) when a change could not be written to the phone's database. */
@@ -321,11 +325,18 @@ function AppContent() {
         onLogout={() => void signOutOfAccount()} onSendAndLogout={() => void sendThenSignOut()} onBack={nav.back} />;
       case 'staff': return <StaffScreen base={server} role={data.staff.role} collections={data.collections} accent={accent} staffId={data.staff.id} onChanged={async () => { await refresh(data); }} onBack={nav.back} />;
       case 'athlete': return <AthleteCard key={String(route.athleteId)} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
-        onRequestVkCode={familyId => void showLinkCode(familyId)} onOpenGroupAssignment={() => { nav.reset(); setTab('athletes'); }} />;
+        onRequestVkCode={familyId => void showLinkCode(familyId)} onOpenGroupAssignment={() => { nav.reset(); setTab('athletes'); }}
+        onOpenProfile={athleteId => nav.navigate({ name: 'athleteProfile', athleteId })} />;
       case 'acceptPayment': return <AcceptPaymentScreen key={`${route.athleteId}:${route.period || ''}`} athleteId={route.athleteId} initialPeriod={route.period} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />;
       case 'equipmentSale': return <EquipmentSaleScreen key={String(route.athleteId ?? '')} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />;
       case 'addAthlete': return <AddAthleteWizard collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onDone={nav.back} onCancel={nav.back} initialPointId={route.pointId} initialGroupId={route.groupId} />;
       case 'unassigned': return <UnassignedAthletes collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onOpenAthlete={athleteId => nav.navigate({ name: 'athlete', athleteId })} onBack={nav.back} />;
+      case 'register': return <RegisterScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} staffId={data.staff.id} onBack={nav.back} />;
+      case 'athleteProfile': {
+        const athlete = (data.collections.athletes || []).find(row => sameId(row.id, route.athleteId));
+        return athlete ? <AthleteProfileForm key={String(route.athleteId)} athlete={athlete} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} staffId={data.staff.id} onBack={nav.back} /> : null;
+      }
+      case 'appVersionAdmin': return <AppVersionAdmin base={server} onBack={nav.back} />;
       default: return null;
     }
   }
@@ -353,6 +364,8 @@ function AppContent() {
           </Pressable> : null}
           {problemDetail ? <Text selectable style={s.detailText}>{syncProblem.technical}</Text> : null}
         </View> : null}
+        {/* Update check: offline or unreachable means «no update», so it never blocks offline work. */}
+        <View style={{ paddingHorizontal: 12 }}><AppUpdateBanner base={server || null} /></View>
         <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={[s.page, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]} refreshControl={<RefreshControl refreshing={syncing} onRefresh={() => void refresh(data)} tintColor={accent} colors={[accent]} />} keyboardShouldPersistTaps="handled">
           {tab === 'today' ? <TodayScreen data={data}
             onMarkAttendance={card => { setSelectedGroup(asText(card.lesson.groupId)); setSelectedLesson(id(card.lesson)); nav.navigate({ name: 'attendance' }); }}

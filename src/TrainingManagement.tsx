@@ -43,7 +43,7 @@ export function TrainingManagement({ collections, staff, accent, onCommand, onAt
         ? selectedGroup ? `Выбрана группа «${entityName(selectedGroup)}». Другие группы спортсмена не меняются.` : 'Чтобы добавить спортсмена в группу, сначала выберите группу выше.'
         : 'Состав групп меняет руководитель клуба или администратор. Вам доступен просмотр списков.'}</Text>
       <Text style={s.label}>Найти спортсмена</Text>
-      <TextInput accessibilityLabel="Поиск спортсмена для распределения" placeholder="Фамилия или имя" placeholderTextColor={colors.faint} value={search} onChangeText={setSearch} style={s.input} />
+      <TextInput testID="athletes-search" accessibilityLabel="Поиск спортсмена для распределения" placeholder="Фамилия или имя" placeholderTextColor={colors.faint} value={search} onChangeText={setSearch} style={s.input} />
       <View style={s.options}>
         {selectedGroup ? <Button title={`${rosterOnly ? '✓ ' : ''}Только эта группа`} kind={rosterOnly ? 'solid' : 'outline'} accent={accent} onPress={() => { setRosterOnly(!rosterOnly); setUnassigned(false); }} /> : null}
         {canEdit ? <Button title={`${unassigned ? '✓ ' : ''}Без группы`} kind={unassigned ? 'solid' : 'outline'} accent={accent} onPress={() => { setUnassigned(!unassigned); setRosterOnly(false); }} /> : null}
@@ -58,7 +58,7 @@ export function TrainingManagement({ collections, staff, accent, onCommand, onAt
       const names = memberships.filter(m => sameId(m.athleteId, athlete.id) && m.active !== false).map(m => entityName((collections.groups || []).find(g => sameId(g.id, m.groupId)) || { id: m.groupId as string }));
       const groupsText = [names.join(', ') || 'Группа не назначена', athleteStatus(athlete) === 'inactive' ? 'не занимается' : ''].filter(Boolean).join(' · ');
       return <Card key={asText(athlete.id)} style={s.row}>
-        <Pressable accessibilityRole={onAthletePress ? 'button' : undefined} accessibilityLabel={`${entityName(athlete)}. ${groupsText}`} accessibilityHint={onAthletePress ? 'Открывает карточку спортсмена' : undefined} disabled={!onAthletePress} onPress={() => onAthletePress?.(athlete)} style={s.nameArea}>
+        <Pressable testID={`athlete-row-${asText(athlete.id)}`} accessibilityRole={onAthletePress ? 'button' : undefined} accessibilityLabel={`${entityName(athlete)}. ${groupsText}`} accessibilityHint={onAthletePress ? 'Открывает карточку спортсмена' : undefined} disabled={!onAthletePress} onPress={() => onAthletePress?.(athlete)} style={s.nameArea}>
           <View style={{ flex: 1 }}><Text style={s.name}>{entityName(athlete)}</Text><Text style={s.groups}>{groupsText}</Text></View>
           {onAthletePress ? <Icon name="chevron" color={colors.muted} size={18} /> : null}
         </Pressable>
@@ -78,7 +78,7 @@ export function TrainingManagement({ collections, staff, accent, onCommand, onAt
       </Pressable>
       <Text style={s.help}>Их посещения ваших занятий сохранены. Сейчас они не занимаются в ваших группах.</Text>
       {formerOpen ? former.map(athlete => <Card key={asText(athlete.id)} style={s.row}>
-        <Pressable accessibilityRole={onAthletePress ? 'button' : undefined} accessibilityLabel={`${entityName(athlete)}. Больше не занимается в ваших группах`} accessibilityHint={onAthletePress ? 'Открывает карточку спортсмена' : undefined} disabled={!onAthletePress} onPress={() => onAthletePress?.(athlete)} style={s.nameArea}>
+        <Pressable testID={`athlete-row-${asText(athlete.id)}`} accessibilityRole={onAthletePress ? 'button' : undefined} accessibilityLabel={`${entityName(athlete)}. Больше не занимается в ваших группах`} accessibilityHint={onAthletePress ? 'Открывает карточку спортсмена' : undefined} disabled={!onAthletePress} onPress={() => onAthletePress?.(athlete)} style={s.nameArea}>
           <View style={{ flex: 1 }}><Text style={s.name}>{entityName(athlete)}</Text><Text style={s.groups}>Больше не занимается в ваших группах</Text></View>
           {onAthletePress ? <Icon name="chevron" color={colors.muted} size={18} /> : null}
         </Pressable>

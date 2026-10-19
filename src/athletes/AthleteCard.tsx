@@ -14,6 +14,7 @@ import { useNavigation } from '../navigation';
 import { athleteSettlements, methodLabel } from '../monthlyPayments';
 import { equipmentPurchases, isEquipmentCharge } from '../equipmentSales';
 import { Btn, Chip, Field, OnCommand, Section, colors, confirmAction, ui, useCommandRunner } from './athleteUi';
+import { currentGrade, field } from '../register/profileRules';
 
 export type AthleteCardProps = {
   athleteId: string | number; collections: Collections; role: Role; accent: string;
@@ -21,13 +22,15 @@ export type AthleteCardProps = {
   onRequestVkCode?: (familyId: string | number) => void;
   /** Optional link to the group assignment screen (TrainingManagement) for bulk work. */
   onOpenGroupAssignment?: (athlete: Entity) => void;
+  /** Opens «Профиль и аттестация» (register data and grade exams) of this athlete. */
+  onOpenProfile?: (athleteId: string | number) => void;
 };
 type Mode = 'view' | 'details' | 'groups' | 'hall';
 
 const services: Record<string, string> = { monthly_subscription: 'Абонемент', annual_membership: 'Членский взнос', single_group_lesson: 'Разовое занятие', individual_lesson: 'Индивидуальное занятие', event: 'Мероприятие', camp: 'Сборы' };
 
 /** Full-screen athlete card. Editors (admin, club leader) can change data, hall and groups; coaches only read. */
-export function AthleteCard({ athleteId, collections, role, accent, onCommand, onBack, onRequestVkCode, onOpenGroupAssignment }: AthleteCardProps) {
+export function AthleteCard({ athleteId, collections, role, accent, onCommand, onBack, onRequestVkCode, onOpenGroupAssignment, onOpenProfile }: AthleteCardProps) {
   const [mode, setMode] = useState<Mode>('view');
   const [historyOpen, setHistoryOpen] = useState(false); const [allPayments, setAllPayments] = useState(false); const [allAttendance, setAllAttendance] = useState(false);
   const [name, setName] = useState(''); const [birth, setBirth] = useState(''); const [status, setStatus] = useState<'active' | 'inactive'>('active'); const [inactiveFrom, setInactiveFrom] = useState('');
@@ -66,6 +69,9 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   const purchases = equipmentPurchases(collections, athlete.id);
   const phone = asText(family?.phone).trim(); const tel = phoneHref(phone);
   const pending = athlete.pendingSync === true;
+  // Technical grade (latest valid exam) and sport rank («НЕТ» = no rank) shown under the name.
+  const rank = field(athlete, 'sportRank');
+  const grading = [currentGrade(collections, athlete.id), rank && rank !== 'НЕТ' ? rank : ''].filter(Boolean).join(' · ');
 
   async function call() {
     if (!tel) return;
@@ -101,9 +107,9 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
 
   /** Administrator's void of a cash/transfer receipt (an equipment sale is cancelled with it). */
   const voidForm = (key: string, amount: number, method: string) => <View style={ui.card}>
-    <Field label="Почему отменяете запись?" value={voidReason} onChangeText={setVoidReason} placeholder="Например: ошибочно записали сумму" multiline maxLength={1000} />
+    <Field testID="void-reason-input" label="Почему отменяете запись?" value={voidReason} onChangeText={setVoidReason} placeholder="Например: ошибочно записали сумму" multiline maxLength={1000} />
     {error ? <Text style={ui.error}>{error}</Text> : null}
-    <Btn kind="danger" accent={accent} disabled={busy} title={busy ? 'Сохраняем…' : 'Отменить запись'} onPress={() => {
+    <Btn testID="void-submit" kind="danger" accent={accent} disabled={busy} title={busy ? 'Сохраняем…' : 'Отменить запись'} onPress={() => {
       if (voidReason.trim().length < 3) { setError('Укажите причину отмены.'); return; }
       confirmAction('Отменить запись об оплате?', `${formatKopecks(amount)} (${methodLabel(method)}) больше не будет считаться оплатой. Причина: «${voidReason.trim()}».`, 'Отменить запись', () => void run([{ ok: true, type: 'settlement.void', payload: { settlementId: Number(key), reason: voidReason.trim() } }]).then(ok => { if (ok) { setVoiding(''); setNotice('Запись об оплате отменена.'); } }));
     }} />
@@ -117,6 +123,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
     <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
       <ScreenHeader title="Карточка спортсмена" purpose="Данные, группы, посещаемость и оплаты." onBack={mode === 'view' ? onBack : () => { setError(''); setMode('view'); }} />
       <Text style={ui.title}>{entityName(athlete)}</Text>
+      {grading ? <Text testID="athlete-card-grade" style={ui.strong}>{grading}</Text> : null}
       <Text style={ui.text}>{[ageLabel(age), formatRuDate(athlete.birthDate) ? `родился(ась) ${formatRuDate(athlete.birthDate)}` : 'дата рождения не указана'].filter(Boolean).join(' · ')}</Text>
       {former ? <View style={[ui.badge, { backgroundColor: colors.soft }]}><Text style={[ui.badgeText, { color: colors.muted }]}>Больше не занимается в ваших группах</Text></View>
         : <View style={[ui.badge, { backgroundColor: inactive ? '#F1E6E4' : '#E3F1E8' }]}><Text style={[ui.badgeText, { color: inactive ? colors.danger : colors.ok }]}>
@@ -125,6 +132,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
         : pending ? <Text style={ui.help}>Есть изменения, которые ещё не отправлены на сервер.</Text> : null}
       {notice ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">{notice}</Text> : null}
       {error && mode !== 'details' ? <Text style={ui.error}>{error}</Text> : null}
+      {onOpenProfile && !former ? <Btn testID="athlete-card-profile" accent={accent} title="Профиль и аттестация" accessibilityLabel={`Профиль и аттестация: ${entityName(athlete)}`} onPress={() => onOpenProfile(athlete.id)} /> : null}
 
       <Section title="Зал и группы">
         <Text style={ui.strong}>{place.point ? entityName(place.point) : 'Зал не назначен'}</Text>
@@ -169,7 +177,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
         <View style={ui.card}><Text style={ui.help}>Осталось оплатить</Text><Text style={[ui.title, { color: balance.due > 0 ? colors.danger : colors.ok }]}>{formatKopecks(balance.due)}</Text>
           {balance.reconciliationRequired ? <Text style={[ui.help, { color: colors.warn }]}>Есть старый платёж с сайта, который нужно сверить. Сумма может быть меньше.</Text> : null}
           {balance.invalidCharges ? <Text style={[ui.help, { color: colors.warn }]}>Некоторые суммы не распознаны — проверьте их на сайте.</Text> : null}</View>
-        {former ? null : <Btn kind="primary" accent={accent} title="Принять оплату" accessibilityLabel={`Принять оплату от ${entityName(athlete)}`} onPress={() => nav.navigate({ name: 'acceptPayment', athleteId: athlete.id })} />}
+        {former ? null : <Btn testID="athlete-card-accept-payment" kind="primary" accent={accent} title="Принять оплату" accessibilityLabel={`Принять оплату от ${entityName(athlete)}`} onPress={() => nav.navigate({ name: 'acceptPayment', athleteId: athlete.id })} />}
         {former ? null : <Btn accent={accent} title="Продажа экипировки" accessibilityLabel={`Записать продажу экипировки для ${entityName(athlete)}`} testID="equipment-sale-open" onPress={() => nav.navigate({ name: 'equipmentSale', athleteId: athlete.id })} />}
         {shownPayments.length ? shownPayments.map(m => <View key={m.month || 'unknown'} style={ui.card}>
           <View style={ui.rowLine}><Text style={ui.strong}>{monthLabel(m.month)}</Text>{m.charges.length ? <Text style={[ui.strong, { color: m.due > 0 ? colors.danger : colors.ok }]}>{m.due > 0 ? `долг ${formatKopecks(m.due)}` : 'оплачено'}</Text> : null}</View>
@@ -187,7 +195,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
               <Text style={[ui.text, line.voided && { textDecorationLine: 'line-through', color: colors.muted }]}>{formatKopecks(line.amount)} · {methodLabel(line.method)}{line.period ? ` · за ${monthLabel(line.period.slice(0, 7))}` : ''}</Text>
               <Text style={ui.help}>{[line.pending ? 'ждёт отправки' : dateTime(line.createdAt), line.recordedBy ? `принял(а) ${line.recordedBy}` : ''].filter(Boolean).join(' · ')}</Text>
               {line.voided ? <Text style={[ui.help, { color: colors.danger }]}>Запись отменена{line.voidReason ? `: ${line.voidReason}` : ''}{line.pending ? ' · ждёт отправки' : ''}</Text> : null}
-              {canVoid && voiding !== key ? <Btn kind="quiet" accent={accent} title="Отменить запись" accessibilityLabel={`Отменить запись об оплате ${formatKopecks(line.amount)}`} onPress={() => { setError(''); setVoidReason(''); setVoiding(key); }} /> : null}
+              {canVoid && voiding !== key ? <Btn testID={`settlement-void-${key}`} kind="quiet" accent={accent} title="Отменить запись" accessibilityLabel={`Отменить запись об оплате ${formatKopecks(line.amount)}`} onPress={() => { setError(''); setVoidReason(''); setVoiding(key); }} /> : null}
               {canVoid && voiding === key ? voidForm(key, line.amount, line.method) : null}
             </View>;
           })}</> : null}
@@ -199,7 +207,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
               <Text style={[ui.text, line.cancelled && { textDecorationLine: 'line-through', color: colors.muted }]}>{line.item}{line.quantity && line.quantity > 1 ? ` × ${line.quantity}` : ''} · {formatKopecks(line.amount)}{line.method ? ` · ${methodLabel(line.method)}` : ''}</Text>
               <Text style={ui.help}>{[line.pending ? 'ждёт отправки' : dateTime(line.createdAt), line.recordedBy ? `продал(а) ${line.recordedBy}` : '', line.note].filter(Boolean).join(' · ')}</Text>
               {line.cancelled ? <Text style={[ui.help, { color: colors.danger }]}>Продажа отменена{line.voidReason ? `: ${line.voidReason}` : ''}{line.pending ? ' · ждёт отправки' : ''}</Text> : null}
-              {canVoid && voiding !== key ? <Btn kind="quiet" accent={accent} title="Отменить продажу" accessibilityLabel={`Отменить продажу ${line.item}`} onPress={() => { setError(''); setVoidReason(''); setVoiding(key); }} /> : null}
+              {canVoid && voiding !== key ? <Btn testID={`equipment-void-${asText(line.charge.id)}`} kind="quiet" accent={accent} title="Отменить продажу" accessibilityLabel={`Отменить продажу ${line.item}`} onPress={() => { setError(''); setVoidReason(''); setVoiding(key); }} /> : null}
               {canVoid && voiding === key ? voidForm(key, line.amount, line.method) : null}
             </View>;
           })}</> : null}
