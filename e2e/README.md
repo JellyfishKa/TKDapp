@@ -7,7 +7,8 @@ backend, the emulator and Metro if needed, runs every flow and prints pass/fail 
 pwsh e2e/run.ps1                                     # whole suite (~20 min today, see "Timing")
 pwsh e2e/run.ps1 -Flow flows/02_attendance_burst.yaml   # one or more flows
 pwsh e2e/run.ps1 -Keep                               # leave emulator and Metro running for the next run
-pwsh e2e/run.ps1 -Build                              # build the debug APK first if it is missing
+pwsh e2e/run.ps1 -Build                              # always rebuild the debug APK (gradlew assembleDebug) and adb install -r it
+pwsh e2e/run.ps1 -Prepare                            # only boot + tame the emulator, wait until quiet, leave it running (no flows)
 ```
 
 Exit code 0 = all flows passed. Artifacts of each run (Maestro screenshots / hierarchy of failures, JUnit report,
@@ -20,8 +21,8 @@ backend log, DB-check log) go to `e2e/artifacts/run-<timestamp>/` (gitignored).
 | Maestro | `~/maestro/bin/maestro.bat` (2.11+), or set `MAESTRO` |
 | Java | 17+ (21 is used here) |
 | Android SDK | `%LOCALAPPDATA%\Android\Sdk`, or `ANDROID_SDK_ROOT` / `ANDROID_HOME` |
-| AVD | `TKDapp_Pilot_API36` (override with `-Avd` or `E2E_AVD`); started with `-no-snapshot-save` when no device is attached |
-| App | debug build `android/app/build/outputs/apk/debug/app-debug.apk` (x86_64). Installed automatically if the device has no debuggable build of `ru.tkdapp.staff` (a release build is uninstalled first) |
+| AVD | `TKDapp_Pilot_API36` (override with `-Avd` or `E2E_AVD`); **4 GB RAM** (`hw.ramSize = 4096` in `~/.android/avd/TKDapp_Pilot_API36.avd/config.ini`; 2 GB swapped heavily). Cold-booted with `-no-snapshot` when no device is attached |
+| App | debug build `android/app/build/outputs/apk/debug/app-debug.apk` (x86_64). Installed automatically if the device has no debuggable build of `ru.tkdapp.staff` (a release build is uninstalled first). `-Build` always runs `gradlew assembleDebug -PreactNativeArchitectures=x86_64` (the script sets ANDROID_HOME / ANDROID_SDK_ROOT; 30 min limit; log in `gradle.log`) and then `adb install -r`s the fresh APK (uninstall + install if the signature differs) |
 | Backend | `../TKDsite/backend` with `node_modules` (override with `TKD_BACKEND_DIR`); its `.env` is read **only** for `DB_USER` / `DB_PASSWORD` / `DB_PORT` |
 | PostgreSQL | local server on `localhost` |
 
@@ -38,6 +39,22 @@ backend log, DB-check log) go to `e2e/artifacts/run-<timestamp>/` (gitignored).
   Maestro with `-e`. Flows contain no passwords.
 * The same file carries the seeded ids used in testIDs: `E2E_HALL1/2`, `E2E_G1/2/3`, `E2E_COACH_B_ID`, `E2E_BURST_IDS`,
   `E2E_OFFLINE_IDS` (comma separated), `E2E_VOLKOV_ID`, `E2E_VOLKOVA_ID`.
+
+## Emulator hygiene (test device only)
+
+After every boot `run.ps1` prepares the device before the first flow:
+
+* `pm disable-user --user 0` for `com.android.vending` (Play Store auto-updated WebView / apps right after a cold boot and
+  killed the app under test) and `com.google.android.apps.photos`; `package_verifier_enable=0`, `verifier_verify_adb_installs=0`;
+  window / transition / animator scale 0; stay awake, no screen timeout; the scheduled background dexopt job is cancelled.
+* It then waits (max `-QuietMaxSeconds`, default 180) until no `dex2oat` is running and device CPU stays below 40 % for three
+  samples in a row. The emulator's radio HAL alone burns one of four cores (~25 %), so 0 % is never reached.
+* `pwsh e2e/run.ps1 -Prepare` does only this (boot, settings, wait, print `top` / RAM) and leaves the emulator running.
+  Measured here (4 GB AVD, cold boot): device up after ~22 s, quiet 14-35 s later, ~2 GB RAM available, 10-340 MB swap used.
+* Every adb / gradle call has a timeout. The cleanup (`finally`) kills Maestro's JVM, `services.js`, Metro (if the script started
+  it), removes `adb reverse` and Maestro's device forward, and stops the emulator (if the script started it, without `-Keep` / `-Prepare`),
+  also on Ctrl+C or when Maestro was killed. A hard kill of PowerShell itself cannot run it; the next run sweeps stale Maestro / services processes first.
+* The emulator is started through WMI so it does not inherit the script's stdout pipe (otherwise a caller capturing the output hangs until the emulator exits).
 
 ## How it works
 
