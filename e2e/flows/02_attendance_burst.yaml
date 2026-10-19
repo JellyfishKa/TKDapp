@@ -1,0 +1,34 @@
+# 2. Burst of 10 attendance taps on the lesson in progress (no waits between taps), then the post-tap sync.
+#    UI: «Отмечены 10 из 11», status «Всё отправлено» (outbox empty). DB: exactly 10 present rows, 10 commands.
+appId: ru.tkdapp.staff
+name: attendance_burst
+tags: [attendance]
+env:
+  EMAIL: ${E2E_ADMIN_EMAIL}
+  PASSWORD: ${E2E_ADMIN_PASSWORD}
+---
+- runFlow: subflows/login.yaml
+- runFlow: subflows/open_current_lesson.yaml
+- runFlow:
+    file: subflows/dismiss_logbox.yaml
+    env:
+      WAIT_MS: "1"
+# Roster order = seed order (top to bottom); the 11th athlete (Белова Ника, last) stays unmarked.
+- runFlow:
+    file: subflows/tap_athletes.yaml
+    env:
+      NAMES: "Иванов Артём|Иванова Софья|Петров Максим|Смирнов Даниил|Смирнов Кирилл|Орлов Фёдор|Орлова Вера|Соколов Марк|Зайцев Илья|Медведев Тихон"
+- runFlow:
+    file: subflows/assert_marked.yaml
+    env:
+      COUNTER: "10 из 11"
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: attendance
+      QUERY: lesson=g1&present=10
+- tapOn: "Назад"
+- extendedWaitUntil:
+    visible: "Всё отправлено"
+    timeout: 20000
+- assertVisible: "Отмечены 10 из 11"

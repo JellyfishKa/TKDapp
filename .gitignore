@@ -10,3 +10,4 @@ dist/
 .omc/
 e2e/.env.e2e
 e2e/.state.json
+e2e/artifacts/

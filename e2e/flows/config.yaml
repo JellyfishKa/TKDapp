@@ -1,0 +1,14 @@
+# Maestro workspace config: top-level flows only (subflows/ are called with runFlow), in this order.
+flows:
+  - "*.yaml"
+executionOrder:
+  continueOnFailure: true
+  flowsOrder:
+    - admin_login_pin
+    - attendance_burst
+    - attendance_offline
+    - trainer_mark_substitute
+    - athlete_wizard_and_assign
+    - coach_scope
+    - staff_grant_revoke
+    - payments_view

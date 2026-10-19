@@ -1,0 +1,39 @@
+# On «Вход» (server already chosen): sign in with EMAIL / PASSWORD, create the PIN, wait for «Сегодня».
+# Taps on text fields use a short settle wait: a focused field's blinking caret keeps the screen "unsettled",
+# so Maestro would otherwise wait its full settle timeout (~3-4 s) after every such tap.
+appId: ru.tkdapp.staff
+---
+- extendedWaitUntil:
+    visible: "Федерация: .*"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+# Text typed right after the screen switch is sometimes dropped: type again until the field shows it.
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn:
+          text: "Электронная почта"
+          index: 1
+          waitToSettleTimeoutMs: 300
+      - inputText: ${EMAIL}
+      - assertVisible: ${EMAIL}
+- tapOn:
+    text: "Пароль"
+    index: 1
+    waitToSettleTimeoutMs: 300
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: "Войти"
+- extendedWaitUntil:
+    visible: "Придумайте PIN"
+    timeout: 30000
+- tapOn:
+    text: "PIN, .*"   # the PIN input (its label carries the digit count)
+    waitToSettleTimeoutMs: 300
+- inputText: ${E2E_PIN}
+- hideKeyboard
+- tapOn: "Сохранить PIN"
+- extendedWaitUntil:
+    visible: "Занятия сегодня.*"
+    timeout: 30000

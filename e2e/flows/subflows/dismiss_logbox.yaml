@@ -1,0 +1,13 @@
+# Debug builds only: closes the red/yellow LogBox toast («Open debugger to view warnings.») by its × button, so it
+# cannot cover the bottom rows. Going offline always raises one («Cannot connect to Expo CLI»). WAIT_MS (required): how long to wait for it.
+appId: ru.tkdapp.staff
+---
+- extendedWaitUntil:
+    visible: '!, Open debugger to view (warnings|errors)\.'
+    timeout: ${WAIT_MS}
+    optional: true
+- tapOn:
+    text: '!, Open debugger to view (warnings|errors)\.'
+    point: "94%,50%"
+    optional: true
+    retryTapIfNoChange: false

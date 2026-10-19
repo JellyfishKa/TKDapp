@@ -1,0 +1,12 @@
+# Attendance screen: scroll up to the group's coaches (top of the scrolling content; the screen title is a fixed header),
+# then down to the «Кто пришёл» hint and check the counter. Env: COUNTER ("10 из 11").
+appId: ru.tkdapp.staff
+---
+- scrollUntilVisible:
+    element: "Тренеры группы"
+    direction: UP
+    timeout: 15000
+- scrollUntilVisible:
+    element: 'Отмечены ${COUNTER}\. Нажмите.*'
+    direction: DOWN
+    timeout: 15000

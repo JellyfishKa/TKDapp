@@ -1,0 +1,44 @@
+# 4. The admin marks «Провёл другой тренер» → coach B on the current «Младшие» lesson (coach A's group).
+#    UI: «Провёл: Борис Наставников (замена)». DB: conducted_by = coach B, conducted_substitute = true.
+appId: ru.tkdapp.staff
+name: trainer_mark_substitute
+tags: [attendance]
+env:
+  EMAIL: ${E2E_ADMIN_EMAIL}
+  PASSWORD: ${E2E_ADMIN_PASSWORD}
+---
+- runFlow: subflows/login.yaml
+- runFlow: subflows/open_current_lesson.yaml
+- runFlow:
+    file: subflows/dismiss_logbox.yaml
+    env:
+      WAIT_MS: "1"
+- scrollUntilVisible:
+    element: "Провёл другой тренер"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Провёл другой тренер"
+- scrollUntilVisible:
+    element: "Занятие провёл Борис Наставников"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Занятие провёл Борис Наставников"
+- extendedWaitUntil:
+    visible: "Отметить, кто провёл занятие\\?"
+    timeout: 5000
+- tapOn: "(?i)Отметить"
+- scrollUntilVisible:
+    element: "Провёл: Борис Наставников \\(замена\\).*"
+    direction: UP
+    timeout: 15000
+- assertVisible: "Замена"
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: conducted
+      QUERY: lesson=g1&by=coachB&substitute=true
+- tapOn: "Назад"
+- extendedWaitUntil:
+    visible: "Всё отправлено"
+    timeout: 20000
+- assertVisible: "Тренер отметил"

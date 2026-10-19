@@ -1,0 +1,161 @@
+# 5. Admin: add an athlete with the «Новый спортсмен» wizard (Cyrillic input works with Maestro 2.11),
+#    assign an unassigned athlete to hall + group, deactivate another one with a reason. DB checked after each step.
+appId: ru.tkdapp.staff
+name: athlete_wizard_and_assign
+tags: [athletes]
+env:
+  EMAIL: ${E2E_ADMIN_EMAIL}
+  PASSWORD: ${E2E_ADMIN_PASSWORD}
+---
+- runFlow: subflows/login.yaml
+# Everything is opened from «Сегодня», not from the «Спортсмены» tab: the tab screen stays in the view hierarchy under
+# the overlay screens, and its hall/group chips have the same texts as the wizard's (Maestro would tap the hidden one).
+- scrollUntilVisible:
+    element: "Добавить спортсмена"
+    direction: DOWN
+    timeout: 10000
+
+# --- wizard: hall «Зал Северный» → group «Начинающие» → athlete → new family
+- tapOn: "Добавить спортсмена"
+- extendedWaitUntil:
+    visible: "Шаг 1 из .*"
+    timeout: 10000
+- tapOn: "Зал Северный, пр. Мира, 15"
+- extendedWaitUntil:
+    visible: "Выберите группу"
+    timeout: 5000
+- tapOn: "Начинающие, Тренер не назначен"
+- extendedWaitUntil:
+    visible: "Данные спортсмена"
+    timeout: 5000
+- tapOn:
+    text: "Фамилия и имя"
+    index: 1
+- inputText: "Тестов Тимофей"
+- tapOn:
+    text: "Дата рождения \\(ДД\\.ММ\\.ГГГГ\\)"
+    index: 1
+- inputText: "01.02.2016"
+- hideKeyboard
+- tapOn: "Далее"
+- extendedWaitUntil:
+    visible: "Новая семья"
+    timeout: 5000
+- tapOn: "Новая семья"
+- tapOn:
+    text: "Родитель или представитель"
+    index: 1
+- inputText: "Тестова Анна"
+- tapOn:
+    text: "Телефон"
+    index: 1
+- inputText: "+79001234567"
+- hideKeyboard
+# Two elements read «Добавить спортсмена»: this wizard button and the «Сегодня» row hidden under the overlay (it stays
+# in the view hierarchy). Maestro orders matches top to bottom, so take the first one below the phone field; if that was
+# the hidden row (its position depends on how far «Сегодня» was scrolled), the tap lands on empty space and the second
+# candidate is tapped. A testID on the wizard button would make this a one-liner.
+- tapOn:
+    text: "Добавить спортсмена"
+    below: "\\+79001234567"
+- extendedWaitUntil:
+    visible: "Спортсмен добавлен"
+    timeout: 4000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "Спортсмен добавлен"
+    commands:
+      - tapOn:
+          text: "Добавить спортсмена"
+          below: "\\+79001234567"
+          index: 1
+- extendedWaitUntil:
+    visible: "Спортсмен добавлен"
+    timeout: 10000
+- assertVisible: "Тестов Тимофей — группа «Начинающие»\\."
+- tapOn: "Готово"
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: athleteCreated
+      QUERY: name=Тестов Тимофей&group=g3
+
+# --- assign «Волков Никита» (no hall, no group) to «Зал Северный» / «Начинающие»
+# 3 = the two seeded unassigned athletes + the former member of «Младшие» (no active group either)
+- scrollUntilVisible:
+    element: "Без группы: 3\\..*"   # «Требует внимания» tile on «Сегодня»
+    direction: UP
+    timeout: 10000
+- tapOn: "Без группы: 3\\..*"
+- extendedWaitUntil:
+    visible: "Назначить зал и группу: Волков Никита"
+    timeout: 10000
+- tapOn: "Назначить зал и группу: Волков Никита"
+- extendedWaitUntil:
+    visible: "1\\. Зал"
+    timeout: 5000
+- tapOn:
+    text: "Зал Северный"
+    below: "1\\. Зал"
+- extendedWaitUntil:
+    visible: "2\\. Группа.*"
+    timeout: 5000
+- tapOn:
+    text: "Начинающие"
+    below: "2\\. Группа.*"
+- tapOn: "Сохранить"
+- extendedWaitUntil:
+    visible: "Волков Никита: группа «Начинающие».*"
+    timeout: 10000
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: assigned
+      QUERY: athlete=0&hall=hall2&group=g3
+
+# --- deactivate «Волкова Полина» with a reason
+- tapOn: "Открыть карточку: Волкова Полина"
+- extendedWaitUntil:
+    visible: "Карточка спортсмена"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Изменить имя, дату рождения или статус"
+    direction: DOWN
+    timeout: 15000
+- extendedWaitUntil:   # the card is locked while an earlier change of this athlete waits to be sent
+    visible: "Изменить имя, дату рождения или статус"
+    timeout: 20000
+- tapOn: "Изменить имя, дату рождения или статус"
+- scrollUntilVisible:
+    element: "Не занимается"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Не занимается"
+# The reason input, found by its placeholder and centred (it sits right above the keyboard area otherwise).
+- scrollUntilVisible:
+    element: "Например: переехал, перешёл в другой клуб"
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+- tapOn: "Например: переехал, перешёл в другой клуб"
+- inputText: "Переезд в другой город"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Сохранить"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Сохранить"
+- extendedWaitUntil:
+    visible: "Отметить, что не занимается\\?"
+    timeout: 5000
+- tapOn: "(?i)Да, не занимается"
+- scrollUntilVisible:
+    element: "Не занимается с .*"
+    direction: UP
+    timeout: 15000
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: deactivated
+      QUERY: name=Волкова Полина&reason=Переезд в другой город

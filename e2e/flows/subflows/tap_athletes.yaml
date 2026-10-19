@@ -1,0 +1,19 @@
+# Taps every name in NAMES ("A|B|C") on the attendance screen as fast as Maestro can (no settle wait after a tap).
+appId: ru.tkdapp.staff
+---
+- evalScript: ${output.names = NAMES.split('|'); output.i = 0}
+- repeat:
+    while:
+      true: ${output.i < output.names.length}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: ${output.names[output.i]}
+          direction: DOWN
+          timeout: 10000
+          speed: 60
+      - tapOn:
+          text: ${output.names[output.i]}
+          waitToSettleTimeoutMs: 1
+          retryTapIfNoChange: false
+      - evalScript: ${output.i = output.i + 1}

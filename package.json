@@ -1,6 +1,6 @@
 {
   "name": "tkdapp",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
@@ -8,7 +8,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run src"
+    "test": "vitest run src",
+    "e2e": "pwsh -File e2e/run.ps1"
   },
   "dependencies": {
     "expo": "~57.0.26",

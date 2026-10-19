@@ -1,0 +1,66 @@
+# 6. Sign out the admin («Выйти из аккаунта»), sign in as coach A: only group «Младшие», no editing controls,
+#    the former member under «Ушли из ваших групп», and a group-2 athlete cannot be found by search.
+appId: ru.tkdapp.staff
+name: coach_scope
+tags: [roles]
+env:
+  EMAIL: ${E2E_ADMIN_EMAIL}
+  PASSWORD: ${E2E_ADMIN_PASSWORD}
+---
+- runFlow: subflows/login.yaml
+- runFlow:
+    file: subflows/sign_out.yaml
+    env:
+      ACCOUNT_NAME: "Анна Админова"
+- runFlow:
+    file: subflows/sign_in.yaml
+    env:
+      EMAIL: ${E2E_COACH_A_EMAIL}
+      PASSWORD: ${E2E_COACH_A_PASSWORD}
+- assertVisible: "Алексей Тренеров"
+- assertVisible: 'Тренер\. Сегодня .*'
+# Today: only the coach's own group.
+- assertVisible: "Младшие"
+- assertNotVisible: "Старшие"
+- assertNotVisible: "Без группы.*"          # editors-only tile
+- assertNotVisible: "Добавить спортсмена.*"  # editors-only quick action
+- tapOn: "Спортсмены"
+- extendedWaitUntil:
+    visible: "Ваши спортсмены: 11"
+    timeout: 10000
+- assertVisible: "Состав групп меняет руководитель клуба или администратор.*"
+- assertNotVisible: "Добавить спортсмена"
+- assertNotVisible: "Без группы.*"
+- assertNotVisible: "Старшие"
+- assertNotVisible: "Начинающие"
+# Former member of «Младшие».
+- scrollUntilVisible:
+    element: "Ушли из ваших групп: 1"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Ушли из ваших групп: 1"
+- scrollUntilVisible:
+    element: "Лебедев Роман"
+    direction: DOWN
+    timeout: 10000
+- assertVisible: 'Лебедев Роман\. Больше не занимается в ваших группах'
+# Search: a group-1 athlete is found, a group-2 athlete is not.
+- scrollUntilVisible:
+    element: "Поиск спортсмена для распределения"
+    direction: UP
+    timeout: 20000
+- tapOn: "Поиск спортсмена для распределения"
+- inputText: "Иванов"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Ваши спортсмены: 2"
+    timeout: 5000
+- tapOn: "Поиск спортсмена для распределения"
+- eraseText: 20
+- inputText: "Кузнецов"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Ваши спортсмены: 0"
+    timeout: 5000
+- assertVisible: "Никого не найдено"
+- assertNotVisible: "Кузнецов(а)? (Иван|Алиса).*"   # group-2 athletes (the search box itself shows «Кузнецов»)

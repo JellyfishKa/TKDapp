@@ -1,0 +1,73 @@
+# 7. Admin, «Ещё → Тренеры и доступ»: grant coach B the whole «Зал Северный» (its group «Начинающие»),
+#    then revoke «Старшие» (with confirmation). DB: coach B has g3, no longer g2.
+appId: ru.tkdapp.staff
+name: staff_grant_revoke
+tags: [staff]
+env:
+  EMAIL: ${E2E_ADMIN_EMAIL}
+  PASSWORD: ${E2E_ADMIN_PASSWORD}
+---
+- runFlow: subflows/login.yaml
+- tapOn: "Ещё"
+- extendedWaitUntil:
+    visible: "Тренеры и доступ"
+    timeout: 10000
+- tapOn: "Тренеры и доступ"
+- extendedWaitUntil:
+    visible: "Борис Наставников, Тренер\\. Изменить доступ"
+    timeout: 15000
+- scrollUntilVisible:
+    element: "Борис Наставников, Тренер\\. Изменить доступ"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Борис Наставников, Тренер\\. Изменить доступ"
+- extendedWaitUntil:
+    visible: "Борис Наставников, Тренер\\. Свернуть"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Убрать доступ к группе Старшие"
+    direction: DOWN
+    timeout: 10000
+
+# Grant the whole hall «Зал Северный».
+- tapOn: "Зал Северный"
+- scrollUntilVisible:
+    element: "Дать доступ ко всему залу \\(1 гр\\.\\)"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Дать доступ ко всему залу \\(1 гр\\.\\)"
+# (the «Добавлено групп: 1.» status is printed at the top of the page, out of view here)
+- extendedWaitUntil:
+    visible: "Весь зал уже доступен"
+    timeout: 15000
+- assertVisible: "Зал Северный: все группы"
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: grants
+      QUERY: staff=coachB&has=g2,g3
+
+# Revoke group «Старшие» in «Зал Центральный».
+- scrollUntilVisible:
+    element: "Зал Центральный"
+    direction: UP
+    timeout: 10000
+- tapOn: "Зал Центральный"
+- scrollUntilVisible:
+    element: "Убрать доступ к группе Старшие"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Убрать доступ к группе Старшие"
+- extendedWaitUntil:
+    visible: "Убрать доступ\\?"
+    timeout: 5000
+- tapOn: "(?i)Убрать"
+- extendedWaitUntil:
+    visible: "Дать доступ к группе Старшие"
+    timeout: 15000
+- assertNotVisible: "Зал Центральный: Старшие"
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: grants
+      QUERY: staff=coachB&has=g3&not=g2

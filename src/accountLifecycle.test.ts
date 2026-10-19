@@ -1,0 +1,126 @@
+/**
+ * PIN lock-out, «Выйти из аккаунта» and «Сменить федерацию» on the real src/local.ts over the SQLCipher fake
+ * (coverage-matrix rows A1–A4).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SqliteFake } from './testing/sqliteFake';
+
+const h = vi.hoisted(() => ({ fake: null as unknown as SqliteFake, secure: new Map<string, string>(), bytes: 1 }));
+vi.mock('expo-sqlite', async () => {
+  const { createSqliteFake } = await import('./testing/sqliteFake');
+  h.fake ??= createSqliteFake();
+  return h.fake.module;
+});
+vi.mock('expo-secure-store', () => ({
+  getItemAsync: async (key: string) => h.secure.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => { h.secure.set(key, value); },
+  deleteItemAsync: async (key: string) => { h.secure.delete(key); },
+}));
+vi.mock('expo-crypto', () => ({
+  getRandomBytes: (size: number) => new Uint8Array(size).fill(h.bytes++),
+  randomUUID: () => `salt-${h.bytes++}`,
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digestStringAsync: async (_algorithm: string, value: string) => `digest:${value}`,
+}));
+
+async function startApp() { vi.resetModules(); return import('./local'); }
+const MINUTE = 60_000;
+
+beforeEach(async () => {
+  await import('expo-sqlite');
+  h.fake.reset(); h.secure.clear(); h.bytes = 1;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-19T12:00:00.000Z'));
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe('PIN', () => {
+  it('accepts 4–8 digits only', async () => {
+    const local = await startApp();
+    for (const bad of ['123', '123456789', '12a4', ' 1234', '']) await expect(local.savePin(bad)).rejects.toThrow('от 4 до 8 цифр');
+    await local.savePin('2468');
+    expect(await local.hasPin()).toBe(true);
+    expect(await local.checkPin('2468')).toBe(true);
+  });
+
+  it('locks for 1 minute after the 5th wrong PIN, doubling per further failure, capped at 60 minutes', async () => {
+    const local = await startApp();
+    await local.savePin('2468');
+    for (let i = 0; i < 4; i++) expect(await local.checkPin('0000')).toBe(false);
+    expect(await local.checkPin('0000')).toBe(false); // 5th failure → 1 minute
+    await expect(local.checkPin('2468')).rejects.toThrow('через 1 мин');
+    vi.setSystemTime(Date.now() + MINUTE + 1);
+    expect(await local.checkPin('0000')).toBe(false); // 6th → 2 minutes
+    await expect(local.checkPin('2468')).rejects.toThrow('через 2 мин');
+    for (let failures = 7; failures <= 12; failures++) {
+      vi.setSystemTime(Date.now() + 61 * MINUTE);
+      expect(await local.checkPin('0000')).toBe(false);
+    }
+    // 12th failure: 2^7 = 128 → capped at 60 minutes.
+    await expect(local.checkPin('2468')).rejects.toThrow('через 60 мин');
+  });
+
+  it('forgets the failures after a correct PIN', async () => {
+    const local = await startApp();
+    await local.savePin('2468');
+    for (let i = 0; i < 4; i++) await local.checkPin('0000');
+    expect(await local.checkPin('2468')).toBe(true);
+    expect(await local.checkPin('0000')).toBe(false); // 1st failure again, no lock
+    expect(await local.checkPin('2468')).toBe(true);
+  });
+
+  it('keeps the lock across an app restart (stored, not in memory)', async () => {
+    let local = await startApp();
+    await local.savePin('2468');
+    for (let i = 0; i < 5; i++) await local.checkPin('0000');
+    local = await startApp();
+    await expect(local.checkPin('2468')).rejects.toThrow('Слишком много попыток');
+  });
+});
+
+describe('leaving the account', () => {
+  async function signedIn() {
+    const local = await startApp();
+    await local.saveSession('https://tkd.test', 'access', 'refresh');
+    await local.storeCollections({ athletes: [{ id: 1, fullName: 'Спортсмен' }] }, true);
+    await local.saveProfile({ name: 'Федерация', primaryColor: '#112233' }, { id: 1, fullName: 'Тренер', role: 'coach', groupIds: [] }, '5');
+    await local.savePin('2468');
+    return local;
+  }
+
+  it('«Выйти из аккаунта» refuses while taps wait in the outbox and loses nothing', async () => {
+    const local = await signedIn();
+    await local.enqueue({ id: 'tap', type: 'attendance.upsert', payload: { lessonId: 1, athleteId: 1, present: true } });
+    await expect(local.signOutAccount()).rejects.toBeInstanceOf(local.UnsentChangesError);
+    expect(h.fake.outboxIds()).toEqual(['tap']);
+    expect(h.secure.get('tkdapp.session.token')).toBe('access');
+    expect(await local.hasPin()).toBe(true);
+  });
+
+  it('«Выйти из аккаунта» removes data, session and PIN but keeps the server, the key and the federation theme', async () => {
+    const local = await signedIn();
+    const key = h.secure.get('tkdapp.sqlcipher.key');
+    await local.signOutAccount();
+    expect(h.fake.records('athletes')).toEqual([]);
+    expect(await local.getSession()).toBeNull();
+    expect(await local.hasPin()).toBe(false);
+    expect(await local.getServer()).toBe('https://tkd.test');
+    expect(h.secure.get('tkdapp.sqlcipher.key')).toBe(key);
+    expect(await local.readSavedFederation()).toMatchObject({ name: 'Федерация' });
+    expect(await local.readProfile()).toBeNull();
+  });
+
+  it('«Сменить федерацию» deletes the database, its key, the server and the PIN; the next start gets a new key', async () => {
+    let local = await signedIn();
+    const key = h.secure.get('tkdapp.sqlcipher.key');
+    await local.clearAccount();
+    expect([...h.secure.keys()]).toEqual([]);
+    expect(h.fake.records('athletes')).toEqual([]);
+    expect(h.fake.meta('federation')).toBeUndefined();
+    local = await startApp();
+    await local.openLocal();
+    expect(h.secure.get('tkdapp.sqlcipher.key')).toBeTruthy();
+    expect(h.secure.get('tkdapp.sqlcipher.key')).not.toBe(key);
+    expect(await local.readSavedFederation()).toBeNull();
+  });
+});

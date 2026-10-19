@@ -1,0 +1,17 @@
+# From «Сегодня»: open the attendance screen from a lesson card. CARD = 0 → «Младшие» (default), 1 → «Старшие».
+# (Opening from the card avoids tapping group chips by text: the «Сегодня» cards stay in the view hierarchy under the overlay.)
+appId: ru.tkdapp.staff
+---
+- evalScript: "${output.card = (typeof CARD === 'undefined') ? 0 : Number(CARD); output.group = ['Младшие', 'Старшие'][output.card]}"
+- extendedWaitUntil:
+    visible: "Идёт сейчас"
+    timeout: 15000
+- tapOn:
+    text: "Отметить посещение"
+    index: ${output.card}
+- extendedWaitUntil:
+    visible: "Выберите группу и занятие.*"
+    timeout: 10000
+- assertVisible:
+    text: ${output.group}
+    checked: true

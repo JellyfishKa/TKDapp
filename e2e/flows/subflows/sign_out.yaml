@@ -1,0 +1,27 @@
+# «Ещё» → account → «Выйти из аккаунта» (confirm). Ends on «Вход» with the server address kept.
+appId: ru.tkdapp.staff
+---
+- tapOn: "Ещё"
+- extendedWaitUntil:
+    visible: "Отчёты, настройки и ваш аккаунт."
+    timeout: 10000
+- scrollUntilVisible:
+    element: "${ACCOUNT_NAME}"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "${ACCOUNT_NAME}"
+- scrollUntilVisible:
+    element: "Выйти и сменить федерацию"
+    direction: DOWN
+    timeout: 10000
+# index 1: the button; index 0 is the section title with the same text.
+- tapOn:
+    text: "Выйти из аккаунта"
+    index: 1
+- extendedWaitUntil:
+    visible: 'Выйти из аккаунта\?'
+    timeout: 5000
+- tapOn: "(?i)Выйти"
+- extendedWaitUntil:
+    visible: "Вход"
+    timeout: 15000
