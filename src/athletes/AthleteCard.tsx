@@ -12,6 +12,7 @@ import {
 import { AssignPicker } from './AssignPicker';
 import { useNavigation } from '../navigation';
 import { athleteSettlements, methodLabel } from '../monthlyPayments';
+import { equipmentPurchases, isEquipmentCharge } from '../equipmentSales';
 import { Btn, Chip, Field, OnCommand, Section, colors, confirmAction, ui, useCommandRunner } from './athleteUi';
 
 export type AthleteCardProps = {
@@ -57,9 +58,12 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   const place = athletePoint(collections, athlete); const groups = athleteGroups(collections, athlete.id);
   const history = membershipHistory(collections, athlete.id); const coaches = athleteCoaches(collections, athlete.id);
   const attendance = attendanceByMonth(collections, athlete.id); const visits = lastVisits(collections, athlete.id, 5);
-  const payments = paymentsByMonth(collections, athlete.id); const balance = athleteBalance(collections, athlete.id);
+  // Equipment sales are paid on the spot and listed on their own, never as a month or a debt.
+  const billing: Collections = { ...collections, charges: (collections.charges || []).filter(c => !isEquipmentCharge(c)) };
+  const payments = paymentsByMonth(billing, athlete.id); const balance = athleteBalance(billing, athlete.id);
   const events = athleteEvents(collections, athlete.id); const family = familyOf(collections, athlete);
-  const settlements = athleteSettlements(collections, athlete.id);
+  const settlements = athleteSettlements(billing, athlete.id);
+  const purchases = equipmentPurchases(collections, athlete.id);
   const phone = asText(family?.phone).trim(); const tel = phoneHref(phone);
   const pending = athlete.pendingSync === true;
 
@@ -95,6 +99,16 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
     <AssignPicker collections={collections} accent={accent} title="Зал и группа" athleteName={entityName(athlete)} initialPointId={asText(athlete.homePointId || place.point?.id || '')}
       busy={busy} error={error} onCancel={() => { setError(''); setMode('view'); }} onConfirm={(pointId, groupId) => void saveHall(pointId, groupId)} /></Modal>;
 
+  /** Administrator's void of a cash/transfer receipt (an equipment sale is cancelled with it). */
+  const voidForm = (key: string, amount: number, method: string) => <View style={ui.card}>
+    <Field label="Почему отменяете запись?" value={voidReason} onChangeText={setVoidReason} placeholder="Например: ошибочно записали сумму" multiline maxLength={1000} />
+    {error ? <Text style={ui.error}>{error}</Text> : null}
+    <Btn kind="danger" accent={accent} disabled={busy} title={busy ? 'Сохраняем…' : 'Отменить запись'} onPress={() => {
+      if (voidReason.trim().length < 3) { setError('Укажите причину отмены.'); return; }
+      confirmAction('Отменить запись об оплате?', `${formatKopecks(amount)} (${methodLabel(method)}) больше не будет считаться оплатой. Причина: «${voidReason.trim()}».`, 'Отменить запись', () => void run([{ ok: true, type: 'settlement.void', payload: { settlementId: Number(key), reason: voidReason.trim() } }]).then(ok => { if (ok) { setVoiding(''); setNotice('Запись об оплате отменена.'); } }));
+    }} />
+    <Btn kind="quiet" accent={accent} title="Не отменять" onPress={() => { setError(''); setVoiding(''); }} />
+  </View>;
   const shownPayments = allPayments ? payments : payments.slice(0, 4);
   const shownAttendance = allAttendance ? attendance : attendance.slice(0, 6);
   const groupChoices = place.point ? groupsOfPoint(collections, place.point.id) : (collections.groups || []);
@@ -156,6 +170,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
           {balance.reconciliationRequired ? <Text style={[ui.help, { color: colors.warn }]}>Есть старый платёж с сайта, который нужно сверить. Сумма может быть меньше.</Text> : null}
           {balance.invalidCharges ? <Text style={[ui.help, { color: colors.warn }]}>Некоторые суммы не распознаны — проверьте их на сайте.</Text> : null}</View>
         {former ? null : <Btn kind="primary" accent={accent} title="Принять оплату" accessibilityLabel={`Принять оплату от ${entityName(athlete)}`} onPress={() => nav.navigate({ name: 'acceptPayment', athleteId: athlete.id })} />}
+        {former ? null : <Btn accent={accent} title="Продажа экипировки" accessibilityLabel={`Записать продажу экипировки для ${entityName(athlete)}`} testID="equipment-sale-open" onPress={() => nav.navigate({ name: 'equipmentSale', athleteId: athlete.id })} />}
         {shownPayments.length ? shownPayments.map(m => <View key={m.month || 'unknown'} style={ui.card}>
           <View style={ui.rowLine}><Text style={ui.strong}>{monthLabel(m.month)}</Text>{m.charges.length ? <Text style={[ui.strong, { color: m.due > 0 ? colors.danger : colors.ok }]}>{m.due > 0 ? `долг ${formatKopecks(m.due)}` : 'оплачено'}</Text> : null}</View>
           {m.charges.map(line => <Text key={asText(line.charge.id)} style={ui.help}>{line.title}: {line.invalid ? 'сумма требует проверки' : `${line.discount ? line.amountText : formatKopecks(line.amount)}, оплачено ${formatKopecks(line.paid)}${line.due > 0 ? `, осталось ${formatKopecks(line.due)}` : ''}`}{line.reconciliationRequired ? ' · нужна сверка' : ''}{line.charge.pendingSync ? ' · ждёт отправки' : ''}</Text>)}
@@ -173,15 +188,19 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
               <Text style={ui.help}>{[line.pending ? 'ждёт отправки' : dateTime(line.createdAt), line.recordedBy ? `принял(а) ${line.recordedBy}` : ''].filter(Boolean).join(' · ')}</Text>
               {line.voided ? <Text style={[ui.help, { color: colors.danger }]}>Запись отменена{line.voidReason ? `: ${line.voidReason}` : ''}{line.pending ? ' · ждёт отправки' : ''}</Text> : null}
               {canVoid && voiding !== key ? <Btn kind="quiet" accent={accent} title="Отменить запись" accessibilityLabel={`Отменить запись об оплате ${formatKopecks(line.amount)}`} onPress={() => { setError(''); setVoidReason(''); setVoiding(key); }} /> : null}
-              {canVoid && voiding === key ? <View style={ui.card}>
-                <Field label="Почему отменяете запись?" value={voidReason} onChangeText={setVoidReason} placeholder="Например: ошибочно записали сумму" multiline maxLength={1000} />
-                {error ? <Text style={ui.error}>{error}</Text> : null}
-                <Btn kind="danger" accent={accent} disabled={busy} title={busy ? 'Сохраняем…' : 'Отменить запись'} onPress={() => {
-                  if (voidReason.trim().length < 3) { setError('Укажите причину отмены.'); return; }
-                  confirmAction('Отменить запись об оплате?', `${formatKopecks(line.amount)} (${methodLabel(line.method)}) больше не будет считаться оплатой. Причина: «${voidReason.trim()}».`, 'Отменить запись', () => void run([{ ok: true, type: 'settlement.void', payload: { settlementId: Number(key), reason: voidReason.trim() } }]).then(ok => { if (ok) { setVoiding(''); setNotice('Запись об оплате отменена.'); } }));
-                }} />
-                <Btn kind="quiet" accent={accent} title="Не отменять" onPress={() => { setError(''); setVoiding(''); }} />
-              </View> : null}
+              {canVoid && voiding === key ? voidForm(key, line.amount, line.method) : null}
+            </View>;
+          })}</> : null}
+        {purchases.length ? <><Text style={[ui.label, { marginTop: 12 }]}>Экипировка</Text>
+          {purchases.map(line => {
+            const key = asText(line.settlement?.id ?? line.charge.id);
+            const canVoid = role === 'federation_admin' && !line.cancelled && !line.pending && !!line.settlement && !key.startsWith('local:');
+            return <View key={`equipment:${asText(line.charge.id)}`} style={ui.row}>
+              <Text style={[ui.text, line.cancelled && { textDecorationLine: 'line-through', color: colors.muted }]}>{line.item}{line.quantity && line.quantity > 1 ? ` × ${line.quantity}` : ''} · {formatKopecks(line.amount)}{line.method ? ` · ${methodLabel(line.method)}` : ''}</Text>
+              <Text style={ui.help}>{[line.pending ? 'ждёт отправки' : dateTime(line.createdAt), line.recordedBy ? `продал(а) ${line.recordedBy}` : '', line.note].filter(Boolean).join(' · ')}</Text>
+              {line.cancelled ? <Text style={[ui.help, { color: colors.danger }]}>Продажа отменена{line.voidReason ? `: ${line.voidReason}` : ''}{line.pending ? ' · ждёт отправки' : ''}</Text> : null}
+              {canVoid && voiding !== key ? <Btn kind="quiet" accent={accent} title="Отменить продажу" accessibilityLabel={`Отменить продажу ${line.item}`} onPress={() => { setError(''); setVoidReason(''); setVoiding(key); }} /> : null}
+              {canVoid && voiding === key ? voidForm(key, line.amount, line.method) : null}
             </View>;
           })}</> : null}
       </Section>
@@ -203,15 +222,15 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
         <Field label="Фамилия и имя" value={name} onChangeText={setName} autoCapitalize="words" />
         <Field label="Дата рождения (ДД.ММ.ГГГГ)" value={birth} onChangeText={text => setBirth(maskDateInput(text))} keyboardType="numbers-and-punctuation" placeholder="05.03.2015" maxLength={10} />
         <Text style={ui.label}>Статус</Text>
-        <View style={ui.chips}><Chip label="Занимается" selected={status === 'active'} accent={accent} onPress={() => setStatus('active')} /><Chip label="Не занимается" selected={status === 'inactive'} accent={accent} onPress={() => setStatus('inactive')} /></View>
+        <View style={ui.chips}><Chip testID="athlete-status-active" label="Занимается" selected={status === 'active'} accent={accent} onPress={() => setStatus('active')} /><Chip testID="athlete-status-inactive" label="Не занимается" selected={status === 'inactive'} accent={accent} onPress={() => setStatus('inactive')} /></View>
         {status === 'inactive' ? <Field label="Не занимается с (ДД.ММ.ГГГГ, пусто — сегодня)" value={inactiveFrom} onChangeText={text => setInactiveFrom(maskDateInput(text))} keyboardType="numbers-and-punctuation" maxLength={10} /> : null}
-        {status === 'inactive' && !inactive ? <Field label="Почему спортсмен больше не занимается?" value={reason}
+        {status === 'inactive' && !inactive ? <Field testID="athlete-inactive-reason" label="Почему спортсмен больше не занимается?" value={reason}
           onChangeText={text => { setReason(text); if (text.trim()) setError(''); }} placeholder="Например: переехал, перешёл в другой клуб" multiline maxLength={1000} /> : null}
         {error ? <Text style={ui.error}>{error}</Text> : null}
-        <Btn kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Сохранить'} disabled={busy} onPress={() => void saveDetails()} />
+        <Btn testID="athlete-details-save" kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Сохранить'} disabled={busy} onPress={() => void saveDetails()} />
         <Btn kind="quiet" accent={accent} title="Отмена" onPress={() => { setError(''); setMode('view'); }} />
       </Section> : null}
-      {editor && mode !== 'details' ? <Btn accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
+      {editor && mode !== 'details' ? <Btn testID="athlete-details-edit" accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
       {editor && pending ? <Text style={ui.help}>Предыдущее изменение ещё не отправлено. Изменить данные или зал снова можно, когда оно уйдёт на сервер.</Text> : null}
       {!editor ? <Text style={ui.help}>Данные спортсмена меняет руководитель клуба или администратор.</Text> : null}
     </ScrollView></View>;

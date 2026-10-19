@@ -8,10 +8,7 @@ env:
   PASSWORD: ${E2E_ADMIN_PASSWORD}
 ---
 - runFlow: subflows/login.yaml
-- runFlow:
-    file: subflows/sign_out.yaml
-    env:
-      ACCOUNT_NAME: "Анна Админова"
+- runFlow: subflows/sign_out.yaml
 - runFlow:
     file: subflows/sign_in.yaml
     env:

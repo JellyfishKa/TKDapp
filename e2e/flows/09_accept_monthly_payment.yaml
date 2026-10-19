@@ -1,0 +1,71 @@
+# 9. «Принять оплату» (coach A, own group): the large-family child Иванова Софья has an open discounted monthly charge
+#    (3 500 − 750 = 2 750 ₽; her brother's month was paid on the website). The amount is prefilled with what is left,
+#    cash, confirm → DB: exactly one receipt recorded_by = coach A, the charge is fully paid. A second attempt for the
+#    same month is refused: the screen shows «Абонемент за … оплачен» and no amount field, and the DB still has one receipt.
+appId: ru.tkdapp.staff
+name: accept_monthly_payment
+tags: [payments, roles]
+env:
+  EMAIL: ${E2E_COACH_A_EMAIL}
+  PASSWORD: ${E2E_COACH_A_PASSWORD}
+---
+- runFlow: subflows/login.yaml
+- runFlow:
+    file: subflows/open_athlete_card.yaml
+    env:
+      NAME: Иванова Софья
+- scrollUntilVisible:
+    element: 'Принять оплату от Иванова Софья'
+    direction: DOWN
+    timeout: 10000
+- tapOn: 'Принять оплату от Иванова Софья'
+- extendedWaitUntil:
+    visible: 'Осталось: 2.750.₽'
+    timeout: 10000
+- assertVisible: 'Абонемент: .*скидка 750.₽ → 2.750.₽.*'
+# Prefilled amount (the field shows the rubles of what is left).
+- assertVisible: '2.?750'
+- assertVisible: "Наличные"   # default method (cash)
+- scrollUntilVisible:
+    element: "Принять оплату"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "Принять оплату"
+    below: "Как оплатили"   # the header title and the card's button below this overlay carry the same text
+- extendedWaitUntil:
+    visible: 'Принять оплату\?'
+    timeout: 5000
+- tapOn: "(?i)Принять"
+- extendedWaitUntil:
+    visible: "Оплата сохранена"
+    timeout: 10000
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: monthlyPaid
+      QUERY: athlete=Иванова Софья&by=coachA&amount=275000&method=cash
+# The month is paid now: the form is replaced by the «оплачен» notice, no second payment is possible.
+- extendedWaitUntil:
+    visible: 'Абонемент за .* оплачен'
+    timeout: 15000
+- assertNotVisible: "Как оплатили"
+# Reopen from the card: still refused.
+# Back to the card: overlays stack (card «Назад», then this screen's «Назад»), so the last match is this screen's.
+- tapOn:
+    text: "Назад"
+    index: 1
+- scrollUntilVisible:
+    element: 'Принять оплату от Иванова Софья'
+    direction: DOWN
+    timeout: 10000
+- tapOn: 'Принять оплату от Иванова Софья'
+- extendedWaitUntil:
+    visible: 'Абонемент за .* оплачен'
+    timeout: 10000
+- assertVisible: 'Осталось: 0.₽'
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: monthlyPaid
+      QUERY: athlete=Иванова Софья&by=coachA&amount=275000&method=cash

@@ -14,10 +14,11 @@ env:
     env:
       WAIT_MS: "1"
 # Roster order = seed order (top to bottom); the 11th athlete (Белова Ника, last) stays unmarked.
+# E2E_BURST_IDS = ids of the first ten, in that order (seed.js).
 - runFlow:
     file: subflows/tap_athletes.yaml
     env:
-      NAMES: "Иванов Артём|Иванова Софья|Петров Максим|Смирнов Даниил|Смирнов Кирилл|Орлов Фёдор|Орлова Вера|Соколов Марк|Зайцев Илья|Медведев Тихон"
+      IDS: ${E2E_BURST_IDS}
 - runFlow:
     file: subflows/assert_marked.yaml
     env:

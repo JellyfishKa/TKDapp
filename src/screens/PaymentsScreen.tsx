@@ -1,10 +1,12 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { EventBilling } from '../EventBilling';
+import { equipmentTotals, isEquipmentCharge } from '../equipmentSales';
+import { useNavigation } from '../navigation';
 import type { AppData } from '../sync';
 import { asText, entityName, sameId } from '../types';
 import { WebsitePayments } from '../WebsitePaymentsPanel';
-import { chargeAmountText, chargeDiscount, chargeLabel, colors, date, Empty, id, kopecksToInput, moneyKopecks, radius, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
+import { Button, chargeAmountText, chargeDiscount, chargeLabel, colors, date, Empty, id, kopecksToInput, moneyKopecks, radius, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
 import { MonthlyPaymentsPanel } from './MonthlyPaymentsPanel';
 import type { OpenForm } from './shared';
 
@@ -15,7 +17,11 @@ export function PaymentsScreen({ data, openForm, onChanged }: { data: AppData; o
   const { accent } = useUiTheme();
   const collections = data.collections;
   const athletes = collections.athletes || [];
-  const charges = collections.charges || [];
+  const nav = useNavigation();
+  // Equipment is paid on the spot (cash/transfer): it is never a bill or a debt and has its own block below.
+  const charges = (collections.charges || []).filter(c => !isEquipmentCharge(c));
+  const leader = data.staff.role === 'club_leader' || data.staff.role === 'federation_admin';
+  const equipment = leader ? equipmentTotals(collections) : null;
   const outstanding = charges.filter(c => !c.reconciliationRequired).reduce((n, c) => n + Math.max(0, Number(c.amountKopecks || 0) - Number(c.paidKopecks || 0)), 0);
   const toCheck = charges.filter(c => c.reconciliationRequired).length;
 
@@ -28,6 +34,15 @@ export function PaymentsScreen({ data, openForm, onChanged }: { data: AppData; o
     </View>
 
     <MonthlyPaymentsPanel collections={collections} />
+
+    <Section title="Экипировка" hint="Добок, пояс, защита: только наличные или перевод.">
+      <Button title="Продажа экипировки" kind="outline" onPress={() => nav.navigate({ name: 'equipmentSale' })} accessibilityHint="Выбор спортсмена и запись продажи" testID="equipment-sale-open-tab" />
+      {equipment ? <View style={s.totals}>
+        <Text style={s.totalsLine}>Сегодня: наличные {moneyKopecks(equipment.today.cash)} · перевод {moneyKopecks(equipment.today.transfer)}</Text>
+        <Text style={s.totalsLine}>За месяц: наличные {moneyKopecks(equipment.month.cash)} · перевод {moneyKopecks(equipment.month.transfer)}</Text>
+        <Text style={s.summaryHint}>{equipment.count ? `Продаж в этом месяце: ${equipment.count}. Отменённые не учитываются.` : 'В этом месяце продаж ещё не было.'}</Text>
+      </View> : null}
+    </Section>
 
     <Section title="Счета" count={charges.length || undefined} hint={charges.length ? 'Счёт можно открыть и отметить оплату наличными или переводом.' : undefined}>
       {charges.length ? charges.map(c => {
@@ -55,4 +70,6 @@ const s = StyleSheet.create({
   summaryAmount: { color: colors.ink, fontSize: 34, fontWeight: '800', marginTop: 4, fontVariant: ['tabular-nums'] },
   summaryHint: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: 4 },
   block: { marginTop: space.l },
+  totals: { marginTop: space.s },
+  totalsLine: { color: colors.ink, fontSize: type.body, lineHeight: 23, fontVariant: ['tabular-nums'] },
 });

@@ -65,18 +65,18 @@ export function AuthScreen(p: AuthProps) {
     <Text style={s.lead}>{lead}</Text>
     {p.phase === 'login' ? <Text style={s.server}>Федерация: {p.server}</Text> : null}
     {p.phase === 'connect' ? <>
-      <Field label="Адрес сайта федерации" value={p.serverInput} onChangeText={p.setServerInput} placeholder="https://example.org" passwordField />
-      <Button title="Продолжить" large onPress={p.onConnect} />
+      <Field label="Адрес сайта федерации" value={p.serverInput} onChangeText={p.setServerInput} placeholder="https://example.org" urlField testID="server-url-input" />
+      <Button testID="server-url-continue" title="Продолжить" large onPress={p.onConnect} />
       <Button title="Сканировать QR-код" kind="outline" onPress={p.onScan} />
     </> : p.phase === 'login' ? <>
-      <Field label="Электронная почта" value={p.email} onChangeText={p.setEmail} keyboardType="email-address" />
-      <Field label="Пароль" value={p.password} onChangeText={p.setPassword} secureTextEntry />
-      <Button title={p.busy ? 'Входим…' : 'Войти'} large onPress={p.onSignIn} disabled={p.busy} />
+      <Field label="Электронная почта" value={p.email} onChangeText={p.setEmail} keyboardType="email-address" testID="login-email" />
+      <Field label="Пароль" value={p.password} onChangeText={p.setPassword} secureTextEntry testID="login-password" />
+      <Button testID="login-submit" title={p.busy ? 'Входим…' : 'Войти'} large onPress={p.onSignIn} disabled={p.busy} />
       <Button title="У меня есть код приглашения" kind="outline" onPress={p.onInvite} />
       <Button title="Другая федерация" kind="quiet" onPress={p.onOtherServer} />
     </> : <>
-      <PinField label="PIN" value={p.pin} onChangeText={p.setPin} hint={p.phase === 'pin' ? undefined : 'Цифры скрыты точками. Запомните PIN: без него данные на телефоне не открыть.'} autoFocus />
-      <Button title={p.phase === 'pin' ? 'Открыть' : 'Сохранить PIN'} large onPress={p.onPin} />
+      <PinField testID="pin-input" label="PIN" value={p.pin} onChangeText={p.setPin} hint={p.phase === 'pin' ? undefined : 'Цифры скрыты точками. Запомните PIN: без него данные на телефоне не открыть.'} autoFocus />
+      <Button testID="pin-submit" title={p.phase === 'pin' ? 'Открыть' : 'Сохранить PIN'} large onPress={p.onPin} />
       <Button title="Сменить федерацию и удалить данные с телефона" kind="quiet" onPress={() => confirmAction('Удалить данные с телефона?', 'Изменения, которые ещё не отправлены на сервер, будут потеряны.', 'Удалить', p.onReset)} />
     </>}
     {p.error ? <Text accessibilityLiveRegion="assertive" style={blockStyles.error}>{p.error}</Text> : null}

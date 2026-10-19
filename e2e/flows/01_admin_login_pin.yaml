@@ -15,34 +15,35 @@ env:
     visible: "Подключение к федерации"
     timeout: 90000
 - tapOn:
-    text: "Адрес сайта федерации"
-    index: 1
+    id: server-url-input
 - inputText: ${E2E_SERVER_URL}
-- tapOn: "Продолжить"
+- tapOn:
+    id: server-url-continue
 - extendedWaitUntil:
     visible: "Федерация: .*"
     timeout: 15000
 - tapOn:
-    text: "Электронная почта"
-    index: 1
+    id: login-email
 - inputText: ${EMAIL}
 - tapOn:
-    text: "Пароль"
-    index: 1
+    id: login-password
 - inputText: ${PASSWORD}
 - hideKeyboard
-- tapOn: "Войти"
+- tapOn:
+    id: login-submit
 - extendedWaitUntil:
     visible: "Придумайте PIN"
     timeout: 30000
-- tapOn: "PIN, .*"   # the PIN input (its label carries the digit count)
+- tapOn:
+    id: pin-input
 - inputText: ${E2E_PIN}
 - hideKeyboard
 # The PIN is masked: the typed digits appear nowhere in the view hierarchy (neither as text nor as the input value).
 - assertVisible: "PIN, введено цифр: 4"
 - assertNotVisible: ".*${E2E_PIN}.*"
 - assertVisible: "Цифры скрыты точками.*"
-- tapOn: "Сохранить PIN"
+- tapOn:
+    id: pin-submit
 - extendedWaitUntil:
     visible: "Занятия сегодня.*"
     timeout: 30000
@@ -60,11 +61,13 @@ env:
 - extendedWaitUntil:
     visible: "Введите PIN"
     timeout: 60000
-- tapOn: "PIN, .*"   # the PIN input (its label carries the digit count)
+- tapOn:
+    id: pin-input
 - inputText: ${E2E_PIN}
 - hideKeyboard
 - assertNotVisible: ".*${E2E_PIN}.*"
-- tapOn: "Открыть"
+- tapOn:
+    id: pin-submit
 - extendedWaitUntil:
     visible: "Занятия сегодня.*"
     timeout: 30000

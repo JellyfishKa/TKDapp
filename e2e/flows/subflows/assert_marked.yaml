@@ -1,5 +1,5 @@
 # Attendance screen: scroll up to the group's coaches (top of the scrolling content; the screen title is a fixed header),
-# then down to the «Кто пришёл» hint and check the counter. Env: COUNTER ("10 из 11").
+# then down to the «Кто пришёл» hint (testID attendance-counter) and check the counter. Env: COUNTER ("10 из 11").
 appId: ru.tkdapp.staff
 ---
 - scrollUntilVisible:
@@ -7,6 +7,10 @@ appId: ru.tkdapp.staff
     direction: UP
     timeout: 15000
 - scrollUntilVisible:
-    element: 'Отмечены ${COUNTER}\. Нажмите.*'
+    element:
+      id: attendance-counter
     direction: DOWN
     timeout: 15000
+- assertVisible:
+    id: attendance-counter
+    text: 'Отмечены ${COUNTER}\. Нажмите.*'

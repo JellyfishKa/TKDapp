@@ -18,7 +18,7 @@ export function MoreScreen({ data, navigate }: { data: AppData; navigate: (route
     </Section>
 
     <Section title="Работа клуба">
-      {editor ? <Row icon="staff" title="Тренеры и доступ" subtitle="Пригласить тренера, выдать доступ к группам" onPress={() => navigate({ name: 'staff' })} /> : null}
+      {editor ? <Row testID="more-staff" icon="staff" title="Тренеры и доступ" subtitle="Пригласить тренера, выдать доступ к группам" onPress={() => navigate({ name: 'staff' })} /> : null}
       <Row icon="report" title="Отчёты" subtitle="Занятия и посещение за месяц по группам и тренерам" onPress={() => navigate({ name: 'reports' })} />
       <Row icon="report" title="Отчёты для федерации" subtitle="Сводный отчёт за месяц или сезон в Excel" onPress={() => navigate({ name: 'federationReports' })} />
       {editor ? <Row icon="settings" title="Настройка клубов и залов" subtitle="Клубы, залы, группы и расписание" onPress={() => navigate({ name: 'setup' })} /> : null}
@@ -26,7 +26,7 @@ export function MoreScreen({ data, navigate }: { data: AppData; navigate: (route
     </Section>
 
     <Section title="Аккаунт">
-      <Row icon="user" title={data.staff.fullName || 'Аккаунт'} subtitle={`${roleLabel(data.staff.role)}, ${data.federation.name}`} onPress={() => navigate({ name: 'account' })} />
+      <Row testID="more-account" icon="user" title={data.staff.fullName || 'Аккаунт'} subtitle={`${roleLabel(data.staff.role)}, ${data.federation.name}`} onPress={() => navigate({ name: 'account' })} />
     </Section>
   </View>;
 }

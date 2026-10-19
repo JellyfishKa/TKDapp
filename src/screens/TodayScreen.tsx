@@ -44,7 +44,7 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
 
     <Section title="Требует внимания">
       <View style={s.tiles}>
-        {editor ? <CounterTile label="Без группы" value={unassigned} hint="Нужно назначить группу" tone="warning" onPress={onOpenUnassigned} /> : null}
+        {editor ? <CounterTile testID="today-unassigned" label="Без группы" value={unassigned} hint="Нужно назначить группу" tone="warning" onPress={onOpenUnassigned} /> : null}
         <CounterTile label="Ждут отправки" value={data.outbox.length} hint="Ещё не дошли до сервера" tone="warning" onPress={onOpenSync} />
         <CounterTile label="Требуют решения" value={data.conflicts.length} hint="Сервер не принял изменения" tone="error" onPress={onOpenSync} />
       </View>
@@ -52,7 +52,7 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
 
     <Section title="Быстрые действия">
       <Row icon="today" title="Отметить посещение" subtitle="Выбрать группу и занятие" onPress={onOpenAttendance} />
-      {editor ? <Row icon="athletes" title="Добавить спортсмена" subtitle="Новая семья и ребёнок" onPress={onNewAthlete} /> : null}
+      {editor ? <Row testID="today-add-athlete" icon="athletes" title="Добавить спортсмена" subtitle="Новая семья и ребёнок" onPress={onNewAthlete} /> : null}
       <Row icon="payments" title="Принять оплату" subtitle="Счета за турниры и сборы" onPress={onOpenPayments} />
       <Row icon="events" title="Турниры и сборы" subtitle="Заявки и результаты" onPress={onOpenEvents} />
     </Section>
@@ -90,8 +90,8 @@ function LessonTile({ card, hero, now, showDay, onPress }: { card: LessonCard; h
     {card.place ? <Text style={[s.place, { color: sub }]}>{entityName(card.place)}</Text> : null}
     <Text style={[s.progress, { color: sub }]}>{progress}</Text>
     {hero
-      ? <Button title="Отметить посещение" icon="check" large onPress={onPress} accent={colors.card} style={{ marginTop: space.m }} />
-      : <Button title="Отметить посещение" kind="outline" icon="check" onPress={onPress} style={{ marginTop: space.s }} />}
+      ? <Button testID={`lesson-card-${String(card.lesson.groupId)}-mark`} title="Отметить посещение" icon="check" large onPress={onPress} accent={colors.card} style={{ marginTop: space.m }} />
+      : <Button testID={`lesson-card-${String(card.lesson.groupId)}-mark`} title="Отметить посещение" kind="outline" icon="check" onPress={onPress} style={{ marginTop: space.s }} />}
   </View>;
 }
 

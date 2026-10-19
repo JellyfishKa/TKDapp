@@ -17,12 +17,16 @@ type FieldProps = {
   keyboardType?: KeyboardTypeOptions;
   maxLength?: number;
   multiline?: boolean;
+  /** Address field: URL keyboard, no capitals, no autocorrect (Gboard otherwise rewrites `http://` to `https://`). */
+  urlField?: boolean;
+  testID?: string;
 };
 
-export function Field({ label, value, onChangeText, placeholder, hint, error, secureTextEntry, passwordField, keyboardType, maxLength, multiline }: FieldProps) {
+export function Field({ label, value, onChangeText, placeholder, hint, error, secureTextEntry, passwordField, keyboardType, maxLength, multiline, urlField, testID }: FieldProps) {
   return <View style={s.field}>
     <Text style={s.label}>{label}</Text>
     <TextInput
+      testID={testID}
       accessibilityLabel={label}
       accessibilityHint={hint}
       style={[s.input, multiline && { minHeight: 96, textAlignVertical: 'top' }, error ? s.inputError : null]}
@@ -31,10 +35,12 @@ export function Field({ label, value, onChangeText, placeholder, hint, error, se
       placeholder={placeholder}
       placeholderTextColor={colors.faint}
       secureTextEntry={secureTextEntry}
-      keyboardType={keyboardType}
+      keyboardType={urlField ? 'url' : keyboardType}
       maxLength={maxLength}
-      autoCapitalize={secureTextEntry || passwordField || keyboardType === 'email-address' ? 'none' : 'sentences'}
-      autoCorrect={secureTextEntry || passwordField ? false : undefined}
+      autoCapitalize={secureTextEntry || passwordField || urlField || keyboardType === 'email-address' ? 'none' : 'sentences'}
+      autoCorrect={secureTextEntry || passwordField || urlField ? false : undefined}
+      autoComplete={urlField ? 'off' : undefined}
+      textContentType={urlField ? 'URL' : undefined}
       multiline={multiline}
     />
     {error ? <Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text> : hint ? <Text style={s.hint}>{hint}</Text> : null}
@@ -49,6 +55,7 @@ type PinFieldProps = {
   minLength?: number;
   maxLength?: number;
   autoFocus?: boolean;
+  testID?: string;
 };
 
 /**
@@ -56,7 +63,7 @@ type PinFieldProps = {
  * Android drops the masking of `secureTextEntry` when it is combined with a numeric keyboard, so the typed digits
  * are never drawn by the native input at all: it is transparent, and the visible part is a row of dots.
  */
-export function PinField({ label, value, onChangeText, hint, minLength = 4, maxLength = 8, autoFocus }: PinFieldProps) {
+export function PinField({ label, value, onChangeText, hint, minLength = 4, maxLength = 8, autoFocus, testID }: PinFieldProps) {
   const { accent } = useUiTheme();
   const input = useRef<TextInput>(null);
   const slots = Math.max(minLength, Math.min(maxLength, value.length + 1));
@@ -69,6 +76,7 @@ export function PinField({ label, value, onChangeText, hint, minLength = 4, maxL
       </View>
       <TextInput
         ref={input}
+        testID={testID}
         accessibilityLabel={label}
         accessibilityHint={hint}
         accessibilityValue={{ text: value.length ? `введено цифр: ${value.length}` : 'пусто' }}

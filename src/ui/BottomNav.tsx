@@ -21,6 +21,7 @@ export function BottomNav<K extends string>({ items, active, onChange }: { items
       const selected = item.key === active;
       return <Pressable
         key={item.key}
+        testID={`nav-${item.key}`}
         accessibilityRole="tab"
         accessibilityState={{ selected }}
         accessibilityLabel={item.badge ? `${item.label}, требуют внимания: ${item.badge}` : item.label}

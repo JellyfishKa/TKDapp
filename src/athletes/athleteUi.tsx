@@ -9,17 +9,17 @@ import { CommandDraft } from './athleteForm';
 export const colors = { ink: '#15293B', muted: '#5C6E7D', line: '#D5DFE5', soft: '#F3F6F8', danger: '#9D342A', ok: '#1F6B3A', warn: '#8A5A00' };
 
 type BtnKind = 'primary' | 'outline' | 'quiet' | 'danger';
-export function Btn({ title, onPress, accent, kind = 'outline', disabled, accessibilityLabel }: { title: string; onPress: () => void; accent: string; kind?: BtnKind; disabled?: boolean; accessibilityLabel?: string }) {
+export function Btn({ title, onPress, accent, kind = 'outline', disabled, accessibilityLabel, testID }: { title: string; onPress: () => void; accent: string; kind?: BtnKind; disabled?: boolean; accessibilityLabel?: string; testID?: string }) {
   const background = kind === 'primary' ? accent : 'transparent';
   const color = kind === 'primary' ? foregroundOn(accent) : kind === 'danger' ? colors.danger : readableAccent(accent);
   const border = kind === 'primary' ? accent : kind === 'danger' ? colors.danger : kind === 'outline' ? readableAccent(accent) : 'transparent';
-  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => [ui.btn, { backgroundColor: background, borderColor: border }, (pressed || disabled) && { opacity: disabled ? 0.45 : 0.75 }]}>
     <Text style={[ui.btnText, { color }]}>{title}</Text>
   </Pressable>;
 }
-export function Chip({ label, selected, onPress, accent, detail }: { label: string; selected: boolean; onPress: () => void; accent: string; detail?: string }) {
-  return <Pressable accessibilityRole="radio" accessibilityState={{ selected }} onPress={onPress}
+export function Chip({ label, selected, onPress, accent, detail, testID }: { label: string; selected: boolean; onPress: () => void; accent: string; detail?: string; testID?: string }) {
+  return <Pressable testID={testID} accessibilityRole="radio" accessibilityState={{ selected }} onPress={onPress}
     style={[ui.chip, selected && { backgroundColor: accent, borderColor: accent }]}>
     <Text style={[ui.chipText, selected && { color: foregroundOn(accent) }]}>{label}</Text>
     {detail ? <Text style={[ui.chipDetail, selected && { color: foregroundOn(accent) }]}>{detail}</Text> : null}

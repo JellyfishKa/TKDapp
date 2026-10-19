@@ -25,6 +25,8 @@ import { BackHandler } from 'react-native';
 export type Route =
   | { name: 'athlete'; athleteId: string | number }
   | { name: 'acceptPayment'; athleteId: string | number; period?: string }
+  /** «Продажа экипировки»; without athleteId the screen asks to pick the athlete first. */
+  | { name: 'equipmentSale'; athleteId?: string | number }
   | { name: 'addAthlete'; pointId?: string; groupId?: string }
   | { name: 'unassigned' }
   | { name: 'staff' }

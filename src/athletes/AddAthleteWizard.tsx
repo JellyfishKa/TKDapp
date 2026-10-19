@@ -89,12 +89,12 @@ export function AddAthleteWizard({ collections, role, accent, onCommand, onDone,
       </View></> : null}
 
       {step === 'point' ? <><Text style={ui.title}>Выберите зал</Text><Text style={ui.help}>Где спортсмен будет заниматься.</Text><View style={ui.chips}>
-        {clubPoints.map(p => <Chip key={asText(p.id)} label={entityName(p)} detail={asText(p.address) || undefined} selected={sameId(p.id, pointId)} accent={accent} onPress={() => { setPoint(asText(p.id)); setGroup(''); go('group'); }} />)}
+        {clubPoints.map(p => <Chip key={asText(p.id)} testID={`wizard-hall-${asText(p.id)}`} label={entityName(p)} detail={asText(p.address) || undefined} selected={sameId(p.id, pointId)} accent={accent} onPress={() => { setPoint(asText(p.id)); setGroup(''); go('group'); }} />)}
       </View>{!clubPoints.length ? <Text style={ui.help}>В этом клубе пока нет залов. Их добавляют в разделе «Ещё → Настройка клубов и залов».</Text> : null}</> : null}
 
       {step === 'group' ? <><Text style={ui.title}>Выберите группу</Text><Text style={ui.help}>Можно пропустить — спортсмен попадёт в список «Не распределены» этого зала.</Text>
         <View style={{ marginVertical: 6 }}>
-          {groups.map(g => { const coaches = groupCoaches(collections, g.id); return <Chip key={asText(g.id)} label={entityName(g)} detail={coaches.length ? `Тренер: ${coaches.join(', ')}` : 'Тренер не назначен'} selected={sameId(g.id, groupId)} accent={accent} onPress={() => { setGroup(asText(g.id)); go('athlete'); }} />; })}
+          {groups.map(g => { const coaches = groupCoaches(collections, g.id); return <Chip key={asText(g.id)} testID={`wizard-group-${asText(g.id)}`} label={entityName(g)} detail={coaches.length ? `Тренер: ${coaches.join(', ')}` : 'Тренер не назначен'} selected={sameId(g.id, groupId)} accent={accent} onPress={() => { setGroup(asText(g.id)); go('athlete'); }} />; })}
         </View>
         {!groups.length ? <Text style={ui.help}>В этом зале пока нет групп.</Text> : null}
         <Btn kind={groups.length ? 'outline' : 'primary'} accent={accent} title="Без группы, распределю позже" onPress={() => { setGroup(''); go('athlete'); }} /></> : null}
@@ -120,7 +120,7 @@ export function AddAthleteWizard({ collections, role, accent, onCommand, onDone,
           <Field label="Телефон" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="+7 900 123-45-67" error={fieldErrors.phone} />
         </>}
         {error ? <Text style={ui.error}>{error}</Text> : null}
-        <Btn kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Добавить спортсмена'} disabled={busy || (familyMode === 'existing' && !chosenFamily)} onPress={() => void submit()} />
+        <Btn testID="wizard-submit" kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Добавить спортсмена'} disabled={busy || (familyMode === 'existing' && !chosenFamily)} onPress={() => void submit()} />
       </> : null}
 
       {step === 'done' ? <><Text style={ui.title}>Спортсмен добавлен</Text>

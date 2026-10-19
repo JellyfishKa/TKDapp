@@ -1,0 +1,111 @@
+# 10. «Продажа экипировки»: coach A sells «Добок 140» to Иванов Артём for 3 500 ₽ cash from the athlete card →
+#     DB: one service_charges row kind 'equipment', source 'sale', no period, paid by one receipt recorded_by = coach A.
+#     Then the administrator (fresh app, same server data) opens the card, «Отменить продажу» with a reason →
+#     DB: the charge is cancelled, the receipt voided with that reason by the administrator.
+appId: ru.tkdapp.staff
+name: equipment_sale
+tags: [payments, roles]
+env:
+  EMAIL: ${E2E_COACH_A_EMAIL}
+  PASSWORD: ${E2E_COACH_A_PASSWORD}
+---
+- runFlow: subflows/login.yaml
+- runFlow:
+    file: subflows/open_athlete_card.yaml
+    env:
+      NAME: Иванов Артём
+- scrollUntilVisible:
+    element:
+      id: equipment-sale-open
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: equipment-sale-open
+- extendedWaitUntil:
+    visible:
+      id: equipment-item-input
+    timeout: 10000
+- tapOn:
+    id: equipment-item-input
+    waitToSettleTimeoutMs: 300
+- inputText: "Добок 140"
+- tapOn:
+    id: equipment-amount-input
+    waitToSettleTimeoutMs: 300
+- inputText: "3500"
+- hideKeyboard
+- tapOn:
+    id: equipment-method-cash
+- scrollUntilVisible:
+    element:
+      id: equipment-save
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: equipment-save
+- extendedWaitUntil:
+    visible: 'Записать продажу\?'
+    timeout: 5000
+- tapOn: "(?i)Записать"
+- extendedWaitUntil:
+    visible: "Продажа сохранена"
+    timeout: 10000
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: equipmentSale
+      QUERY: athlete=Иванов Артём&item=Добок 140&amount=350000&by=coachA&state=paid
+
+# Administrator: fresh app on the same server data (no reset), void the sale with a reason.
+- launchApp:
+    clearState: true
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Подключение к федерации"
+    timeout: 90000
+- tapOn:
+    id: server-url-input
+    waitToSettleTimeoutMs: 300
+- inputText: ${E2E_SERVER_URL}
+- tapOn:
+    id: server-url-continue
+- runFlow:
+    file: subflows/sign_in.yaml
+    env:
+      EMAIL: ${E2E_ADMIN_EMAIL}
+      PASSWORD: ${E2E_ADMIN_PASSWORD}
+- runFlow:
+    file: subflows/open_athlete_card.yaml
+    env:
+      NAME: Иванов Артём
+- scrollUntilVisible:
+    element: 'Отменить продажу Добок 140'
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- assertVisible: 'продал\(а\) Алексей Тренеров.*'
+- tapOn: 'Отменить продажу Добок 140'
+- tapOn:
+    text: 'Почему отменяете запись\?'
+    index: 1
+- inputText: "Ошибочная продажа"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Отменить запись"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Отменить запись"
+- extendedWaitUntil:
+    visible: 'Отменить запись об оплате\?'
+    timeout: 5000
+- tapOn:
+    text: "(?i)Отменить запись"
+    rightOf: "(?i)Отмена"
+- extendedWaitUntil:
+    visible: "Продажа отменена: Ошибочная продажа.*"
+    timeout: 15000
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: equipmentSale
+      QUERY: athlete=Иванов Артём&item=Добок 140&amount=350000&by=coachA&state=cancelled&reason=Ошибочная продажа&voidedBy=admin

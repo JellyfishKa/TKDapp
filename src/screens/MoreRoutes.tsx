@@ -86,8 +86,8 @@ export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogo
     {onLogout ? <Section title="Выйти из аккаунта" hint="Например, чтобы на этом телефоне вошёл другой сотрудник. Адрес сервера и оформление федерации останутся, данные вашего аккаунта будут удалены с телефона.">
       {waiting ? <>
         <Notice tone="warning" title={`Не отправлено изменений: ${waiting}`} detail="Сначала отправьте их на сервер, иначе они пропадут. Нужен интернет." />
-        <Button title={syncing ? 'Отправляем…' : 'Отправить и выйти'} icon="send" disabled={syncing} onPress={() => onSendAndLogout?.()} />
-      </> : <Button title="Выйти из аккаунта" kind="outline" disabled={syncing} onPress={() => confirmAction('Выйти из аккаунта?',
+        <Button testID="account-send-logout" title={syncing ? 'Отправляем…' : 'Отправить и выйти'} icon="send" disabled={syncing} onPress={() => onSendAndLogout?.()} />
+      </> : <Button testID="account-logout" title="Выйти из аккаунта" kind="outline" disabled={syncing} onPress={() => confirmAction('Выйти из аккаунта?',
         refused ? `Изменения, которые сервер не принял (${refused}), будут удалены с телефона. Чтобы снова работать, войдите с почтой и паролем.` : 'Чтобы снова работать, войдите с почтой и паролем и придумайте PIN.',
         'Выйти', onLogout)} />}
     </Section> : null}

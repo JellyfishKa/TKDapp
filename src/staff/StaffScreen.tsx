@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { getSession as getStoredSession } from '../local';
 import { foregroundOn, readableAccent } from '../theme';
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
@@ -25,6 +25,11 @@ export type StaffScreenProps = {
 const ink = '#15293B';
 const muted = '#5B6B78';
 const line = '#D7E0E5';
+
+/** Short Android toast for the result of an action (the same text is also drawn inline where the action was started). */
+function toast(message: string) {
+  if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
+}
 
 function confirm(title: string, message: string, action: string): Promise<boolean> {
   return new Promise(resolve => Alert.alert(title, message, [
@@ -62,6 +67,8 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  /** Staff member whose card the last action came from: its result is shown inside that card, not at the top of the page. */
+  const [scope, setScope] = useState<number | null>(null);
   const link = readableAccent(accent);
   const onAccent = foregroundOn(accent);
 
@@ -82,27 +89,27 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
 
   // `busy` state updates only after a re-render; the ref stops a fast double tap from creating two invitations.
   const runLock = useRef(false);
-  async function run(action: (current: Session) => Promise<string | void>, refresh = true) {
+  async function run(action: (current: Session) => Promise<string | void>, refresh = true, memberId: number | null = null) {
     if (busy || runLock.current) return;
     runLock.current = true;
-    setBusy(true); setError(''); setNotice('');
+    setBusy(true); setError(''); setNotice(''); setScope(memberId);
     try {
       const done = await action(await session());
       if (refresh) { await reload(); await onChanged(); }
-      if (done) setNotice(done);
-    } catch (e) { setError(asText((e as Error).message) || 'Не получилось. Проверьте интернет и попробуйте ещё раз.'); }
+      if (done) { setNotice(done); toast(done); }
+    } catch (e) { const message = asText((e as Error).message) || 'Не получилось. Проверьте интернет и попробуйте ещё раз.'; setError(message); toast(message); }
     finally { runLock.current = false; setBusy(false); }
   }
 
-  const button = (title: string, onPress: () => void, options: { disabled?: boolean; kind?: 'primary' | 'outline' | 'danger'; label?: string } = {}) => {
+  const button = (title: string, onPress: () => void, options: { disabled?: boolean; kind?: 'primary' | 'outline' | 'danger'; label?: string; testID?: string } = {}) => {
     const kind = options.kind || 'primary';
     const disabled = busy || !!options.disabled;
-    return <Pressable accessibilityRole="button" accessibilityLabel={options.label || title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+    return <Pressable testID={options.testID} accessibilityRole="button" accessibilityLabel={options.label || title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
       style={[s.button, kind === 'primary' ? { backgroundColor: accent } : kind === 'danger' ? s.danger : [s.outline, { borderColor: link }], disabled && s.disabled]}>
       <Text style={[s.buttonText, { color: kind === 'primary' ? onAccent : kind === 'danger' ? '#9D342A' : link }]}>{title}</Text>
     </Pressable>;
   };
-  const chip = (key: string, title: string, chosen: boolean, onPress: () => void) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: chosen }} onPress={onPress} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}><Text style={[s.chipText, chosen && { color: onAccent }]}>{title}</Text></Pressable>;
+  const chip = (key: string, title: string, chosen: boolean, onPress: () => void, testID?: string) => <Pressable key={key} testID={testID} accessibilityRole="button" accessibilityState={{ selected: chosen }} onPress={onPress} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}><Text style={[s.chipText, chosen && { color: onAccent }]}>{title}</Text></Pressable>;
   const input = (label: string, value: string, onChange: (value: string) => void, options: { email?: boolean } = {}) => <View style={s.field}><Text style={s.label}>{label}</Text><TextInput accessibilityLabel={label} style={s.input} value={value} onChangeText={onChange} autoCapitalize={options.email ? 'none' : 'words'} keyboardType={options.email ? 'email-address' : 'default'} autoCorrect={false} /></View>;
 
   function invite() {
@@ -119,13 +126,13 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
   }
   function revoke(member: StaffMember, group: Entity) {
     void confirm('Убрать доступ?', `${member.fullName} больше не увидит группу «${entityName(group)}». Отметки посещений сохранятся.`, 'Убрать').then(ok => {
-      if (ok) void run(async current => { await revokeStaffGroup(current.base, current.token, member.id, asText(group.id)); return `Доступ к группе «${entityName(group)}» убран.`; });
+      if (ok) void run(async current => { await revokeStaffGroup(current.base, current.token, member.id, asText(group.id)); return `Доступ к группе «${entityName(group)}» убран.`; }, true, member.id);
     });
   }
   function toggleActive(member: StaffMember) {
     const next = !member.active;
     void confirm(next ? 'Включить сотрудника?' : 'Отключить сотрудника?', next ? `${member.fullName} снова сможет входить в приложение.` : `${member.fullName} не сможет входить в приложение. Данные и отметки сохранятся, включить можно снова.`, next ? 'Включить' : 'Отключить').then(ok => {
-      if (ok) void run(async current => { await setStaffActive(current.base, current.token, member.id, next); return next ? 'Сотрудник включён.' : 'Сотрудник отключён.'; });
+      if (ok) void run(async current => { await setStaffActive(current.base, current.token, member.id, next); return next ? 'Сотрудник включён.' : 'Сотрудник отключён.'; }, true, member.id);
     });
   }
 
@@ -139,23 +146,24 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
     return <View style={s.details}>
       {canReceiveGrants(member) ? <>
         <Text style={s.label}>Зал</Text>
-        {points.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips}>{points.map(p => chip(asText(p.id), entityName(p), sameId(p.id, selectedPoint), () => setPointId(asText(p.id))))}</ScrollView> : <Text style={s.help}>Залов пока нет. Создайте зал в «Ещё → Настройка клубов и залов».</Text>}
+        {points.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips}>{points.map(p => chip(asText(p.id), entityName(p), sameId(p.id, selectedPoint), () => setPointId(asText(p.id)), `staff-hall-${asText(p.id)}`))}</ScrollView> : <Text style={s.help}>Залов пока нет. Создайте зал в «Ещё → Настройка клубов и залов».</Text>}
         {hall ? button(allGranted ? 'Весь зал уже доступен' : `Дать доступ ко всему залу (${hallGroups.length} гр.)`, () => void run(async current => {
           const count = await grantStaffPoint(current.base, current.token, member.id, asText(hall.id));
           return count ? `Добавлено групп: ${count}.` : 'Все группы зала уже были доступны.';
-        }), { disabled: allGranted || !hallGroups.length }) : null}
+        }, true, member.id), { disabled: allGranted || !hallGroups.length, testID: 'staff-grant-hall' }) : null}
+        {scope === member.id ? feedback() : null}
         {hallGroups.map(group => <View key={asText(group.id)} style={s.groupRow}>
           <View style={{ flex: 1 }}><Text style={s.body}>{entityName(group)}</Text><Text style={s.help}>{granted(group) ? 'Есть доступ' : 'Нет доступа'}</Text></View>
           {granted(group)
-            ? button('Убрать', () => revoke(member, group), { kind: 'danger', label: `Убрать доступ к группе ${entityName(group)}` })
-            : button('Дать доступ', () => void run(async current => { await grantStaffGroup(current.base, current.token, member.id, asText(group.id)); return `Доступ к группе «${entityName(group)}» выдан.`; }), { kind: 'outline', label: `Дать доступ к группе ${entityName(group)}` })}
+            ? button('Убрать', () => revoke(member, group), { kind: 'danger', label: `Убрать доступ к группе ${entityName(group)}`, testID: `staff-revoke-group-${asText(group.id)}` })
+            : button('Дать доступ', () => void run(async current => { await grantStaffGroup(current.base, current.token, member.id, asText(group.id)); return `Доступ к группе «${entityName(group)}» выдан.`; }, true, member.id), { kind: 'outline', label: `Дать доступ к группе ${entityName(group)}`, testID: `staff-grant-group-${asText(group.id)}` })}
         </View>)}
         {hall && !hallGroups.length ? <Text style={s.help}>В этом зале нет групп.</Text> : null}
         {role === 'federation_admin' && member.role === 'club_leader' ? <>
           <Text style={s.label}>Клубы руководителя</Text>
           {clubs.map(club => <View key={asText(club.id)} style={s.groupRow}>
             <Text style={[s.body, { flex: 1 }]}>{entityName(club)}</Text>
-            {member.clubIds.some(id => sameId(id, club.id)) ? <Text style={s.help}>Есть доступ</Text> : button('Дать доступ', () => void run(async current => { await grantClub(current.base, current.token, member.id, asText(club.id)); return `Доступ к клубу «${entityName(club)}» выдан.`; }), { kind: 'outline', label: `Дать доступ к клубу ${entityName(club)}` })}
+            {member.clubIds.some(id => sameId(id, club.id)) ? <Text style={s.help}>Есть доступ</Text> : button('Дать доступ', () => void run(async current => { await grantClub(current.base, current.token, member.id, asText(club.id)); return `Доступ к клубу «${entityName(club)}» выдан.`; }, true, member.id), { kind: 'outline', label: `Дать доступ к клубу ${entityName(club)}` })}
           </View>)}
         </> : null}
       </> : <Text style={s.help}>{member.active ? 'Доступ к группам выдаётся только тренерам и руководителям клубов.' : 'Сотрудник отключён. Включите его, чтобы выдать доступ.'}</Text>}
@@ -168,7 +176,7 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
     const leaderClubs = leaderClubNames(member, collections);
     const open = openId === member.id;
     return <View key={member.id} style={[s.card, open && { borderColor: link }]}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${member.fullName}, ${roleLabel(member.role)}. ${open ? 'Свернуть' : 'Изменить доступ'}`} onPress={() => setOpenId(open ? null : member.id)} style={s.cardHead}>
+      <Pressable testID={`staff-member-${member.id}`} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${member.fullName}, ${roleLabel(member.role)}. ${open ? 'Свернуть' : 'Изменить доступ'}`} onPress={() => setOpenId(open ? null : member.id)} style={s.cardHead}>
         <View style={{ flex: 1 }}>
           <Text style={s.name}>{member.fullName || member.email}</Text>
           <Text style={s.help}>{roleLabel(member.role)} · {member.email}</Text>
@@ -182,6 +190,14 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
       </>}
       {open ? details(member) : <Text style={[s.more, { color: link }]}>Нажмите, чтобы изменить доступ</Text>}
     </View>;
+  }
+
+  /** Result of the last action: green notice or red error. Drawn in the card it came from, or at the top for page-wide actions. */
+  function feedback() {
+    return <>
+      {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
+      {error ? <Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text> : null}
+    </>;
   }
 
   const visibleStaff = (staff || []).filter(member => showInactive || member.active);
@@ -210,8 +226,7 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
       {button(busy ? 'Обновляем…' : 'Обновить список', () => void run(async () => undefined), { kind: 'outline' })}
     </> : null}
 
-    {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
-    {error ? <Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text> : null}
+    {scope === null ? feedback() : null}
 
     {manager && mode === 'people' ? <>
       {staff === null && !error ? <Text style={s.help}>Загружаем список…</Text> : null}

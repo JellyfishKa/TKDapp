@@ -20,14 +20,14 @@ export function Card({ children, style }: { children: React.ReactNode; style?: S
 }
 
 /** Section of a screen: heading, optional count, optional one-line hint and optional text action on the right. */
-export function Section({ title, count, hint, action, onAction, children }: { title: string; count?: number; hint?: string; action?: string; onAction?: () => void; children?: React.ReactNode }) {
+export function Section({ title, count, hint, hintTestID, action, onAction, children }: { title: string; count?: number; hint?: string; hintTestID?: string; action?: string; onAction?: () => void; children?: React.ReactNode }) {
   const { accent } = useUiTheme();
   return <View style={s.section}>
     <View style={s.sectionHead}>
       <Text accessibilityRole="header" style={s.sectionTitle}>{title}{count !== undefined ? <Text style={s.sectionCount}>{`  ${count}`}</Text> : null}</Text>
       {action && onAction ? <Button title={action} kind="quiet" icon="plus" onPress={onAction} accent={accent} style={{ marginVertical: 0, paddingHorizontal: 10 }} /> : null}
     </View>
-    {hint ? <Text style={s.sectionHint}>{hint}</Text> : null}
+    {hint ? <Text testID={hintTestID} style={s.sectionHint}>{hint}</Text> : null}
     {children}
   </View>;
 }
@@ -51,14 +51,14 @@ export function Notice({ tone = 'info', title, detail, onPress, icon }: { tone?:
 }
 
 /** Horizontal single-choice chips (groups, lessons, disciplines…). */
-export function Chips<T extends string>({ items, value, onChange, label }: { items: Array<{ value: T; label: string }>; value: T | ''; onChange: (value: T) => void; label?: string }) {
+export function Chips<T extends string>({ items, value, onChange, label }: { items: Array<{ value: T; label: string; testID?: string }>; value: T | ''; onChange: (value: T) => void; label?: string }) {
   const { accent } = useUiTheme();
   return <View>
     {label ? <Text style={s.chipsLabel}>{label}</Text> : null}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
       {items.map(item => {
         const chosen = item.value === value;
-        return <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: chosen }} onPress={() => onChange(item.value)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}>
+        return <Pressable key={item.value} testID={item.testID} accessibilityRole="radio" accessibilityState={{ checked: chosen }} onPress={() => onChange(item.value)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}>
           <Text style={[s.chipText, chosen && { color: foregroundOn(accent) }]}>{item.label}</Text>
         </Pressable>;
       })}
@@ -67,10 +67,10 @@ export function Chips<T extends string>({ items, value, onChange, label }: { ite
 }
 
 /** Small big-number tile for counters on the home screen. */
-export function CounterTile({ label, value, hint, tone = 'neutral', onPress }: { label: string; value: number; hint: string; tone?: 'neutral' | 'warning' | 'error'; onPress?: () => void }) {
+export function CounterTile({ label, value, hint, tone = 'neutral', onPress, testID }: { label: string; value: number; hint: string; tone?: 'neutral' | 'warning' | 'error'; onPress?: () => void; testID?: string }) {
   const active = value > 0 && tone !== 'neutral';
   const [bg, fg] = active ? toneColors[tone === 'error' ? 'error' : 'warning'] : [colors.card, colors.ink];
-  return <Pressable accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={`${label}: ${value}. ${hint}`} disabled={!onPress} onPress={onPress} style={({ pressed }) => [s.tile, { backgroundColor: bg, borderColor: active ? bg : colors.line }, pressed && { opacity: .85 }]}>
+  return <Pressable testID={testID} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={`${label}: ${value}. ${hint}`} disabled={!onPress} onPress={onPress} style={({ pressed }) => [s.tile, { backgroundColor: bg, borderColor: active ? bg : colors.line }, pressed && { opacity: .85 }]}>
     <Text style={[s.tileValue, { color: fg }]}>{value}</Text>
     <Text maxFontSizeMultiplier={1.2} style={[s.tileLabel, { color: fg }]}>{label}</Text>
     <Text maxFontSizeMultiplier={1.2} style={[s.tileHint, { color: active ? fg : colors.muted }]}>{hint}</Text>

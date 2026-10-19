@@ -12,3 +12,5 @@ executionOrder:
     - coach_scope
     - staff_grant_revoke
     - payments_view
+    - accept_monthly_payment
+    - equipment_sale

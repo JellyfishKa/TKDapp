@@ -27,6 +27,7 @@ import { StaffScreen } from './src/staff/StaffScreen';
 import { ReportsScreen } from './src/schedule/ReportsScreen';
 import { EntryForms } from './src/screens/EntryForms';
 import { AcceptPaymentScreen } from './src/screens/AcceptPaymentScreen';
+import { EquipmentSaleScreen } from './src/screens/EquipmentSaleScreen';
 import { selectAttendance } from './src/screens/model';
 import type { FormInit, FormKind } from './src/screens/shared';
 
@@ -322,6 +323,7 @@ function AppContent() {
       case 'athlete': return <AthleteCard key={String(route.athleteId)} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
         onRequestVkCode={familyId => void showLinkCode(familyId)} onOpenGroupAssignment={() => { nav.reset(); setTab('athletes'); }} />;
       case 'acceptPayment': return <AcceptPaymentScreen key={`${route.athleteId}:${route.period || ''}`} athleteId={route.athleteId} initialPeriod={route.period} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />;
+      case 'equipmentSale': return <EquipmentSaleScreen key={String(route.athleteId ?? '')} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />;
       case 'addAthlete': return <AddAthleteWizard collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onDone={nav.back} onCancel={nav.back} initialPointId={route.pointId} initialGroupId={route.groupId} />;
       case 'unassigned': return <UnassignedAthletes collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onOpenAthlete={athleteId => nav.navigate({ name: 'athlete', athleteId })} onBack={nav.back} />;
       default: return null;
@@ -337,7 +339,7 @@ function AppContent() {
         <View style={[s.topBar, { paddingTop: insets.top + 8, paddingLeft: insets.left + 16, paddingRight: insets.right + 12 }]}>
           {data.federation.logoUrl ? <Image source={{ uri: data.federation.logoUrl }} style={s.logo} accessibilityIgnoresInvertColors /> : <View style={[s.logo, { backgroundColor: accent }]}><Text style={{ color: foregroundOn(accent), fontWeight: '800', fontSize: 12 }}>ТКД</Text></View>}
           <Text numberOfLines={1} style={s.brand}>{data.federation.name || 'Федерация'}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={`${status.text}. Открыть отправку данных`} onPress={() => nav.navigate({ name: 'sync' })} style={({ pressed }) => [s.status, pressed && { opacity: .7 }]}>
+          <Pressable testID="sync-status-chip" accessibilityRole="button" accessibilityLabel={`${status.text}. Открыть отправку данных`} onPress={() => nav.navigate({ name: 'sync' })} style={({ pressed }) => [s.status, pressed && { opacity: .7 }]}>
             <View style={[s.statusDot, { backgroundColor: status.dot }]} />
             <Text style={s.statusText}>{status.text}</Text>
           </Pressable>

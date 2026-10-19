@@ -51,11 +51,11 @@ export function UnassignedAthletes({ collections, role, accent, onCommand, onOpe
       {items.map(({ athlete, point }) => {
         const age = ageLabel(ageOn(athlete.birthDate)); const inactive = athleteStatus(athlete) === 'inactive'; const pending = athlete.pendingSync === true;
         return <View key={asText(athlete.id)} style={[ui.row, ui.rowLine]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Открыть карточку: ${entityName(athlete)}`} disabled={!onOpenAthlete} onPress={() => onOpenAthlete?.(athlete.id)} style={{ flex: 1, minHeight: 48, justifyContent: 'center' }}>
+          <Pressable testID={`unassigned-open-${asText(athlete.id)}`} accessibilityRole="button" accessibilityLabel={`Открыть карточку: ${entityName(athlete)}`} disabled={!onOpenAthlete} onPress={() => onOpenAthlete?.(athlete.id)} style={{ flex: 1, minHeight: 48, justifyContent: 'center' }}>
             <Text style={ui.strong}>{entityName(athlete)}{onOpenAthlete ? ' ›' : ''}</Text>
             <Text style={ui.help}>{[age, point ? entityName(point) : 'Зал не назначен', inactive ? 'не занимается' : '', pending ? 'ожидает отправки' : ''].filter(Boolean).join(' · ')}</Text>
           </Pressable>
-          {editor ? <Btn kind="outline" accent={accent} title={pending ? 'Ждёт отправки' : 'Назначить'} accessibilityLabel={pending ? `${entityName(athlete)}: изменение ждёт отправки` : `Назначить зал и группу: ${entityName(athlete)}`} disabled={busy || pending} onPress={() => { setError(''); setNotice(''); setTarget(athlete); }} /> : null}
+          {editor ? <Btn testID={`unassigned-assign-${asText(athlete.id)}`} kind="outline" accent={accent} title={pending ? 'Ждёт отправки' : 'Назначить'} accessibilityLabel={pending ? `${entityName(athlete)}: изменение ждёт отправки` : `Назначить зал и группу: ${entityName(athlete)}`} disabled={busy || pending} onPress={() => { setError(''); setNotice(''); setTarget(athlete); }} /> : null}
         </View>;
       })}
       {!items.length ? <View style={ui.card}><Text style={ui.strong}>{search ? 'Никого не нашли' : 'Все распределены'}</Text>

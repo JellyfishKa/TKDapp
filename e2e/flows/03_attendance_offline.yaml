@@ -23,7 +23,7 @@ onFlowComplete:
 - runFlow:
     file: subflows/tap_athletes.yaml
     env:
-      NAMES: "Кузнецов Иван|Кузнецова Алиса|Попов Егор"
+      IDS: ${E2E_OFFLINE_IDS}   # Кузнецов Иван, Кузнецова Алиса, Попов Егор
 - runFlow:
     file: subflows/assert_marked.yaml
     env:

@@ -16,13 +16,15 @@ type RowProps = {
   /** Highlight the `right` text as an action (accent color) instead of a value. */
   rightIsAction?: boolean;
   accessibilityHint?: string;
+  testID?: string;
 };
 
 /** List row. Tappable rows show a chevron and get a 56 dp minimum height. */
-export function Row({ title, subtitle, right, onPress, selected, icon, badge, rightIsAction, accessibilityHint }: RowProps) {
+export function Row({ title, subtitle, right, onPress, selected, icon, badge, rightIsAction, accessibilityHint, testID }: RowProps) {
   const { accent } = useUiTheme();
   const label = [title, subtitle, right, badge ? `${badge}` : ''].filter(Boolean).join(', ');
   return <Pressable
+    testID={testID}
     accessibilityRole={onPress ? 'button' : undefined}
     accessibilityLabel={label}
     accessibilityHint={accessibilityHint}

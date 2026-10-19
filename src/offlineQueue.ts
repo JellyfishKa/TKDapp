@@ -100,12 +100,27 @@ export function projectPending(collections: Collections, commands: Command[], lo
         recordedBy: actor?.id ?? null, recordedByName: actor?.fullName ?? null, createdAt: null, voided: false, pendingSync: true,
       };
       projected.settlements = [...(projected.settlements || []), settlement];
+    } else if (command.type === 'equipment.sale') {
+      // Equipment sold offline shows at once as a paid equipment charge with the receipt of the seller.
+      const amount = Number(command.payload.amountKopecks);
+      if (!Number.isSafeInteger(amount) || amount < 1 || command.payload.athleteId == null) continue;
+      const chargeId = localIdFor(command.id);
+      const { athleteId, item, quantity, note, method, pointId } = command.payload;
+      projected.charges = [...(projected.charges || []), {
+        id: chargeId, athleteId, pointId: pointId ?? null, kind: 'equipment', source: 'sale', status: 'open', periodStart: null,
+        amountKopecks: amount, paidKopecks: amount, priceSnapshot: { item, quantity: quantity ?? null, note: note ?? null }, pendingSync: true,
+      }];
+      projected.settlements = [...(projected.settlements || []), {
+        id: chargeId, chargeId, athleteId, periodStart: null, amountKopecks: amount, method,
+        recordedBy: actor?.id ?? null, recordedByName: actor?.fullName ?? null, createdAt: null, voided: false, pendingSync: true,
+      }];
     } else if (command.type === 'settlement.void') {
       const target = (projected.settlements || []).find(s => sameId(s.id, command.payload.settlementId));
       if (!target || target.voided === true) continue;
       projected.settlements = (projected.settlements || []).map(s => s === target ? { ...s, voided: true, voidReason: command.payload.reason ?? null, pendingSync: true } : s);
+      // A voided equipment sale is cancelled as a whole on the server (no debt); a monthly charge becomes unpaid again.
       projected.charges = (projected.charges || []).map(c => sameId(c.id, target.chargeId)
-        ? { ...c, paidKopecks: Math.max(0, Number(c.paidKopecks || 0) - Number(target.amountKopecks || 0)), pendingSync: true } : c);
+        ? { ...c, paidKopecks: Math.max(0, Number(c.paidKopecks || 0) - Number(target.amountKopecks || 0)), ...(c.kind === 'equipment' ? { status: 'cancelled' } : {}), pendingSync: true } : c);
     }
   }
   return projected;

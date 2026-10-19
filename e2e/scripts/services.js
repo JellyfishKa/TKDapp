@@ -118,6 +118,39 @@ const checks = {
     const ok = has.every(g => rows.includes(g)) && not.every(g => !rows.includes(g));
     return { ok, message: `staff ${id} groups=[${rows}] want has=[${has}] not=[${not}]` };
   },
+  /** ?athlete=Иванова Софья&by=coachA&amount=275000&method=cash : exactly one live cash/transfer receipt for the
+   *  athlete's monthly charge of the seeded period, recorded by that staff member, and the charge is fully paid. */
+  async monthlyPaid(state, q) {
+    const athleteId = state.athletes[q.athlete];
+    const charges = (await db.query(`SELECT c.id, c.amount_kopecks, c.status,
+        COALESCE((SELECT sum(amount_kopecks) FROM manual_settlements s WHERE s.charge_id=c.id AND s.voided_at IS NULL), 0)::int AS paid
+      FROM service_charges c WHERE c.athlete_id=$1 AND c.kind='monthly_subscription' AND c.period_start=$2`, [athleteId, state.period])).rows;
+    const rows = (await db.query(`SELECT s.amount_kopecks, s.method, s.recorded_by FROM manual_settlements s JOIN service_charges c ON c.id=s.charge_id
+      WHERE c.athlete_id=$1 AND s.voided_at IS NULL`, [athleteId])).rows;
+    const by = String(state.staff[q.by].id);
+    const c = charges[0];
+    const ok = charges.length === 1 && c.status === 'open' && c.paid >= c.amount_kopecks && rows.length === 1
+      && String(rows[0].recorded_by) === by && rows[0].amount_kopecks === Number(q.amount) && rows[0].method === (q.method || 'cash');
+    return { ok, message: `athlete ${athleteId}: charges=${JSON.stringify(charges)} settlements=${JSON.stringify(rows)} (want 1 by ${by}, ${q.amount} ${q.method || 'cash'})` };
+  },
+  /** ?athlete=Иванов Артём&item=Добок 140&amount=350000&by=coachA&state=paid|cancelled&reason=... : one equipment sale
+   *  (kind equipment, source sale, no period) with its receipt; `cancelled` = charge cancelled and receipt voided with the reason. */
+  async equipmentSale(state, q) {
+    const athleteId = state.athletes[q.athlete];
+    const rows = (await db.query(`SELECT c.id, c.kind, c.source, c.status, c.period_start, c.amount_kopecks, c.price_snapshot,
+        s.amount_kopecks AS settled, s.method, s.recorded_by, s.voided_at, s.voided_by, s.void_reason
+      FROM service_charges c LEFT JOIN manual_settlements s ON s.charge_id=c.id WHERE c.athlete_id=$1 AND c.source='sale'`, [athleteId])).rows;
+    const r = rows[0];
+    const by = String(state.staff[q.by].id);
+    const want = q.state || 'paid';
+    let ok = rows.length === 1 && r.kind === 'equipment' && r.period_start === null && r.amount_kopecks === Number(q.amount)
+      && r.settled === Number(q.amount) && r.method === (q.method || 'cash') && String(r.recorded_by) === by
+      && JSON.stringify(r.price_snapshot || {}).includes(q.item);
+    if (ok && want === 'paid') ok = r.status === 'open' && r.voided_at === null;
+    if (ok && want === 'cancelled') ok = r.status === 'cancelled' && r.voided_at !== null && r.void_reason === q.reason
+      && (!q.voidedBy || String(r.voided_by) === String(state.staff[q.voidedBy].id));
+    return { ok, message: `athlete ${athleteId}: sales=${JSON.stringify(rows)} (want 1 ${want}, ${q.item} ${q.amount} by ${by})` };
+  },
 };
 
 function json(res, status, body) { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); }

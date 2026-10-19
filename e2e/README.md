@@ -36,6 +36,8 @@ backend log, DB-check log) go to `e2e/artifacts/run-<timestamp>/` (gitignored).
   to `https:`). It deliberately does **not** go through `adb reverse`, so airplane mode really cuts the app off.
 * Credentials are generated on every run by `scripts/seed.js` into `e2e/.env.e2e` (gitignored) and passed to
   Maestro with `-e`. Flows contain no passwords.
+* The same file carries the seeded ids used in testIDs: `E2E_HALL1/2`, `E2E_G1/2/3`, `E2E_COACH_B_ID`, `E2E_BURST_IDS`,
+  `E2E_OFFLINE_IDS` (comma separated), `E2E_VOLKOV_ID`, `E2E_VOLKOVA_ID`.
 
 ## How it works
 
@@ -53,7 +55,7 @@ run.ps1
   (via `subflows/login.yaml`) plus `launchApp: clearState`, so flows are independent and can run alone or in any order.
 * `GET /check/<name>?…` – database assertions; polls up to 15 s so an in-flight sync does not fail the check.
   Checks: `attendance` (present rows, no extra rows, no duplicate commands), `conducted`, `athleteCreated`,
-  `assigned`, `deactivated`, `grants`. Results are logged to `services.log`.
+  `assigned`, `deactivated`, `grants`, `monthlyPaid`, `equipmentSale` (athletes by full name). Results are logged to `services.log`.
 
 ### Seed (`scripts/seed.js`)
 
@@ -62,7 +64,8 @@ Admin, club leader, coach A (group «Младшие»), coach B (group «Ста�
 emulator's timezone); «Начинающие» has lessons on other days. 20 athletes: 11 active in «Младшие», 1 former member of
 «Младшие» (left the group, paid on the website), 3 active + 1 inactive (with reason) in «Старшие», 2 in «Начинающие»,
 2 without hall and group. Large family (Иванова: 2 children) with discounted monthly charges
-(3 500 ₽ − 750 ₽ = 2 750 ₽), an ordinary 2-child family discount (500 ₽), and website receipts (payment lines).
+(3 500 ₽ − 750 ₽ = 2 750 ₽; Артём's month is paid on the website, Софья's is open), an ordinary 2-child family discount (500 ₽),
+and website receipts (payment lines).
 
 ## Flows
 
@@ -76,11 +79,12 @@ emulator's timezone); «Начинающие» has lessons on other days. 20 ath
 | 6 | `06_coach_scope` | «Выйти из аккаунта» → coach A: only «Младшие», no editing controls, former athlete under «Ушли из ваших групп», group-2 athlete not found by search |
 | 7 | `07_staff_grant_revoke` | Admin grants coach B the whole «Зал Северный», revokes «Старшие» (confirm); DB grants |
 | 8 | `08_payments_view` | «Оплаты»: discounted charge «3 500 ₽ · скидка 750 ₽ → 2 750 ₽», website receipt of the Ivanova family |
+| 9 | `09_accept_monthly_payment` | Coach A, card of Иванова Софья → «Принять оплату»: 2 750 ₽ prefilled (large family), cash, confirm; DB `monthlyPaid`: one receipt `recorded_by` = coach A, charge paid; reopening shows «Абонемент за … оплачен» (no second payment) |
+| 10 | `10_equipment_sale` | Coach A sells «Добок 140» to Иванов Артём, 3 500 ₽ cash; DB `equipmentSale`: charge `equipment` / source `sale`, no period, one receipt by coach A. Administrator (fresh app, same data) «Отменить продажу» with a reason → charge `cancelled`, receipt voided by the admin |
 
 ### Next
 
-* **Payment registration** (cash / transfer from «Оплаты» and from the athlete card, offline queue, DB `manual_settlements`
-  check, void with reason) — to be added once the payments feature that is being built now has landed.
+* Offline payment registration (airplane mode → «ждёт отправки» → sync, no duplicate receipt) and transfer payments.
 
 ## Writing flows: conventions and pitfalls
 
@@ -90,9 +94,22 @@ emulator's timezone); «Начинающие» has lessons on other days. 20 ath
 * **Screens pushed on the in-app stack are overlays: the tab screen below stays in the view hierarchy.** A text that
   exists on both (e.g. «Добавить спортсмена», hall/group chips of the «Спортсмены» tab) matches the hidden copy first.
   Either open the overlay from a tab without that text (we use «Сегодня»), match a unique accessibility label
-  (`"Зал Северный, пр. Мира, 15"`), or use `index: 1` (overlay matches come last). testIDs would make this robust.
+  (`"Зал Северный, пр. Мира, 15"`), or use `index: 1` (overlay matches come last). **Prefer `id:` selectors**: the app sets
+  `testID` on the controls the flows use (see below); the id is `resource-id` in the Android hierarchy.
 * Text fields expose their label twice (label text + input `accessibilityLabel`): `tapOn: {text: "<label>", index: 1}`.
 * The PIN input's label carries the digit count: `"PIN, введено цифр: 4"`.
+
+### testIDs used by the flows
+
+`server-url-input`, `server-url-continue`, `login-email`, `login-password`, `login-submit`, `pin-input`, `pin-submit`,
+`nav-today|athletes|payments|events|more`, `more-staff`, `more-account`, `account-logout`, `account-send-logout`,
+`today-add-athlete`, `today-unassigned`, `lesson-card-<groupId>-mark`, `attendance-athlete-<athleteId>`, `attendance-counter`,
+`wizard-hall-<id>`, `wizard-group-<id>`, `wizard-submit`, `unassigned-assign-<id>`, `unassigned-open-<id>`,
+`assign-hall-<id>`, `assign-group-<id>`, `assign-save`, `staff-member-<id>`, `staff-hall-<id>`, `staff-grant-hall`,
+`staff-grant-group-<id>`, `staff-revoke-group-<id>`, `athlete-details-edit`, `athlete-details-save`, `athlete-status-active|inactive`,
+`athlete-inactive-reason`, `sync-status-chip`, `equipment-sale-open` (card), `equipment-sale-open-tab` («Оплаты»), `equipment-athlete-search`,
+`equipment-item|quantity|amount|note-input`, `equipment-method-cash|transfer`, `equipment-save`. The server address field uses the URL keyboard without autocorrect.
+A component that renders an id more than once on screen (e.g. a Today lesson card of a group with two lessons) matches the first.
 * Debug builds show a LogBox toast at the bottom («Open debugger to view warnings.»), e.g. when airplane mode drops
   the Expo dev-server socket. It can cover the last list row; `subflows/dismiss_logbox.yaml` closes it.
 * In YAML double-quoted strings write regex escapes as `\\.`; or use single quotes: `'Отмечены 3 из 3\. Нажмите.*'`.

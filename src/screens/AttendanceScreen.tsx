@@ -118,10 +118,10 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
 
         {activeLesson ? <>
           <TrainerMark key={id(activeLesson)} lesson={activeLesson} staff={data.staff} accent={accent} onCommand={add} collections={data.collections} loadStaff={loadStaff} />
-          <Section title={activeLesson.athleteId ? 'Спортсмен' : 'Кто пришёл'} hint={roster.length ? `Отмечены ${presentCount} из ${roster.length}. Нажмите на имя ещё раз, чтобы снять отметку.` : undefined}>
+          <Section title={activeLesson.athleteId ? 'Спортсмен' : 'Кто пришёл'} hintTestID="attendance-counter" hint={roster.length ? `Отмечены ${presentCount} из ${roster.length}. Нажмите на имя ещё раз, чтобы снять отметку.` : undefined}>
             {roster.length ? roster.map(a => {
               const present = presentFor(a);
-              return <Pressable key={id(a)} accessibilityRole="checkbox" accessibilityState={{ checked: present }} accessibilityLabel={entityName(a)} onPress={() => tap(a, present)} style={({ pressed }) => [s.person, present && { borderColor: tint(accent, .5), backgroundColor: tint(accent, .07) }, pressed && { opacity: .8 }]}>
+              return <Pressable key={id(a)} testID={`attendance-athlete-${id(a)}`} accessibilityRole="checkbox" accessibilityState={{ checked: present }} accessibilityLabel={entityName(a)} onPress={() => tap(a, present)} style={({ pressed }) => [s.person, present && { borderColor: tint(accent, .5), backgroundColor: tint(accent, .07) }, pressed && { opacity: .8 }]}>
                 <View style={[s.check, present && { backgroundColor: accent, borderColor: accent }]}>{present ? <Icon name="check" color={foregroundOn(accent)} size={20} /> : null}</View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.name}>{entityName(a)}</Text>

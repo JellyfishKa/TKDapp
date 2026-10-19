@@ -16,15 +16,17 @@ type ButtonProps = {
   large?: boolean;
   accessibilityHint?: string;
   style?: StyleProp<ViewStyle>;
+  testID?: string;
 };
 
 /** Text button. `solid` is the one primary action of a screen; `danger` is for destructive actions (confirm before running them). */
-export function Button({ title, onPress, accent, kind = 'solid', disabled, icon, large, accessibilityHint, style }: ButtonProps) {
+export function Button({ title, onPress, accent, kind = 'solid', disabled, icon, large, accessibilityHint, style, testID }: ButtonProps) {
   const theme = useUiTheme();
   const color = accent || theme.accent;
   const background = kind === 'solid' ? color : kind === 'danger' ? colors.dangerBg : kind === 'outline' ? colors.card : 'transparent';
   const foreground = kind === 'solid' ? foregroundOn(color) : kind === 'danger' ? colors.danger : readableAccent(color);
   return <Pressable
+    testID={testID}
     accessibilityRole="button"
     accessibilityState={{ disabled: !!disabled }}
     accessibilityHint={accessibilityHint}
@@ -39,8 +41,8 @@ export function Button({ title, onPress, accent, kind = 'solid', disabled, icon,
 }
 
 /** Square icon-only button. `label` is mandatory: it is what TalkBack reads. */
-export function IconButton({ icon, label, onPress, color = colors.ink, style }: { icon: IconName; label: string; onPress: () => void; color?: string; style?: StyleProp<ViewStyle> }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={4} onPress={onPress} style={({ pressed }) => [s.iconButton, pressed && { backgroundColor: colors.page }, style]}>
+export function IconButton({ icon, label, onPress, color = colors.ink, style, testID }: { icon: IconName; label: string; onPress: () => void; color?: string; style?: StyleProp<ViewStyle>; testID?: string }) {
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} hitSlop={4} onPress={onPress} style={({ pressed }) => [s.iconButton, pressed && { backgroundColor: colors.page }, style]}>
     <Icon name={icon} color={color} />
   </Pressable>;
 }
