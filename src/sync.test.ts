@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Command } from './types';
 import { localIdFor } from './offlineQueue';
 
@@ -13,6 +13,10 @@ const state = vi.hoisted(() => ({
   attendanceAppliedIds: new Map<string, number>(),
   beforeSend: null as null | (() => Promise<void>),
   externalEdit: false,
+  stored: [] as unknown[],
+  calls: [] as string[],
+  scheduleError: null as null | (Error & { status?: number }),
+  changesError: null as null | (Error & { status?: number }),
 }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => 'new-command-id' }));
 vi.mock('./local', () => ({
@@ -22,7 +26,7 @@ vi.mock('./local', () => ({
   putMeta: async (key: string, value: string) => { state.meta.set(key, value); },
   readCollections: async () => ({}),
   readConflicts: async () => [...state.conflicts],
-  storeCollections: async () => {},
+  storeCollections: async (collections: unknown) => { state.stored.push(collections); },
   saveProfile: async () => {},
   addConflict: async (conflict: { id: string; command: Command; result: { status: string; error?: string } }) => { state.conflicts.push(conflict); },
   deleteRecords: async () => {},
@@ -31,7 +35,11 @@ vi.mock('./local', () => ({
 }));
 vi.mock('./api', () => ({
   bootstrap: async () => ({}),
-  changes: async () => ({ collections: {}, cursor: '2' }),
+  changes: async (_base: string, token: string) => {
+    state.calls.push(`changes:${token}`);
+    if (state.changesError) throw state.changesError;
+    return { collections: {}, cursor: '2' };
+  },
   sendCommands: async (_base: string, _token: string, commands: Command[]) => {
     state.sent.push(...commands);
     const command = commands[0];
@@ -55,13 +63,40 @@ vi.mock('./api', () => ({
     } }] };
   },
 }));
+vi.mock('./schedule/scheduleSync', () => ({
+  ensureScheduledLessons: async (base: string, token: string) => {
+    state.calls.push(`schedule:${base}:${token}`);
+    if (state.scheduleError) throw state.scheduleError;
+    return 3;
+  },
+}));
 
 import { loadData, retryConflict, synchronize } from './sync';
 
-beforeEach(() => { state.outbox = []; state.meta.clear(); state.sent = []; state.conflicts = []; state.rejectParent = false; state.rejectLesson = false; state.attendanceVersion.clear(); state.attendanceAppliedIds.clear(); state.beforeSend = null; state.externalEdit = false; });
+beforeEach(() => { state.outbox = []; state.meta.clear(); state.sent = []; state.conflicts = []; state.rejectParent = false; state.rejectLesson = false; state.attendanceVersion.clear(); state.attendanceAppliedIds.clear(); state.beforeSend = null; state.externalEdit = false; state.calls = []; state.scheduleError = null; state.changesError = null; });
 
 const previous = { federation: { name: 'Федерация' }, staff: { id: 1, fullName: 'Тренер', role: 'coach' as const, groupIds: [] }, collections: {}, outbox: [], conflicts: [], cursor: '0' };
 const mark = (id: string, athleteId: number, present: boolean): Command => ({ id, type: 'attendance.upsert', baseVersion: 0, payload: { lessonId: 4, athleteId, present } });
+
+it('persists applied membership and trainer records before the outbox disappears', async () => {
+  state.stored = [];
+  state.outbox = [
+    { id: 'membership', type: 'groupMembership.upsert', baseVersion: 0, payload: { groupId: 3, athleteId: 7, active: true } },
+    { id: 'conducted', type: 'lesson.conducted', baseVersion: 2, payload: { lessonId: 81, conducted: true } },
+  ];
+  await synchronize('https://example.test', 'token', previous);
+  expect(state.stored).toContainEqual({ memberships: [expect.objectContaining({ athleteId: 7, active: true })] });
+  expect(state.stored).toContainEqual({ lessons: [expect.objectContaining({ lessonId: 81, conducted: true })] });
+});
+
+it('maps a queued trainer mark after lesson creation using initial server version', async () => {
+  state.outbox = [
+    { id: 'create-training', type: 'lesson.create', payload: { groupId: 3 } },
+    { id: 'mark-training', type: 'lesson.conducted', baseVersion: 0, payload: { lessonId: 'local:create-training', conducted: true } },
+  ];
+  await synchronize('https://example.test', 'token', previous);
+  expect(state.sent[1]).toMatchObject({ type: 'lesson.conducted', entityId: '81', baseVersion: 1, payload: { lessonId: '81' } });
+});
 
 it.each([[true, false], [false, true]])('sends only the latest offline attendance state %s -> %s', async (first, last) => {
   state.outbox = [mark('first', 9, first), mark('last', 9, last)];
@@ -207,4 +242,66 @@ it('reverses an in-flight local lesson mark after the UI switches to the server 
   expect(state.sent[2].baseVersion).toBe(1);
   expect(state.attendanceVersion.get('81:17')).toBe(2);
   expect(state.conflicts).toEqual([]);
+});
+
+it('asks the server to create scheduled lessons before fetching changes', async () => {
+  await synchronize('https://fed.example', 'token', previous);
+  expect(state.calls).toEqual(['schedule:https://fed.example:token', 'changes:token']);
+});
+
+it('never lets a scheduled-lessons failure block the sync', async () => {
+  state.scheduleError = Object.assign(new Error('Ошибка сервера (500)'), { status: 500 });
+  state.outbox = [{ id: 'membership', type: 'groupMembership.upsert', baseVersion: 0, payload: { groupId: 3, athleteId: 7, active: true } }];
+  await expect(synchronize('https://fed.example', 'token', previous)).resolves.toBeDefined();
+  expect(state.calls).toEqual(['schedule:https://fed.example:token', 'changes:token']);
+  expect(state.outbox).toEqual([]);
+});
+
+it('keeps the 401 from changes visible so the caller can refresh the token', async () => {
+  state.scheduleError = Object.assign(new Error('Unauthorized'), { status: 401 });
+  state.changesError = Object.assign(new Error('Unauthorized'), { status: 401 });
+  await expect(synchronize('https://fed.example', 'expired', previous)).rejects.toMatchObject({ status: 401 });
+});
+
+describe('scheduled lessons throttle', () => {
+  const hour = 60 * 60 * 1000;
+  const now = () => 10 * hour;
+
+  it('records the run and skips the silent sync after a tap within the hour', async () => {
+    await synchronize('https://fed.example', 'token', previous, { now });
+    expect(state.meta.get('schedule-ensured-at')).toBe(String(10 * hour));
+    state.calls = [];
+    await synchronize('https://fed.example', 'token', previous, { now: () => 10 * hour + 59 * 60 * 1000 });
+    expect(state.calls).toEqual(['changes:token']);
+  });
+  it('runs again once an hour has passed', async () => {
+    state.meta.set('schedule-ensured-at', String(9 * hour));
+    await synchronize('https://fed.example', 'token', previous, { now });
+    expect(state.calls).toEqual(['schedule:https://fed.example:token', 'changes:token']);
+    expect(state.meta.get('schedule-ensured-at')).toBe(String(10 * hour));
+  });
+  it('always runs on a manual refresh', async () => {
+    state.meta.set('schedule-ensured-at', String(10 * hour - 60 * 1000));
+    await synchronize('https://fed.example', 'token', previous, { now, manual: true });
+    expect(state.calls).toEqual(['schedule:https://fed.example:token', 'changes:token']);
+  });
+  it('does not trust a last-run time from the future (clock changed)', async () => {
+    state.meta.set('schedule-ensured-at', String(11 * hour));
+    await synchronize('https://fed.example', 'token', previous, { now });
+    expect(state.calls[0]).toBe('schedule:https://fed.example:token');
+  });
+  it('waits an hour after a server error but retries after an auth failure', async () => {
+    state.scheduleError = Object.assign(new Error('Не найдено'), { status: 404 });
+    await synchronize('https://fed.example', 'token', previous, { now });
+    expect(state.meta.get('schedule-ensured-at')).toBe(String(10 * hour));
+    state.meta.clear();
+    state.scheduleError = Object.assign(new Error('Unauthorized'), { status: 401 });
+    await synchronize('https://fed.example', 'token', previous, { now });
+    expect(state.meta.has('schedule-ensured-at')).toBe(false);
+  });
+});
+
+it('skips the schedule request without a token', async () => {
+  await synchronize('https://fed.example', '', previous);
+  expect(state.calls).toEqual(['changes:']);
 });

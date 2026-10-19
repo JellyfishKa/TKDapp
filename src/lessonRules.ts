@@ -1,0 +1,100 @@
+import { Collections, Entity, asText } from './types';
+
+// Shared attendance rules for statistics: the athlete card and the month report must count the same lessons and
+// the same athletes, so both use `lessonTallies` below.
+
+/** The coach marked the lesson as conducted (flag or a non-empty `conductedBy`). */
+export function isConducted(lesson: Entity): boolean {
+  return lesson.conducted === true || (lesson.conductedBy !== null && lesson.conductedBy !== undefined && lesson.conductedBy !== '');
+}
+
+/** Ids of lessons with at least one attendance mark (present or absent, any athlete). */
+export function markedLessonIds(attendance: Entity[] = []): Set<string> {
+  return new Set(attendance.filter(row => row.lessonId != null && row.lessonId !== '').map(row => asText(row.lessonId)));
+}
+
+/**
+ * A lesson counts for attendance only when it has started (start <= now) AND it was marked as conducted
+ * or has any attendance marks. Scheduled lessons nobody touched are not counted as held.
+ */
+export function lessonTookPlace(lesson: Entity, marked: ReadonlySet<string>, now: number | Date = Date.now()): boolean {
+  const start = Date.parse(asText(lesson.startsAt));
+  const at = typeof now === 'number' ? now : now.getTime();
+  return Number.isFinite(start) && start <= at && (isConducted(lesson) || marked.has(asText(lesson.id)));
+}
+
+/** Membership period boundary: a bare date covers that whole local day; a timestamp is exact. */
+export function periodBoundary(value: unknown, endOfDay: boolean): number | null {
+  const text = asText(value).trim();
+  if (!text) return null;
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (date) return new Date(Number(date[1]), Number(date[2]) - 1, Number(date[3]) + (endOfDay ? 1 : 0)).getTime();
+  const time = Date.parse(text);
+  return Number.isFinite(time) ? time : null;
+}
+
+/** A lesson that took place, who was expected at it and who came (athlete ids as strings). */
+export type LessonTally = { lesson: Entity; start: number; individual: boolean; expected: Set<string>; present: Set<string> };
+
+const isIndividual = (lesson: Entity) => lesson.kind === 'individual' || (lesson.athleteId != null && lesson.athleteId !== '');
+
+/**
+ * Lessons that took place (`lessonTookPlace`) with the athletes expected at each of them:
+ * - group lesson: members of the group at the lesson's start — by the athlete's membership periods in that group
+ *   when the server sent any for them, otherwise by the current active membership (e.g. a membership added offline
+ *   has no period yet) — plus every athlete with a mark on the lesson (present or absent);
+ * - individual lesson: its athlete plus every athlete with a mark.
+ * `present` holds the athletes marked as present. Pending taps are already in `collections.attendance`
+ * (projectPending), so the numbers match the attendance screen at once.
+ */
+export function lessonTallies(collections: Collections, now: number | Date = Date.now()): LessonTally[] {
+  const attendance = collections.attendance || [];
+  const marked = markedLessonIds(attendance);
+  const marks = new Map<string, Map<string, boolean>>();
+  for (const row of attendance) {
+    if (row.lessonId == null || row.lessonId === '' || row.athleteId == null) continue;
+    const lessonId = asText(row.lessonId);
+    if (!marks.has(lessonId)) marks.set(lessonId, new Map());
+    marks.get(lessonId)!.set(asText(row.athleteId), row.present === true);
+  }
+  // Periods per group → athlete, and current active members per group.
+  const periods = new Map<string, Map<string, Array<{ start: number | null; end: number | null }>>>();
+  for (const period of collections.membershipPeriods || []) {
+    const groupId = asText(period.groupId); const athleteId = asText(period.athleteId);
+    if (!groupId || !athleteId) continue;
+    if (!periods.has(groupId)) periods.set(groupId, new Map());
+    const byAthlete = periods.get(groupId)!;
+    if (!byAthlete.has(athleteId)) byAthlete.set(athleteId, []);
+    byAthlete.get(athleteId)!.push({ start: periodBoundary(period.startsAt, false), end: period.endsAt == null || period.endsAt === '' ? null : periodBoundary(period.endsAt, true) });
+  }
+  const activeMembers = new Map<string, Set<string>>();
+  for (const membership of collections.memberships || []) {
+    if (membership.active === false) continue;
+    const groupId = asText(membership.groupId);
+    if (!activeMembers.has(groupId)) activeMembers.set(groupId, new Set());
+    activeMembers.get(groupId)!.add(asText(membership.athleteId));
+  }
+  const membersAt = (groupId: string, at: number): Set<string> => {
+    const result = new Set<string>();
+    const byAthlete = periods.get(groupId);
+    for (const [athleteId, list] of byAthlete || []) {
+      if (list.some(p => (p.start === null || p.start <= at) && (p.end === null || at < p.end))) result.add(athleteId);
+    }
+    for (const athleteId of activeMembers.get(groupId) || []) if (!byAthlete?.has(athleteId)) result.add(athleteId);
+    return result;
+  };
+
+  const tallies: LessonTally[] = [];
+  for (const lesson of collections.lessons || []) {
+    if (!lessonTookPlace(lesson, marked, now)) continue;
+    const start = Date.parse(asText(lesson.startsAt));
+    const lessonMarks = marks.get(asText(lesson.id)) || new Map<string, boolean>();
+    const individual = isIndividual(lesson);
+    const expected = individual ? new Set([asText(lesson.athleteId)])
+      : lesson.groupId == null || lesson.groupId === '' ? new Set<string>() : membersAt(asText(lesson.groupId), start);
+    for (const athleteId of lessonMarks.keys()) expected.add(athleteId);
+    const present = new Set([...lessonMarks].filter(([, came]) => came).map(([athleteId]) => athleteId));
+    tallies.push({ lesson, start, individual, expected, present });
+  }
+  return tallies;
+}

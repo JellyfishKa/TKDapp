@@ -1,0 +1,77 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler } from 'react-native';
+
+/*
+ * Tiny in-app stack, rendered as a full-screen overlay above the tab screens.
+ *
+ *   const { navigate, back, current, depth, reset } = useNavigation();
+ *   navigate({ name: 'athlete', athleteId: 42 });  // push a screen
+ *   navigate({ name: 'acceptPayment', athleteId: 42, period: '2026-10-01' }); // «Принять оплату» за месяц
+ *   navigate({ name: 'staff' });                    // «Тренеры и доступ»
+ *   navigate({ name: 'reports' });                  // «Отчёты» (month report on the phone)
+ *   navigate({ name: 'addAthlete' });               // «Новый спортсмен» wizard
+ *   navigate({ name: 'unassigned' });               // «Не распределены»
+ *   back();                                         // pop; no-op on an empty stack
+ *   reset();                                        // drop every pushed screen (e.g. on sign-out)
+ *
+ * The Android hardware back button pops the stack first; when the stack is empty
+ * it calls `onRootBack` (App switches to the «Сегодня» tab, then lets Android
+ * close the app). App.tsx owns the stack (useNavigationStack) and maps each
+ * route to a screen in its `renderRoute`; routes without a screen yet show a
+ * placeholder. To add a screen: extend `Route` below, then add a `case` in
+ * App.tsx `renderRoute`. Screens that scroll on their own (athlete card, wizard,
+ * staff, reports…) are listed in App.tsx `selfScrollingRoutes`.
+ */
+export type Route =
+  | { name: 'athlete'; athleteId: string | number }
+  | { name: 'acceptPayment'; athleteId: string | number; period?: string }
+  | { name: 'addAthlete'; pointId?: string; groupId?: string }
+  | { name: 'unassigned' }
+  | { name: 'staff' }
+  | { name: 'reports' }
+  | { name: 'federationReports' }
+  | { name: 'attendance' }
+  | { name: 'sync' }
+  | { name: 'setup' }
+  | { name: 'theme' }
+  | { name: 'account' };
+
+export type Navigation = {
+  navigate: (route: Route) => void;
+  back: () => void;
+  reset: () => void;
+  current: Route | null;
+  depth: number;
+};
+
+const NavigationContext = createContext<Navigation>({ navigate: () => {}, back: () => {}, reset: () => {}, current: null, depth: 0 });
+
+export function useNavigation(): Navigation { return useContext(NavigationContext); }
+
+export function NavigationProvider({ value, children }: { value: Navigation; children: React.ReactNode }) {
+  return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;
+}
+
+/** Owns the stack state and the Android back button. `onRootBack` returns true when it handled the press. */
+export function useNavigationStack(onRootBack?: () => boolean): Navigation & { stack: Route[] } {
+  const [stack, setStack] = useState<Route[]>([]);
+  const stackRef = useRef(stack);
+  stackRef.current = stack;
+  const rootBack = useRef(onRootBack);
+  rootBack.current = onRootBack;
+
+  const navigate = useCallback((route: Route) => setStack(current => [...current, route]), []);
+  const back = useCallback(() => setStack(current => current.slice(0, -1)), []);
+  const reset = useCallback(() => setStack([]), []);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (stackRef.current.length) { setStack(current => current.slice(0, -1)); return true; }
+      return rootBack.current?.() ?? false;
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const current = stack.length ? stack[stack.length - 1] : null;
+  return useMemo(() => ({ navigate, back, reset, current, depth: stack.length, stack }), [navigate, back, reset, current, stack]);
+}

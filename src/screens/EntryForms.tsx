@@ -1,0 +1,171 @@
+import React, { useEffect, useState } from 'react';
+import { KeyboardAvoidingView, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { localIdFor } from '../offlineQueue';
+import { eligibleIndividualAthlete } from '../training';
+import { Collections, Entity, entityName, sameId } from '../types';
+import { blockStyles, Button, Chips, chargeLabel, colors, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputToDate, disciplineLabel, Field, id, maskDateInput, maskDateTimeInput, ScreenHeader, space } from '../ui';
+import type { AddCommand, FormInit, FormKind } from './shared';
+
+type Props = {
+  form: FormKind | null;
+  /** Increments every time a form is opened, so `init` is applied again. */
+  openCount: number;
+  init: FormInit;
+  onClose: () => void;
+  collections: Collections;
+  selectedGroupEntity?: Entity;
+  groupRoster: Entity[];
+  selectedClubId: unknown;
+  onSelectGroup: (groupId: string) => void;
+  add: AddCommand;
+  onLessonQueued: (localLessonId: string) => void;
+};
+
+const titles: Record<FormKind, string> = {
+  lesson: 'Новое занятие группы',
+  individualLesson: 'Индивидуальное занятие',
+  competition: 'Новый турнир',
+  camp: 'Новые сборы',
+  performance: 'Новое выступление',
+  result: 'Итог выступления',
+  settlement: 'Принять оплату',
+};
+const purposes: Record<FormKind, string> = {
+  lesson: 'Занятие появится в списке, и можно будет отметить посещение.',
+  individualLesson: 'Занятие с одним спортсменом из выбранной группы.',
+  competition: 'После создания добавьте спортсменов в заявку.',
+  camp: 'Место на сборах подтверждается после ответа родителя.',
+  performance: 'Дисциплина и категория, в которой выступает спортсмен.',
+  result: 'Занятое место и награда. Оставьте место пустым, если его ещё нет.',
+  settlement: 'Отметьте оплату, полученную наличными или переводом.',
+};
+
+const disciplines = (['tul', 'sparring', 'power', 'special_technique', 'traditional_sparring', 'power_breaking'] as const).map(value => [value, disciplineLabel(value)] as const);
+
+/** add() already tells the person when saving failed; the form has closed by then, so there is nothing more to do. */
+const noop = () => {};
+
+export function EntryForms({ form, openCount, init, onClose, collections, selectedGroupEntity, groupRoster, selectedClubId, onSelectGroup, add, onLessonQueued }: Props) {
+  const insets = useSafeAreaInsets();
+  const groups = collections.groups || [];
+  const [error, setError] = useState('');
+  const [lessonStart, setLessonStart] = useState('');
+  const [lessonEnd, setLessonEnd] = useState('');
+  const [individualAthlete, setIndividualAthlete] = useState('');
+  const [eventName, setEventName] = useState('');
+  const [eventStart, setEventStart] = useState('');
+  const [eventEnd, setEventEnd] = useState('');
+  const [eventPlace, setEventPlace] = useState('');
+  const [eventCapacity, setEventCapacity] = useState('');
+  const [performanceEntry, setPerformanceEntry] = useState('');
+  const [performanceId, setPerformanceId] = useState('');
+  const [discipline, setDiscipline] = useState('tul');
+  const [category, setCategory] = useState('');
+  const [dojang, setDojang] = useState('');
+  const [placing, setPlacing] = useState('');
+  const [award, setAward] = useState('');
+  const [settlementCharge, setSettlementCharge] = useState('');
+  const [settlementAmount, setSettlementAmount] = useState('');
+  const [settlementMethod, setSettlementMethod] = useState<'cash' | 'transfer'>('cash');
+
+  // Same per-open resets the single-file App did before `setForm(...)`.
+  useEffect(() => {
+    if (!form) return;
+    setError('');
+    if (form === 'individualLesson') setIndividualAthlete('');
+    if (form === 'performance') { setPerformanceEntry(init.performanceEntry || ''); setCategory(''); setDojang(''); }
+    if (form === 'result') { setPerformanceId(init.performanceId || ''); setPlacing(init.placing || ''); setAward(init.award || ''); }
+    if (form === 'settlement') { setSettlementCharge(init.settlementCharge || ''); setSettlementAmount(init.settlementAmount || ''); }
+  }, [openCount]);
+
+  const groupChips = <Chips label="Группа" items={groups.map(g => ({ value: id(g), label: entityName(g) }))} value={selectedGroupEntity ? id(selectedGroupEntity) : ''} onChange={value => { onSelectGroup(value); setIndividualAthlete(''); }} />;
+
+  function save() {
+    if (form === 'lesson' || form === 'individualLesson') {
+      const start = dateTimeInputToDate(lessonStart); const end = dateTimeInputToDate(lessonEnd);
+      if (!start || !end) { setError(dateTimeInputError); return; }
+      if (!selectedGroupEntity || end <= start || (form === 'individualLesson' && !eligibleIndividualAthlete(individualAthlete, groupRoster))) { setError('Проверьте группу, спортсмена и время: конец занятия должен быть позже начала.'); return; }
+      add('lesson.create', { groupId: selectedGroupEntity.id, ...(form === 'individualLesson' ? { athleteId: Number(individualAthlete) } : {}), startsAt: start.toISOString(), endsAt: end.toISOString() }, undefined, commandId => onLessonQueued(localIdFor(commandId))).catch(noop);
+    } else if (form === 'performance') {
+      if (!performanceEntry || !category.trim()) { setError('Укажите категорию выступления.'); return; }
+      add('event.performance.create', { entryId: Number(performanceEntry), discipline, category: category.trim(), dojang: dojang.trim() || null }).catch(noop);
+    } else if (form === 'result') {
+      const original = (collections.performances || []).find(p => id(p) === performanceId);
+      if (!original || (placing && (!Number.isSafeInteger(Number(placing)) || Number(placing) < 1))) { setError('Место должно быть целым числом: 1, 2, 3…'); return; }
+      add('event.performance.result', { performanceId: Number(performanceId), placing: placing || null, award: award.trim() || null }, original).catch(noop);
+    } else if (form === 'settlement') {
+      const amount = Number(settlementAmount.replace(',', '.'));
+      const kopecks = Math.round(amount * 100);
+      if (!Number.isFinite(amount) || kopecks < 1 || Math.abs(amount * 100 - kopecks) > 0.001) { setError('Укажите сумму в рублях, например 1500 или 1500,50.'); return; }
+      add('charge.settle', { chargeId: Number(settlementCharge), amountKopecks: kopecks, method: settlementMethod }).catch(noop);
+    } else {
+      const startsOn = dateInputToIso(eventStart); const endsOn = dateInputToIso(eventEnd);
+      if (!selectedClubId || !eventName.trim() || !startsOn || (form === 'camp' && Number(eventCapacity) < 1)) { setError(form === 'camp' ? 'Укажите название, дату начала (ДД.ММ.ГГГГ) и количество мест.' : 'Укажите название и дату начала (ДД.ММ.ГГГГ).'); return; }
+      if (endsOn === null || (endsOn && endsOn < startsOn)) { setError(endsOn === null ? dateInputError : 'Дата окончания не может быть раньше даты начала.'); return; }
+      add('event.create', { type: form, clubId: selectedClubId, title: eventName.trim(), startsOn, endsOn: endsOn || startsOn, location: eventPlace.trim(), ...(form === 'camp' ? { capacity: Number(eventCapacity) } : {}) }).catch(noop);
+    }
+    setError(''); onClose();
+  }
+
+  const dateHint = 'День.месяц.год, например 15.11.2026';
+  const settlementChargeEntity = (collections.charges || []).find(c => sameId(c.id, settlementCharge));
+  const settlementAthlete = (collections.athletes || []).find(a => sameId(a.id, settlementChargeEntity?.athleteId));
+  const performanceEntryEntity = (collections.eventEntries || []).find(e => sameId(e.id, performanceEntry));
+  const performanceAthlete = (collections.athletes || []).find(a => sameId(a.id, performanceEntryEntity?.athleteId));
+  const performanceEvent = (collections.events || []).find(e => sameId(e.id, performanceEntryEntity?.eventId));
+  return <Modal visible={!!form} animationType="slide" onRequestClose={onClose}>
+    <KeyboardAvoidingView style={s.modal} behavior="padding">
+      <ScrollView contentContainerStyle={[s.content, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
+        {form ? <ScreenHeader title={titles[form]} purpose={purposes[form]} onBack={() => { setError(''); onClose(); }} /> : null}
+
+        {(form === 'lesson' || form === 'individualLesson') ? <>
+          {groupChips}
+          {form === 'individualLesson' ? (groupRoster.length
+            ? <Chips label="Спортсмен" items={groupRoster.map(a => ({ value: id(a), label: entityName(a) }))} value={individualAthlete} onChange={setIndividualAthlete} />
+            : <Text style={blockStyles.help}>В этой группе нет спортсменов. Выберите другую группу.</Text>) : null}
+          <Field label="Начало" value={lessonStart} onChangeText={text => setLessonStart(maskDateTimeInput(text))} keyboardType="numeric" maxLength={16} placeholder="19.10.2026 18:00" hint="Дата и время: ДД.ММ.ГГГГ ЧЧ:ММ" />
+          <Field label="Конец" value={lessonEnd} onChangeText={text => setLessonEnd(maskDateTimeInput(text))} keyboardType="numeric" maxLength={16} placeholder="19.10.2026 19:30" />
+        </> : null}
+
+        {(form === 'competition' || form === 'camp') ? <>
+          <Text style={blockStyles.help}>Клуб: {entityName((collections.clubs || []).find(c => sameId(c.id, selectedClubId)) || { id: selectedClubId as string })}</Text>
+          <Field label="Название" value={eventName} onChangeText={setEventName} />
+          <Field label="Дата начала" value={eventStart} onChangeText={text => setEventStart(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="15.11.2026" hint={dateHint} />
+          <Field label="Дата окончания" value={eventEnd} onChangeText={text => setEventEnd(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="16.11.2026" hint="Можно не заполнять, если один день" />
+          <Field label="Место проведения" value={eventPlace} onChangeText={setEventPlace} />
+          {form === 'camp' ? <Field label="Количество мест" value={eventCapacity} onChangeText={setEventCapacity} keyboardType="numeric" /> : null}
+        </> : null}
+
+        {form === 'performance' ? <>
+          <Text style={blockStyles.help}>{performanceEntryEntity ? `Заявка: ${performanceAthlete ? entityName(performanceAthlete) : 'спортсмен'}${performanceEvent ? `, ${entityName(performanceEvent)}` : ''}` : 'Заявка не найдена. Закройте форму и откройте её заново.'}</Text>
+          <Chips label="Дисциплина" items={disciplines.map(([value, label]) => ({ value, label }))} value={discipline as typeof disciplines[number][0]} onChange={setDiscipline} />
+          <Field label="Категория" value={category} onChangeText={setCategory} hint="Весовая, возрастная или техническая" />
+          <Field label="Доянг (площадка)" value={dojang} onChangeText={setDojang} hint="Можно не заполнять" />
+        </> : null}
+
+        {form === 'result' ? <>
+          <Field label="Занятое место" value={placing} onChangeText={setPlacing} keyboardType="numeric" />
+          <Field label="Награда" value={award} onChangeText={setAward} hint="Например: медаль, кубок, грамота" />
+        </> : null}
+
+        {form === 'settlement' ? <>
+          <Text style={blockStyles.help}>{settlementChargeEntity ? `Счёт: ${chargeLabel(settlementChargeEntity)}${settlementAthlete ? `, ${entityName(settlementAthlete)}` : ''}` : 'Счёт не найден. Закройте форму и откройте её заново.'}</Text>
+          <Field label="Сумма, ₽" value={settlementAmount} onChangeText={setSettlementAmount} keyboardType="decimal-pad" />
+          <Chips label="Как оплатили" items={[{ value: 'cash' as const, label: 'Наличные' }, { value: 'transfer' as const, label: 'Перевод' }]} value={settlementMethod} onChange={setSettlementMethod} />
+        </> : null}
+
+        {error ? <Text accessibilityLiveRegion="assertive" style={blockStyles.error}>{error}</Text> : null}
+        <View style={{ marginTop: space.l }}>
+          <Button title={form === 'settlement' ? 'Записать оплату' : 'Сохранить'} large onPress={save} />
+          <Button title="Отмена" kind="quiet" onPress={() => { setError(''); onClose(); }} />
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  </Modal>;
+}
+
+const s = StyleSheet.create({
+  modal: { flex: 1, backgroundColor: colors.page },
+  content: { paddingHorizontal: 20 },
+});

@@ -1,12 +1,13 @@
-import { foregroundOn } from './theme';
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getSession, saveSession } from './local';
 import { refreshToken } from './api';
 import { dueDateEndIso } from './billingRules';
 import { shareXlsx } from './reports';
 import { defaultReportYear, PeriodKind } from './reportYears';
 import { Entity, asText } from './types';
+import { foregroundOn } from './theme';
+import { Button, Chips, Field, Notice, Section, UiThemeProvider, colors, dateInputError, dateInputToIso, fallbackSecondary, isoToDateInput, maskDateInput, radius, touch, type } from './ui';
 
 type EventUpdate = { eventId: string | number; title: string; location: string; organizer: string; description: string; registrationDeadline: string | null; paymentRequired: boolean };
 
@@ -35,16 +36,14 @@ export function EventTools({ event, accent, onUpdate }: { event: Entity; accent:
   useEffect(() => {
     setTitle(asText(event.title)); setLocation(asText(event.location)); setOrganizer(asText(event.organizer));
     setDescription(asText(event.description));
-    const savedDeadline = event.registrationDeadline ? new Date(asText(event.registrationDeadline)) : null;
-    setDeadline(savedDeadline && !Number.isNaN(savedDeadline.getTime()) ? `${savedDeadline.getFullYear()}-${String(savedDeadline.getMonth() + 1).padStart(2, '0')}-${String(savedDeadline.getDate()).padStart(2, '0')}` : '');
+    setDeadline(isoToDateInput(event.registrationDeadline));
     setPaymentRequired(event.paymentRequired === true);
   }, [event.id, event.version]);
-  const button = (label: string, action: () => void, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={action} style={[s.button, { backgroundColor: accent }, (busy || disabled) && s.disabled]}><Text style={[s.buttonText, { color: foregroundOn(accent) }]}>{label}</Text></Pressable>;
-  const field = (label: string, value: string, onChangeText: (value: string) => void) => <View style={s.field}><Text style={s.label}>{label}</Text><TextInput style={s.input} value={value} onChangeText={onChangeText} /></View>;
   async function save() {
     if (busy) return;
-    const deadlineIso = dueDateEndIso(deadline);
-    if (title.trim().length < 2 || deadlineIso === null) { setError('Проверьте название и срок заявки'); return; }
+    const deadlineDay = dateInputToIso(deadline);
+    const deadlineIso = deadlineDay === null ? null : dueDateEndIso(deadlineDay);
+    if (title.trim().length < 2 || deadlineIso === null) { setError('Проверьте название и срок подачи заявок: дата пишется как ДД.ММ.ГГГГ, например 15.11.2026.'); return; }
     setBusy(true); setError('');
     try {
       await onUpdate({ eventId: event.id, title: title.trim(), location: location.trim(), organizer: organizer.trim(), description: description.trim(), registrationDeadline: deadlineIso || null, paymentRequired });
@@ -55,25 +54,32 @@ export function EventTools({ event, accent, onUpdate }: { event: Entity; accent:
   async function exportXlsx(kind: 'application' | 'results') {
     setBusy(true); setError('');
     try {
-      if (!Number.isSafeInteger(Number(event.id))) throw new Error('Сначала синхронизируйте соревнование');
+      if (!Number.isSafeInteger(Number(event.id))) throw new Error('Сначала обновите данные: турнир ещё не отправлен на сервер');
       await exportFile(`/api/mobile/events/${event.id}/export?kind=${kind}`, `event-${event.id}-${kind}`);
     } catch (e) { setError(asText((e as Error).message)); }
     finally { setBusy(false); }
   }
-  return <View style={s.container}>
-    <Text style={s.title}>Настройки турнира и файлы</Text>
-    {button(editing ? 'Скрыть настройки' : 'Изменить сведения турнира', () => setEditing(!editing))}
+  const notSynced = !Number.isSafeInteger(Number(event.id));
+  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><Section title="Турнир: сведения и файлы" hint="Здесь можно поправить название, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
+    <Button title={editing ? 'Скрыть сведения' : 'Изменить сведения о турнире'} kind="outline" disabled={busy} onPress={() => setEditing(!editing)} />
     {editing ? <>
-      {field('Название', title, setTitle)}{field('Место', location, setLocation)}{field('Организатор', organizer, setOrganizer)}
-      {field('Срок заявки, ГГГГ-ММ-ДД', deadline, setDeadline)}{field('Описание', description, setDescription)}
-      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: paymentRequired }} onPress={() => setPaymentRequired(!paymentRequired)} style={s.checkbox}><Text style={s.label}>{paymentRequired ? '☑' : '□'} Оплата обязательна для рабочего списка</Text></Pressable>
-      {button('Сохранить изменения', () => void save())}
-      <Text style={s.help}>Изменения можно сохранить без сети; при конфликте появятся обе версии в разделе «Ещё».</Text>
+      <Field label="Название" value={title} onChangeText={setTitle} />
+      <Field label="Место проведения" value={location} onChangeText={setLocation} />
+      <Field label="Организатор" value={organizer} onChangeText={setOrganizer} />
+      <Field label="Принимаем заявки до" value={deadline} onChangeText={text => setDeadline(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="15.11.2026" error={deadline.trim() && dateInputToIso(deadline) === null ? dateInputError : undefined} hint="День.месяц.год, например 15.11.2026. Если срока нет, оставьте пустым." />
+      <Field label="Описание" value={description} onChangeText={setDescription} multiline />
+      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: paymentRequired }} onPress={() => setPaymentRequired(!paymentRequired)} style={s.checkbox}>
+        <View style={[s.box, paymentRequired && { backgroundColor: accent, borderColor: accent }]}>{paymentRequired ? <Text style={[s.tick, { color: foregroundOn(accent) }]}>✓</Text> : null}</View>
+        <Text style={s.checkboxText}>Оплата обязательна: без неё спортсмен не попадёт в рабочий список</Text>
+      </Pressable>
+      <Button title="Сохранить изменения" large disabled={busy} onPress={() => void save()} />
+      <Text style={s.help}>Сохранить можно и без интернета: изменения уйдут на сервер позже. Если турнир успели изменить в другом месте, вы увидите обе версии в разделе «Ещё».</Text>
     </> : null}
-    {button('Выгрузить заявку XLSX', () => void exportXlsx('application'), !Number.isSafeInteger(Number(event.id)))}
-    {button('Выгрузить итоги XLSX', () => void exportXlsx('results'), !Number.isSafeInteger(Number(event.id)))}
-    {error ? <Text style={s.error}>{error}</Text> : null}
-  </View>;
+    <Button title="Список заявок в Excel" kind="outline" icon="report" disabled={busy || notSynced} onPress={() => void exportXlsx('application')} />
+    <Button title="Итоги турнира в Excel" kind="outline" icon="report" disabled={busy || notSynced} onPress={() => void exportXlsx('results')} />
+    {notSynced ? <Text style={s.help}>Файлы станут доступны, когда турнир отправится на сервер.</Text> : null}
+    {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
+  </Section></UiThemeProvider>;
 }
 
 export function PeriodReports({ accent }: { accent: string }) {
@@ -86,24 +92,24 @@ export function PeriodReports({ accent }: { accent: string }) {
     setBusy(true); setError('');
     try {
       const y = Number(year), m = Number(month);
-      if (!Number.isInteger(y) || y < 2000 || y > 2100 || (kind === 'month' && (!Number.isInteger(m) || m < 1 || m > 12))) throw new Error('Проверьте год и месяц');
+      if (!Number.isInteger(y) || y < 2000 || y > 2100 || (kind === 'month' && (!Number.isInteger(m) || m < 1 || m > 12))) throw new Error('Проверьте год и номер месяца (от 1 до 12)');
       await exportFile(`/api/mobile/events/reports/period?kind=${kind}&year=${y}${kind === 'month' ? `&month=${m}` : ''}`, `period-${kind}-${y}`);
     } catch (e) { setError(asText((e as Error).message)); }
     finally { setBusy(false); }
   }
-  return <View style={s.container}><Text style={s.title}>Сводный отчёт XLSX</Text><Text style={s.help}>Год сезона — год его начала в сентябре. Для весеннего периода укажите год января.</Text>
-    <View style={s.periods}>{([['month','Месяц'],['autumn','Сен–дек'],['spring','Янв–май'],['season','Сезон']] as const).map(([value,label]) => <Pressable key={value} onPress={() => { setKind(value); setYear(String(defaultReportYear(value, new Date()))); }} style={[s.period, kind === value && { backgroundColor: accent }]}><Text style={[s.periodText, kind === value && { color: foregroundOn(accent) }]}>{label}</Text></Pressable>)}</View>
-    <Text style={s.label}>Год</Text><TextInput style={s.input} value={year} onChangeText={setYear} keyboardType="numeric" />
-    {kind === 'month' ? <><Text style={s.label}>Номер месяца</Text><TextInput style={s.input} value={month} onChangeText={setMonth} keyboardType="numeric" /></> : null}
-    <Pressable accessibilityRole="button" disabled={busy} onPress={() => void exportPeriod()} style={[s.button, { backgroundColor: accent }, busy && s.disabled]}><Text style={[s.buttonText, { color: foregroundOn(accent) }]}>{busy ? 'Формируем…' : 'Выгрузить отчёт'}</Text></Pressable>
-    {error ? <Text style={s.error}>{error}</Text> : null}
-  </View>;
+  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><View>
+    <Chips<PeriodKind> label="За какой период" items={[{ value: 'month', label: 'Месяц' }, { value: 'autumn', label: 'Сен–дек' }, { value: 'spring', label: 'Янв–май' }, { value: 'season', label: 'Сезон' }]} value={kind} onChange={value => { setKind(value); setYear(String(defaultReportYear(value, new Date()))); }} />
+    <Field label="Год" value={year} onChangeText={setYear} keyboardType="numeric" hint="Сезон идёт с сентября по май, его год — год сентября: сезон 2025/26 это 2025. Для периода «Янв–май» укажите год января, например 2026." />
+    {kind === 'month' ? <Field label="Номер месяца" value={month} onChangeText={setMonth} keyboardType="numeric" hint="От 1 (январь) до 12 (декабрь)." /> : null}
+    <Button title={busy ? 'Формируем…' : 'Скачать отчёт в Excel'} large icon="report" disabled={busy} onPress={() => void exportPeriod()} />
+    {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
+  </View></UiThemeProvider>;
 }
 
 const s = StyleSheet.create({
-  container: { marginTop: 20, paddingTop: 12, borderTopWidth: 1, borderColor: '#D9E1E6' }, title: { fontSize: 18, fontWeight: '800', color: '#15293B', marginBottom: 10 },
-  label: { fontSize: 14, fontWeight: '700', color: '#15293B', marginTop: 8, marginBottom: 5 }, field: { marginTop: 5 }, input: { borderWidth: 1, borderColor: '#D7E0E5', borderRadius: 10, minHeight: 44, paddingHorizontal: 12 },
-  button: { minHeight: 43, borderRadius: 10, alignItems: 'center', justifyContent: 'center', padding: 10, marginTop: 8 }, buttonText: { color: '#fff', fontWeight: '800' }, disabled: { opacity: .45 },
-  help: { fontSize: 13, lineHeight: 19, color: '#667887', marginTop: 8 }, error: { color: '#9D342A', backgroundColor: '#FFF0EE', padding: 12, borderRadius: 8, marginTop: 8 },
-  checkbox: { paddingVertical: 10 }, periods: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, period: { borderWidth: 1, borderColor: '#CCD8DE', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 8 }, periodText: { color: '#15293B' },
+  help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: 8 },
+  checkbox: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: touch, paddingVertical: 8 },
+  box: { width: 28, height: 28, borderRadius: radius.s, borderWidth: 2, borderColor: colors.lineStrong, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  tick: { color: '#fff', fontWeight: '800', fontSize: type.body },
+  checkboxText: { flex: 1, color: colors.ink, fontSize: type.body },
 });

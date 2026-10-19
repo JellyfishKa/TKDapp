@@ -2,6 +2,7 @@ import * as Crypto from 'expo-crypto';
 import { bootstrap, changes, sendCommands } from './api';
 import { addConflict, deleteRecords, enqueue, getMeta, putMeta, readCollections, readConflicts, readOutbox, removeConflict, removeOutbox, saveProfile, storeCollections } from './local';
 import { attendanceKey, localIdFor, projectPending, resolveReferences, supersededAttendanceIds } from './offlineQueue';
+import { ensureScheduledLessons } from './schedule/scheduleSync';
 import { Bootstrap, Collections, Command, Conflict, Federation, Staff } from './types';
 
 export type AppData = { federation: Federation; staff: Staff; collections: Collections; outbox: Command[]; conflicts: Conflict[]; cursor: string; idMappings?: Record<string, string> };
@@ -17,7 +18,7 @@ export async function loadData(federation: Federation, staff: Staff): Promise<Ap
       if (typeof reference === 'string' && reference.startsWith('local:')) locals.add(reference);
   }
   const mappings = new Map(await Promise.all([...locals].map(async local => [local, await getMeta(`idmap:${local}`)] as const)));
-  return { federation, staff, collections: projectPending(collections, outbox, local => mappings.get(local) || null), outbox, conflicts, cursor: cursor || '0', idMappings: Object.fromEntries([...mappings].filter((entry): entry is [string, string] => entry[1] !== null)) };
+  return { federation, staff, collections: projectPending(collections, outbox, local => mappings.get(local) || null, staff), outbox, conflicts, cursor: cursor || '0', idMappings: Object.fromEntries([...mappings].filter((entry): entry is [string, string] => entry[1] !== null)) };
 }
 export async function acceptBootstrap(data: Bootstrap): Promise<AppData> {
   await storeCollections(data.collections, true);
@@ -25,13 +26,43 @@ export async function acceptBootstrap(data: Bootstrap): Promise<AppData> {
   return loadData(data.federation, data.staff);
 }
 export async function queueCommand(command: Command): Promise<void> { await enqueue(command); }
+/** Meta key with the time (ms) of the last answered «create scheduled lessons» request. */
+export const SCHEDULE_META_KEY = 'schedule-ensured-at';
+export const SCHEDULE_INTERVAL_MS = 60 * 60 * 1000;
+export type SyncOptions = {
+  /** Manual refresh (pull-to-refresh, «Отправить сейчас»): always asks the server for scheduled lessons. */
+  manual?: boolean;
+  now?: () => number;
+};
+
+/**
+ * Asks the server to create lessons from the weekly schedule at most once per hour, or always on a manual refresh,
+ * so the silent sync after every tap does not repeat the request. Never throws: it must not block the sync.
+ */
+async function ensureScheduleThrottled(base: string, token: string, options: SyncOptions): Promise<void> {
+  if (!token) return;
+  const now = (options.now || Date.now)();
+  const last = Number(await getMeta(SCHEDULE_META_KEY).catch(() => null));
+  if (!options.manual && Number.isFinite(last) && last > 0 && last <= now && now - last < SCHEDULE_INTERVAL_MS) return;
+  try {
+    await ensureScheduledLessons(base, token);
+    await putMeta(SCHEDULE_META_KEY, String(now));
+  } catch (error) {
+    // The server answered (e.g. an older server without this endpoint): wait an hour. Auth and network problems retry next time.
+    const status = (error as Error & { status?: number }).status;
+    if (typeof status === 'number' && status !== 401) { try { await putMeta(SCHEDULE_META_KEY, String(now)); } catch { /* ignore */ } }
+  }
+}
+
 let syncTail: Promise<unknown> = Promise.resolve();
-export function synchronize(base: string, token: string, previous: AppData): Promise<AppData> {
-  const next = syncTail.then(() => runSynchronization(base, token, previous));
+export function synchronize(base: string, token: string, previous: AppData, options: SyncOptions = {}): Promise<AppData> {
+  const next = syncTail.then(() => runSynchronization(base, token, previous, options));
   syncTail = next.catch(() => {});
   return next;
 }
-async function runSynchronization(base: string, token: string, previous: AppData): Promise<AppData> {
+/** Resolves once every started synchronization has finished (used before signing out). */
+export function syncIdle(): Promise<void> { return syncTail.then(() => undefined); }
+async function runSynchronization(base: string, token: string, previous: AppData, options: SyncOptions): Promise<AppData> {
   let pending = await readOutbox();
   while (pending.length) {
     const localLessons = [...new Set(pending.map(command => command.payload.lessonId).filter((value): value is string => typeof value === 'string' && value.startsWith('local:')))];
@@ -89,6 +120,10 @@ async function runSynchronization(base: string, token: string, previous: AppData
           await storeCollections(command.type === 'event.create' ? { events: [result.entity] } : { lessons: [result.entity] });
         } else if (result.entity && command.type === 'event.entry.create') {
           await storeCollections({ eventEntries: [result.entity] });
+        } else if (result.entity && command.type === 'groupMembership.upsert') {
+          await storeCollections({ memberships: [result.entity] });
+        } else if (result.entity && command.type === 'lesson.conducted') {
+          await storeCollections({ lessons: [result.entity] });
         }
         await removeOutbox(command.id);
       } else {
@@ -100,6 +135,9 @@ async function runSynchronization(base: string, token: string, previous: AppData
     if (!progressed) break;
     pending = await readOutbox();
   }
+  // Let the server create this fortnight's lessons from the weekly schedule, so they arrive with the snapshot below.
+  // Best effort: older servers, auth or network problems must never block the sync itself (changes() reports those).
+  await ensureScheduleThrottled(base, token, options);
   const cursor = (await getMeta('cursor')) || '0';
   const delta = await changes(base, token, cursor);
   // The current server returns a full scoped snapshot. Replace collections it includes.

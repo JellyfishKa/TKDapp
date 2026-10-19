@@ -1,9 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { updateFederationTheme } from './api';
 import { getSession } from './local';
 import { Federation, asText } from './types';
-import { foregroundOn } from './theme';
+import { Button, Card, Notice, UiThemeProvider, colors, fallbackSecondary, radius, touch, type } from './ui';
+
+const hex = /^#[0-9a-fA-F]{6}$/;
+
+/** Text input without auto-capitalisation (links and color codes must not change case). */
+function PlainField({ label, value, onChangeText, hint, placeholder }: { label: string; value: string; onChangeText: (value: string) => void; hint: string; placeholder?: string }) {
+  return <View style={s.field}>
+    <Text style={s.label}>{label}</Text>
+    <TextInput accessibilityLabel={label} accessibilityHint={hint} style={s.input} value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.faint} autoCapitalize="none" autoCorrect={false} />
+    <Text style={s.hint}>{hint}</Text>
+  </View>;
+}
 
 export function FederationThemeSettings({ federation, accent, onChanged }: { federation: Federation; accent: string; onChanged: (theme: Federation) => Promise<void> }) {
   const [name, setName] = useState(federation.name);
@@ -17,11 +28,11 @@ export function FederationThemeSettings({ federation, accent, onChanged }: { fed
     setName(federation.name); setLogoUrl(federation.logoUrl || '');
     setPrimaryColor(federation.primaryColor || '#0A6580'); setSecondaryColor(federation.secondaryColor || '#E8B44B');
   }, [federation.name, federation.logoUrl, federation.primaryColor, federation.secondaryColor]);
-  const field = (label: string, value: string, onChangeText: (value: string) => void) => <View style={s.field}><Text style={s.label}>{label}</Text><TextInput style={s.input} value={value} onChangeText={text => { onChangeText(text); setSaved(false); }} autoCapitalize="none" /></View>;
+  const change = (setter: (value: string) => void) => (text: string) => { setter(text); setSaved(false); };
   async function save() {
     if (busy) return;
-    if (name.trim().length < 2 || !/^#[0-9a-fA-F]{6}$/.test(primaryColor) || !/^#[0-9a-fA-F]{6}$/.test(secondaryColor) || (logoUrl.trim() && !/^https:\/\/[^\s]+$/i.test(logoUrl.trim()))) {
-      setError('Укажите название, цвета в формате #RRGGBB и HTTPS-ссылку на логотип'); return;
+    if (name.trim().length < 2 || !hex.test(primaryColor) || !hex.test(secondaryColor) || (logoUrl.trim() && !/^https:\/\/[^\s]+$/i.test(logoUrl.trim()))) {
+      setError('Проверьте поля: название не короче двух букв, цвета в виде #RRGGBB (например #0A6580), ссылка на логотип начинается с https://'); return;
     }
     setBusy(true); setError('');
     try {
@@ -33,20 +44,29 @@ export function FederationThemeSettings({ federation, accent, onChanged }: { fed
     } catch (e) { setError(asText((e as Error).message)); }
     finally { setBusy(false); }
   }
-  return <View style={s.container}><Text style={s.title}>Вид федерации</Text><Text style={s.help}>Название, логотип и цвета загружаются с сервера. Тарифы при сохранении темы не меняются.</Text>
-    {field('Название федерации', name, setName)}{field('Логотип, HTTPS-ссылка', logoUrl, setLogoUrl)}
-    {field('Основной цвет, #RRGGBB', primaryColor, setPrimaryColor)}{field('Дополнительный цвет, #RRGGBB', secondaryColor, setSecondaryColor)}
-    <View style={s.preview}><View style={[s.swatch, { backgroundColor: /^#[0-9a-fA-F]{6}$/.test(primaryColor) ? primaryColor : '#ccc' }]} /><View style={[s.swatch, { backgroundColor: /^#[0-9a-fA-F]{6}$/.test(secondaryColor) ? secondaryColor : '#ccc' }]} /><Text style={s.help}>Предпросмотр цветов</Text></View>
-    <Pressable accessibilityRole="button" disabled={busy} onPress={() => void save()} style={[s.button, { backgroundColor: accent }, busy && s.disabled]}><Text style={[s.buttonText, { color: foregroundOn(accent) }]}>{busy ? 'Сохраняем…' : 'Сохранить тему'}</Text></Pressable>
-    {saved ? <Text style={s.help}>Тема сохранена на сервере.</Text> : null}{error ? <Text style={s.error}>{error}</Text> : null}
-  </View>;
+  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><View>
+    <Text style={s.intro}>Название, логотип и цвета видят все сотрудники в приложении. Тарифы при этом не меняются.</Text>
+    <PlainField label="Название федерации" value={name} onChangeText={change(setName)} hint="Так федерация называется в приложении." />
+    <PlainField label="Ссылка на логотип" value={logoUrl} onChangeText={change(setLogoUrl)} hint="Адрес картинки в интернете, начинается с https://. Можно оставить пустым." placeholder="https://" />
+    <PlainField label="Основной цвет" value={primaryColor} onChangeText={change(setPrimaryColor)} hint="Цвет кнопок и выделения. Код вида #RRGGBB, например #0A6580." placeholder="#0A6580" />
+    <PlainField label="Дополнительный цвет" value={secondaryColor} onChangeText={change(setSecondaryColor)} hint="Цвет мелких акцентов. Код вида #RRGGBB, например #E8B44B." placeholder="#E8B44B" />
+    <Card style={s.preview}>
+      <View accessibilityLabel="Образец основного цвета" style={[s.swatch, { backgroundColor: hex.test(primaryColor) ? primaryColor : '#CCCCCC' }]} />
+      <View accessibilityLabel="Образец дополнительного цвета" style={[s.swatch, { backgroundColor: hex.test(secondaryColor) ? secondaryColor : '#CCCCCC' }]} />
+      <Text style={s.hint}>Так будут выглядеть цвета. Серый квадрат значит, что код записан неверно.</Text>
+    </Card>
+    <Button title={busy ? 'Сохраняем…' : 'Сохранить оформление'} large disabled={busy} onPress={() => void save()} />
+    {saved ? <Notice tone="success" title="Оформление сохранено" detail="Новые цвета и название видят все сотрудники." /> : null}
+    {error ? <Notice tone="error" title="Не получилось сохранить" detail={error} /> : null}
+  </View></UiThemeProvider>;
 }
 
 const s = StyleSheet.create({
-  container: { marginTop: 20, paddingTop: 12, borderTopWidth: 1, borderColor: '#D9E1E6' }, title: { fontSize: 18, fontWeight: '800', color: '#15293B' },
-  help: { color: '#667887', fontSize: 13, lineHeight: 19, marginTop: 8 }, label: { color: '#15293B', fontSize: 14, fontWeight: '700', marginBottom: 5 },
-  field: { marginTop: 12 }, input: { borderWidth: 1, borderColor: '#D7E0E5', borderRadius: 10, minHeight: 44, paddingHorizontal: 12 },
-  preview: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 }, swatch: { width: 28, height: 28, borderRadius: 6 },
-  button: { minHeight: 43, borderRadius: 10, alignItems: 'center', justifyContent: 'center', padding: 10, marginTop: 12 }, buttonText: { color: '#fff', fontWeight: '800' }, disabled: { opacity: .45 },
-  error: { color: '#9D342A', backgroundColor: '#FFF0EE', padding: 12, borderRadius: 8, marginTop: 10 },
+  intro: { color: colors.muted, fontSize: type.body, lineHeight: 23, marginBottom: 4 },
+  field: { marginVertical: 8 },
+  label: { color: colors.ink, fontSize: type.small, fontWeight: '700', marginBottom: 6 },
+  input: { backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.s, minHeight: touch + 4, paddingHorizontal: 14, paddingVertical: 10, color: colors.ink, fontSize: type.body },
+  hint: { color: colors.muted, fontSize: type.small, lineHeight: 20, flexShrink: 1, marginTop: 5 },
+  preview: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 12 },
+  swatch: { width: 36, height: 36, borderRadius: radius.s, borderWidth: 1, borderColor: colors.line },
 });

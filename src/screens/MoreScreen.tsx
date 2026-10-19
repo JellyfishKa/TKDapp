@@ -1,0 +1,32 @@
+import React from 'react';
+import { View } from 'react-native';
+import type { Route } from '../navigation';
+import type { AppData } from '../sync';
+import { Row, ScreenHeader, Section } from '../ui';
+import { roleLabel } from './model';
+
+/** «Ещё»: rare tasks and admin setup, each opens its own full screen. */
+export function MoreScreen({ data, navigate }: { data: AppData; navigate: (route: Route) => void }) {
+  const editor = data.staff.role === 'federation_admin' || data.staff.role === 'club_leader';
+  const admin = data.staff.role === 'federation_admin';
+  const waiting = data.outbox.length;
+  return <View>
+    <ScreenHeader title="Ещё" purpose="Отчёты, настройки и ваш аккаунт." />
+
+    <Section title="Данные на телефоне">
+      <Row icon="send" title="Отправка данных" subtitle={data.conflicts.length ? 'Есть изменения, которые сервер не принял' : waiting ? `Ждут отправки: ${waiting}` : 'Всё отправлено на сервер'} badge={data.conflicts.length || undefined} onPress={() => navigate({ name: 'sync' })} />
+    </Section>
+
+    <Section title="Работа клуба">
+      {editor ? <Row icon="staff" title="Тренеры и доступ" subtitle="Пригласить тренера, выдать доступ к группам" onPress={() => navigate({ name: 'staff' })} /> : null}
+      <Row icon="report" title="Отчёты" subtitle="Занятия и посещение за месяц по группам и тренерам" onPress={() => navigate({ name: 'reports' })} />
+      <Row icon="report" title="Отчёты для федерации" subtitle="Сводный отчёт за месяц или сезон в Excel" onPress={() => navigate({ name: 'federationReports' })} />
+      {editor ? <Row icon="settings" title="Настройка клубов и залов" subtitle="Клубы, залы, группы и расписание" onPress={() => navigate({ name: 'setup' })} /> : null}
+      {admin ? <Row icon="palette" title="Оформление федерации" subtitle="Название, логотип и цвета приложения" onPress={() => navigate({ name: 'theme' })} /> : null}
+    </Section>
+
+    <Section title="Аккаунт">
+      <Row icon="user" title={data.staff.fullName || 'Аккаунт'} subtitle={`${roleLabel(data.staff.role)}, ${data.federation.name}`} onPress={() => navigate({ name: 'account' })} />
+    </Section>
+  </View>;
+}

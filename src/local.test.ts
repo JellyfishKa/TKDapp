@@ -5,18 +5,25 @@ import { supersededAttendanceIds } from './offlineQueue';
 const state = vi.hoisted(() => ({
   rows: [] as Array<{ rowid: number; id: string; created_at: string; data: string }>,
   operations: [] as string[],
+  args: [] as unknown[][],
+  failNextRun: false,
+  outboxCount: 0,
+  deleted: [] as string[],
 }));
 
-vi.mock('expo-secure-store', () => ({ getItemAsync: async () => 'test-key' }));
+vi.mock('expo-secure-store', () => ({ getItemAsync: async () => 'test-key', deleteItemAsync: async (key: string) => { state.deleted.push(key); } }));
 vi.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(32), randomUUID: () => 'unused' }));
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: async (_name: string, options?: { useNewConnection?: boolean }) => {
     state.operations.push(options?.useNewConnection ? 'open-new' : 'open-main');
     return {
       execAsync: async (sql: string) => { state.operations.push(sql); },
-      runAsync: async (sql: string) => { state.operations.push(sql); },
+      runAsync: async (sql: string, ...args: unknown[]) => {
+        if (state.failNextRun) { state.failNextRun = false; throw new Error('database is locked'); }
+        state.operations.push(sql); state.args.push(args);
+      },
       closeAsync: async () => { state.operations.push('close'); },
-      getFirstAsync: async () => ({ cipher_version: '4' }),
+      getFirstAsync: async (sql: string) => sql.includes('COUNT(*)') ? { count: state.outboxCount } : { cipher_version: '4' },
       getAllAsync: async (sql: string) => {
         const rows = [...state.rows];
         if (sql.includes('ORDER BY rowid')) rows.sort((a, b) => a.rowid - b.rowid);
@@ -27,7 +34,7 @@ vi.mock('expo-sqlite', () => ({
   },
 }));
 
-import { openLocal, readOutbox, storeCollections } from './local';
+import { enqueue, openLocal, putMeta, readOutbox, signOutAccount, storeCollections, UnsentChangesError } from './local';
 
 it('preserves tap order when commands share a millisecond and UUID order is reversed', async () => {
   const timestamp = '2026-10-03T12:00:00.000Z';
@@ -44,9 +51,70 @@ it('sets the SQLCipher key on the write connection before beginning the transact
   state.operations = [];
   await storeCollections({ clubs: [{ id: 1, name: 'Demo' }] }, true);
   expect(state.operations).toEqual([
-    'open-new', "PRAGMA key = 'test-key';", 'BEGIN IMMEDIATE',
+    'open-new', "PRAGMA key = 'test-key';", 'PRAGMA busy_timeout = 5000;', 'BEGIN IMMEDIATE',
     'DELETE FROM records WHERE collection = ?',
     'INSERT OR REPLACE INTO records(collection,id,data) VALUES(?,?,?)',
     'COMMIT', 'close',
   ]);
+});
+
+it('replaces cached website receipts on full sync and leaves them untouched when a server omits the collection', async () => {
+  await openLocal();
+  state.args = [];
+  await storeCollections({ paymentReceipts: [{ id: 'line:4', athlete_id: 7, total_kopecks: 300000, period_start: '2026-10-01', reconciliation_required: false }] }, true);
+  expect(state.args[0]).toEqual(['paymentReceipts']);
+  expect(state.args[1].slice(0, 2)).toEqual(['paymentReceipts', 'line:4']);
+  expect(JSON.parse(String(state.args[1][2]))).toMatchObject({ athleteId: 7, totalKopecks: 300000, periodStart: '2026-10-01', reconciliationRequired: false });
+  state.args = [];
+  await storeCollections({ paymentReceipts: [] }, true);
+  expect(state.args).toEqual([['paymentReceipts']]);
+  state.args = [];
+  await storeCollections({ clubs: [] }, true);
+  expect(state.args).toEqual([['clubs']]);
+});
+
+it('keys the main connection first, sets a busy timeout right after the key and opens it only once', async () => {
+  vi.resetModules();
+  state.operations = [];
+  const fresh = await import('./local');
+  await Promise.all([fresh.openLocal(), fresh.openLocal()]);
+  expect(state.operations.filter(op => op === 'open-main')).toHaveLength(1);
+  expect(state.operations.slice(0, 3)).toEqual(['open-main', "PRAGMA key = 'test-key';", 'PRAGMA busy_timeout = 5000;']);
+});
+
+it('serializes outbox inserts behind a running snapshot replacement (no «database is locked»)', async () => {
+  await openLocal();
+  state.operations = [];
+  const snapshot = storeCollections({ clubs: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }] }, true);
+  const tap = enqueue({ id: 'tap', type: 'attendance.upsert', payload: { lessonId: 1, athleteId: 2, present: true } });
+  const meta = putMeta('cursor', '5');
+  await Promise.all([snapshot, tap, meta]);
+  const insert = state.operations.indexOf('INSERT INTO outbox(id,data,created_at) VALUES(?,?,?)');
+  expect(insert).toBeGreaterThan(state.operations.indexOf('COMMIT'));
+  expect(insert).toBeGreaterThan(state.operations.indexOf('close'));
+  expect(state.operations.indexOf('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)')).toBeGreaterThan(insert);
+});
+
+it('keeps writing after a failed write', async () => {
+  await openLocal();
+  state.operations = [];
+  state.failNextRun = true;
+  await expect(enqueue({ id: 'bad', type: 'x', payload: {} })).rejects.toThrow('database is locked');
+  await enqueue({ id: 'good', type: 'x', payload: {} });
+  expect(state.operations).toContain('INSERT INTO outbox(id,data,created_at) VALUES(?,?,?)');
+});
+
+it('signs out only with an empty outbox, keeping the server address and the federation theme', async () => {
+  await openLocal();
+  state.outboxCount = 2;
+  state.deleted = [];
+  await expect(signOutAccount()).rejects.toBeInstanceOf(UnsentChangesError);
+  expect(state.deleted).toEqual([]);
+  state.outboxCount = 0;
+  state.operations = [];
+  await signOutAccount();
+  expect(state.operations).toEqual(['BEGIN IMMEDIATE', "DELETE FROM records; DELETE FROM outbox; DELETE FROM conflicts; DELETE FROM meta WHERE key <> 'federation';", 'COMMIT']);
+  expect(state.deleted).toEqual(expect.arrayContaining(['tkdapp.session.token', 'tkdapp.session.refresh', 'tkdapp.pin.hash', 'tkdapp.pin.salt']));
+  expect(state.deleted).not.toContain('tkdapp.session.server');
+  expect(state.deleted).not.toContain('tkdapp.sqlcipher.key');
 });

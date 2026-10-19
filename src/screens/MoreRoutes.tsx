@@ -1,0 +1,106 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { PeriodReports } from '../EventTools';
+import { FederationThemeSettings } from '../FederationTheme';
+import { OrganizationSetup } from '../OrganizationSetup';
+import type { AppData } from '../sync';
+import { Conflict, Federation } from '../types';
+import { blockStyles, Button, Card, colors, confirmAction, Empty, Notice, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
+import { commandLabel, roleLabel } from './model';
+
+/** «Отправка данных»: what is still on the phone and what the server refused. */
+export function SyncScreen({ data, syncing, onSync, onRetry, onDiscard, onBack }: { data: AppData; syncing: boolean; onSync: () => void; onRetry: (c: Conflict) => void; onDiscard: (c: Conflict) => void; onBack: () => void }) {
+  const waiting = data.outbox.length;
+  return <View>
+    <ScreenHeader title="Отправка данных" purpose="Приложение работает без интернета: отметки сохраняются на телефоне и отправляются на сервер, когда появится связь." onBack={onBack} />
+    <Card>
+      <Text style={s.big}>{waiting}</Text>
+      <Text style={s.bigLabel}>{waiting ? 'изменений ждут отправки' : 'Всё отправлено на сервер'}</Text>
+      <Text style={blockStyles.help}>Отметки посещения, новые занятия и другие изменения хранятся на телефоне, пока сервер их не примет. Не удаляйте приложение, пока здесь не 0.</Text>
+      <Button title={syncing ? 'Отправляем…' : 'Отправить сейчас'} icon="send" large onPress={onSync} disabled={syncing} />
+    </Card>
+
+    <Section title="Требуют решения" count={data.conflicts.length} hint="Сервер не принял эти изменения: например, запись уже изменил другой сотрудник.">
+      {data.conflicts.length ? data.conflicts.map(c => <Card key={c.id}>
+        <Text style={s.conflictTitle}>{commandLabel(c.command.type)}</Text>
+        <Text style={s.conflictReason}>{c.result.error || (c.result.status === 'conflict' ? 'Эту запись уже изменили на сервере.' : 'Сервер отклонил это действие.')}</Text>
+        <Button title="Отправить ещё раз" kind="outline" onPress={() => confirmAction('Отправить ещё раз?', 'Ваше изменение заменит то, что сейчас записано на сервере.', 'Отправить', () => onRetry(c), false)} />
+        <Button title="Отменить моё изменение" kind="danger" onPress={() => confirmAction('Отменить изменение?', 'Ваше изменение будет удалено с телефона. На сервере останется текущая запись.', 'Отменить изменение', () => onDiscard(c))} />
+      </Card>) : <Empty title="Всё в порядке" detail="Если сервер не примет какое-то изменение, оно появится здесь вместе с причиной." />}
+    </Section>
+  </View>;
+}
+
+export function SetupScreen({ data, server, onChanged, onBack }: { data: AppData; server: string; onChanged: () => Promise<void>; onBack: () => void }) {
+  const { accent } = useUiTheme();
+  return <View>
+    <ScreenHeader title="Настройка клубов и залов" purpose="Клубы, залы, группы и расписание занятий. Нужен интернет." onBack={onBack} />
+    {data.staff.role === 'federation_admin' || data.staff.role === 'club_leader'
+      ? <OrganizationSetup base={server} role={data.staff.role} collections={data.collections} accent={accent} onChanged={onChanged} />
+      : <Empty title="Нет доступа" detail="Настройку клубов ведёт руководитель клуба или администратор федерации." />}
+  </View>;
+}
+
+export function ThemeScreen({ data, onChanged, onBack }: { data: AppData; onChanged: (theme: Federation) => Promise<void>; onBack: () => void }) {
+  const { accent } = useUiTheme();
+  return <View>
+    <ScreenHeader title="Оформление федерации" purpose="Название, логотип и цвета, которые видят все сотрудники. Нужен интернет." onBack={onBack} />
+    {data.staff.role === 'federation_admin'
+      ? <FederationThemeSettings federation={data.federation} accent={accent} onChanged={onChanged} />
+      : <Empty title="Нет доступа" detail="Оформление меняет администратор федерации." />}
+  </View>;
+}
+
+/** «Отчёты для федерации»: server-built Excel reports for a month or season. */
+export function FederationReportsScreen({ onBack }: { onBack: () => void }) {
+  const { accent } = useUiTheme();
+  return <View>
+    <ScreenHeader title="Отчёты для федерации" purpose="Сводный отчёт за месяц или сезон в Excel. Файл можно отправить в мессенджер. Нужен интернет." onBack={onBack} />
+    <PeriodReports accent={accent} />
+  </View>;
+}
+
+type AccountProps = {
+  data: AppData; server: string; syncing: boolean; onSync: () => void;
+  /** «Сменить федерацию»: deletes everything from the phone. */
+  onSignOut: () => void;
+  /** «Выйти из аккаунта»: keeps the server address and the theme (only with nothing left to send). */
+  onLogout?: () => void;
+  /** Sends the waiting changes, then signs out if nothing is left. */
+  onSendAndLogout?: () => void;
+  onBack: () => void;
+};
+
+export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogout, onSendAndLogout, onBack }: AccountProps) {
+  const waiting = data.outbox.length;
+  const refused = data.conflicts.length;
+  return <View>
+    <ScreenHeader title="Аккаунт" purpose="Кто вошёл в приложение и к какой федерации подключён телефон." onBack={onBack} />
+    <Card>
+      <Text style={s.conflictTitle}>{data.staff.fullName}</Text>
+      <Text style={s.conflictReason}>{roleLabel(data.staff.role)}</Text>
+      <Text style={[s.conflictReason, { marginTop: space.m }]}>Федерация: {data.federation.name}</Text>
+      {server ? <Text selectable style={s.conflictReason}>Сервер: {server}</Text> : null}
+    </Card>
+    <Button title={syncing ? 'Обновляем…' : 'Обновить данные'} kind="outline" icon="refresh" onPress={onSync} disabled={syncing} />
+    {onLogout ? <Section title="Выйти из аккаунта" hint="Например, чтобы на этом телефоне вошёл другой сотрудник. Адрес сервера и оформление федерации останутся, данные вашего аккаунта будут удалены с телефона.">
+      {waiting ? <>
+        <Notice tone="warning" title={`Не отправлено изменений: ${waiting}`} detail="Сначала отправьте их на сервер, иначе они пропадут. Нужен интернет." />
+        <Button title={syncing ? 'Отправляем…' : 'Отправить и выйти'} icon="send" disabled={syncing} onPress={() => onSendAndLogout?.()} />
+      </> : <Button title="Выйти из аккаунта" kind="outline" disabled={syncing} onPress={() => confirmAction('Выйти из аккаунта?',
+        refused ? `Изменения, которые сервер не принял (${refused}), будут удалены с телефона. Чтобы снова работать, войдите с почтой и паролем.` : 'Чтобы снова работать, войдите с почтой и паролем и придумайте PIN.',
+        'Выйти', onLogout)} />}
+    </Section> : null}
+    <Section title="Сменить федерацию" hint="Все данные этой федерации будут удалены с телефона. Изменения, которые ещё не отправлены, пропадут.">
+      {data.outbox.length ? <Notice tone="warning" title={`Не отправлено изменений: ${data.outbox.length}`} detail="Сначала отправьте их в разделе «Отправка данных»." /> : null}
+      <Button title="Выйти и сменить федерацию" kind="danger" onPress={() => confirmAction('Удалить данные с телефона?', data.outbox.length ? `${data.outbox.length} неотправленных изменений будут потеряны.` : 'Чтобы снова работать, нужно будет подключиться и войти.', 'Удалить и выйти', onSignOut)} />
+    </Section>
+  </View>;
+}
+
+const s = StyleSheet.create({
+  big: { color: colors.ink, fontSize: 44, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  bigLabel: { color: colors.ink, fontSize: type.lead, fontWeight: '700' },
+  conflictTitle: { color: colors.ink, fontSize: type.lead, fontWeight: '800' },
+  conflictReason: { color: colors.muted, fontSize: type.body, lineHeight: 22, marginTop: 4, marginBottom: 6 },
+});

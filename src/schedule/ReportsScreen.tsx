@@ -1,0 +1,154 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { foregroundOn, readableAccent } from '../theme';
+import { ScreenHeader, dayShort, time } from '../ui';
+import { Collections, Role } from '../types';
+import { GroupReport, LessonLine, buildMonthReport, monthKey, monthLabel, reportMonths, reportText, shiftMonth } from './reports';
+
+export type ReportsScreenProps = { collections: Collections; role: Role; staffId: string | number; accent: string; onBack: () => void };
+
+const ink = '#15293B';
+const muted = '#5B6B78';
+const line = '#D7E0E5';
+const showPercent = (value: number | null) => value === null ? '—' : `${value}%`;
+
+/** «пн 14.10 18:00» */
+function lessonWhen(value: string): string {
+  const day = dayShort(value);
+  return day ? `${day} ${time(value)}`.trim() : value;
+}
+function lessonStatus(lesson: LessonLine): string {
+  if (lesson.held) return lesson.conductedByName ? `Провёл: ${lesson.conductedByName}` : 'Проведено';
+  return lesson.past ? 'Тренер не отметил проведение' : 'Впереди';
+}
+
+export function ReportsScreen({ collections, role, staffId, accent, onBack }: ReportsScreenProps) {
+  const coach = role === 'coach';
+  const months = useMemo(() => reportMonths(collections), [collections]);
+  const [month, setMonth] = useState(() => monthKey(new Date()));
+  const [view, setView] = useState<'groups' | 'coaches'>('groups');
+  const [openGroup, setOpenGroup] = useState('');
+  const [shareError, setShareError] = useState('');
+  const report = useMemo(() => buildMonthReport(collections, month, { substitutionsKnown: !coach, onlyStaffId: coach ? staffId : undefined }), [collections, month, coach, staffId]);
+  const link = readableAccent(accent);
+  const onAccent = foregroundOn(accent);
+  const newest = months[0] || monthKey(new Date());
+
+  const chip = (key: string, title: string, chosen: boolean, onPress: () => void) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: chosen }} onPress={onPress} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}><Text style={[s.chipText, chosen && { color: onAccent }]}>{title}</Text></Pressable>;
+  const stat = (label: string, value: string | number, warn = false) => <View style={s.stat}><Text style={[s.statValue, warn && s.warn]}>{value}</Text><Text style={s.statLabel}>{label}</Text></View>;
+
+  async function share() {
+    setShareError('');
+    try { await Share.share({ message: reportText(report) }); }
+    catch { setShareError('Не удалось открыть отправку. Попробуйте ещё раз.'); }
+  }
+
+  function group(item: GroupReport) {
+    const open = openGroup === item.groupId;
+    return <View key={item.groupId} style={s.card}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpenGroup(open ? '' : item.groupId)} style={s.cardHead}>
+        <Text style={s.name}>{item.groupName}</Text>
+        <Text style={s.help}>{item.hallName}{item.coachNames.length ? ` · ${item.coachNames.join(', ')}` : ' · тренер не назначен'}</Text>
+      </Pressable>
+      <View style={s.stats}>
+        {stat('по плану', item.planned)}
+        {stat('проведено', item.held)}
+        {stat('без отметки', item.unmarked, item.unmarked > 0)}
+        {report.substitutionsKnown ? stat('замен', item.substitutions) : null}
+        {stat('посещаемость', showPercent(item.percent))}
+      </View>
+      {item.individual ? <Text style={s.help}>Индивидуальных занятий: {item.individual}</Text> : null}
+      <Pressable accessibilityRole="button" onPress={() => setOpenGroup(open ? '' : item.groupId)} style={s.toggle}><Text style={[s.toggleText, { color: link }]}>{open ? 'Свернуть' : 'Спортсмены и занятия'}</Text></Pressable>
+      {open ? <>
+        <Text style={s.label}>Посещаемость спортсменов</Text>
+        {item.athletes.length ? item.athletes.map(athlete => <View key={athlete.athleteId} style={s.lineRow}>
+          <Text style={[s.body, { flex: 1 }]}>{athlete.name}</Text>
+          <Text style={s.body}>{athlete.attended} из {athlete.expected} · {showPercent(athlete.percent)}</Text>
+        </View>) : <Text style={s.help}>Отметок посещения в этом месяце нет.</Text>}
+        <Text style={s.label}>Занятия</Text>
+        {item.lessons.length ? item.lessons.map(lesson => <View key={lesson.lessonId} style={s.lineRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.body}>{lessonWhen(lesson.startsAt)}</Text>
+            <Text style={[s.help, lesson.past && !lesson.held && s.warn]}>{lessonStatus(lesson)}{lesson.counted ? ` · пришли ${lesson.present} из ${lesson.expected}` : ''}</Text>
+          </View>
+          {lesson.substitution ? <Text style={s.badge}>Замена</Text> : null}
+        </View>) : <Text style={s.help}>Групповых занятий в этом месяце нет.</Text>}
+      </> : null}
+    </View>;
+  }
+
+  return <ScrollView contentContainerStyle={s.page}>
+    <ScreenHeader title="Отчёты" purpose={coach ? 'Ваши группы за месяц: сколько занятий прошло и кто приходил.' : 'Занятия за месяц по группам и тренерам: что проведено, кто провёл, кто приходил.'} onBack={onBack} />
+
+    <View style={s.monthRow}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Предыдущий месяц" onPress={() => setMonth(shiftMonth(month, -1))} style={[s.arrow, { borderColor: link }]}><Text style={[s.arrowText, { color: link }]}>‹</Text></Pressable>
+      <Text style={s.month}>{monthLabel(month)}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Следующий месяц" disabled={month >= newest} onPress={() => setMonth(shiftMonth(month, 1))} style={[s.arrow, { borderColor: link }, month >= newest && s.disabled]}><Text style={[s.arrowText, { color: link }]}>›</Text></Pressable>
+    </View>
+    {months.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips}>{months.map(item => chip(item, monthLabel(item), item === month, () => setMonth(item)))}</ScrollView> : null}
+
+    <View style={s.summary}>
+      <View style={s.stats}>
+        {stat('по плану', report.totals.planned)}
+        {stat('проведено', report.totals.held)}
+        {stat('без отметки', report.totals.unmarked, report.totals.unmarked > 0)}
+        {report.substitutionsKnown ? stat('замен', report.totals.substitutions) : null}
+        {stat('посещаемость', showPercent(report.totals.percent))}
+      </View>
+      <Text style={s.help}>«Без отметки» — занятие прошло, но тренер не нажал «Я провёл занятие». {report.substitutionsKnown ? '«Замена» — занятие провёл тренер, у которого нет доступа к этой группе.' : ''}</Text>
+    </View>
+
+    <View style={s.row}>{chip('groups', 'По группам', view === 'groups', () => setView('groups'))}{chip('coaches', 'По тренерам', view === 'coaches', () => setView('coaches'))}</View>
+
+    {view === 'groups' ? (report.groups.length ? report.groups.map(group)
+      : <View style={s.empty}><Text style={s.name}>За {monthLabel(month)} занятий нет</Text><Text style={s.help}>Выберите другой месяц или добавьте расписание группы — занятия появятся после обновления данных.</Text></View>) : null}
+
+    {view === 'coaches' ? (report.coaches.length ? report.coaches.map(item => <View key={item.staffId} style={s.card}>
+      <Text style={s.name}>{item.name}</Text>
+      <Text style={s.help}>Своих групп: {item.groupIds.length}</Text>
+      <View style={s.stats}>
+        {stat('провёл', item.conducted)}
+        {report.substitutionsKnown ? stat('из них замен', item.substitutions) : null}
+        {stat('по плану в своих группах', item.planned)}
+        {stat('без отметки', item.unmarked, item.unmarked > 0)}
+      </View>
+    </View>) : <View style={s.empty}><Text style={s.name}>Нет данных о тренерах</Text><Text style={s.help}>Назначьте тренеров группам в «Ещё → Тренеры и доступ».</Text></View>) : null}
+
+    <Pressable accessibilityRole="button" onPress={() => void share()} style={[s.button, { backgroundColor: accent }]}><Text style={[s.buttonText, { color: onAccent }]}>Поделиться отчётом</Text></Pressable>
+    <Text style={s.help}>Отчёт отправится текстом — например, в мессенджер или на почту.</Text>
+    {shareError ? <Text style={s.error}>{shareError}</Text> : null}
+  </ScrollView>;
+}
+
+const s = StyleSheet.create({
+  page: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 48 },
+  label: { color: ink, fontSize: 16, fontWeight: '700', marginTop: 14, marginBottom: 4 },
+  body: { color: ink, fontSize: 16, lineHeight: 22 },
+  help: { color: muted, fontSize: 15, lineHeight: 21 },
+  warn: { color: '#9D342A' },
+  monthRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  arrow: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  arrowText: { fontSize: 24, fontWeight: '800', marginTop: -2 },
+  month: { flex: 1, textAlign: 'center', color: ink, fontSize: 20, fontWeight: '800' },
+  disabled: { opacity: .35 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 10 },
+  chips: { marginVertical: 8, flexGrow: 0 },
+  chip: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: '#CCD8DE', borderRadius: 24, paddingHorizontal: 16, marginRight: 8 },
+  chipText: { color: ink, fontSize: 16, fontWeight: '600' },
+  summary: { backgroundColor: '#E8F2F5', borderRadius: 12, padding: 14, marginTop: 10 },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginVertical: 8 },
+  stat: { minWidth: 72 },
+  statValue: { color: ink, fontSize: 22, fontWeight: '800' },
+  statLabel: { color: muted, fontSize: 14 },
+  card: { borderWidth: 1, borderColor: line, borderRadius: 12, padding: 14, marginTop: 10, backgroundColor: '#fff' },
+  cardHead: { minHeight: 48, justifyContent: 'center' },
+  name: { color: ink, fontSize: 17, fontWeight: '800' },
+  toggle: { minHeight: 48, justifyContent: 'center' },
+  toggleText: { fontSize: 16, fontWeight: '700' },
+  lineRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderBottomWidth: 1, borderBottomColor: '#EDF1F3', paddingVertical: 6 },
+  badge: { backgroundColor: '#FEF2DA', color: '#7B5719', fontSize: 14, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, overflow: 'hidden' },
+  empty: { backgroundColor: '#F4F7F9', borderRadius: 12, padding: 18, marginTop: 12 },
+  button: { minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, marginTop: 20, marginBottom: 6 },
+  buttonText: { fontSize: 16, fontWeight: '800' },
+  error: { backgroundColor: '#FFF0EE', color: '#9D342A', fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
+});

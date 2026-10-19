@@ -1,0 +1,269 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { getSession as getStoredSession } from '../local';
+import { foregroundOn, readableAccent } from '../theme';
+import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
+import { StaffMember, createInvite, fetchStaff, grantClub, grantStaffGroup, grantStaffPoint, revokeStaffGroup, setStaffActive } from './staffApi';
+import { EMAIL_PATTERN, canReceiveGrants, groupCoaches, inviteShareMessage, leaderClubNames, roleLabel, staffHalls } from './staffLogic';
+import { ScreenHeader } from '../ui';
+
+type Session = { base: string; token: string };
+export type StaffScreenProps = {
+  base: string;
+  role: Role;
+  collections: Collections;
+  accent: string;
+  /** Id of the signed-in staff member; used to stop admins from switching themselves off. */
+  staffId?: string | number;
+  /** Called after any successful change so the caller can resync. */
+  onChanged: () => Promise<void>;
+  onBack: () => void;
+  /** Defaults to the stored session (same as OrganizationSetup). */
+  getSession?: () => Promise<Session | null>;
+};
+
+const ink = '#15293B';
+const muted = '#5B6B78';
+const line = '#D7E0E5';
+
+function confirm(title: string, message: string, action: string): Promise<boolean> {
+  return new Promise(resolve => Alert.alert(title, message, [
+    { text: 'Отмена', style: 'cancel', onPress: () => resolve(false) },
+    { text: action, style: 'destructive', onPress: () => resolve(true) },
+  ], { cancelable: true, onDismiss: () => resolve(false) }));
+}
+
+/** «Тренеры группы» block for a group screen. Uses synced `staffGrants` unless a loaded staff list is passed. */
+export function GroupCoaches({ groupId, collections, staff }: { groupId: string | number; collections: Collections; staff?: StaffMember[] }) {
+  const coaches = groupCoaches(groupId, collections, staff).filter(coach => coach.active);
+  return <View style={s.groupCoaches}>
+    <Text style={s.label}>Тренеры группы</Text>
+    {coaches.length
+      ? coaches.map(coach => <Text key={coach.staffId} style={s.body}>{coach.name} · {roleLabel(coach.role).toLocaleLowerCase('ru')}</Text>)
+      : <Text style={s.help}>Тренер не назначен. Назначить можно в разделе «Ещё → Тренеры и доступ».</Text>}
+  </View>;
+}
+
+export function StaffScreen({ base, role, collections, accent, staffId, onChanged, onBack, getSession = getStoredSession }: StaffScreenProps) {
+  const points = collections.points || [];
+  const groups = collections.groups || [];
+  const clubs = collections.clubs || [];
+  const manager = role !== 'coach';
+  const [staff, setStaff] = useState<StaffMember[] | null>(null);
+  const [mode, setMode] = useState<'people' | 'groups'>('people');
+  const [showInactive, setShowInactive] = useState(false);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [pointId, setPointId] = useState('');
+  const [inviting, setInviting] = useState(false);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'coach' | 'club_leader'>('coach');
+  const [inviteMessage, setInviteMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const link = readableAccent(accent);
+  const onAccent = foregroundOn(accent);
+
+  // A ref keeps an inline getSession prop from re-triggering the initial load on every render.
+  const sessionSource = useRef(getSession);
+  sessionSource.current = getSession;
+  const session = useCallback(async (): Promise<Session> => {
+    const current = await sessionSource.current();
+    if (!current) throw new Error('Войдите в приложение снова');
+    return current;
+  }, []);
+  const reload = useCallback(async () => {
+    if (!manager) return;
+    const current = await session();
+    setStaff(await fetchStaff(current.base, current.token));
+  }, [manager, session]);
+  useEffect(() => { void reload().catch(e => setError(asText((e as Error).message) || 'Нет связи с сервером. Проверьте интернет.')); }, [reload, base]);
+
+  // `busy` state updates only after a re-render; the ref stops a fast double tap from creating two invitations.
+  const runLock = useRef(false);
+  async function run(action: (current: Session) => Promise<string | void>, refresh = true) {
+    if (busy || runLock.current) return;
+    runLock.current = true;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const done = await action(await session());
+      if (refresh) { await reload(); await onChanged(); }
+      if (done) setNotice(done);
+    } catch (e) { setError(asText((e as Error).message) || 'Не получилось. Проверьте интернет и попробуйте ещё раз.'); }
+    finally { runLock.current = false; setBusy(false); }
+  }
+
+  const button = (title: string, onPress: () => void, options: { disabled?: boolean; kind?: 'primary' | 'outline' | 'danger'; label?: string } = {}) => {
+    const kind = options.kind || 'primary';
+    const disabled = busy || !!options.disabled;
+    return <Pressable accessibilityRole="button" accessibilityLabel={options.label || title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+      style={[s.button, kind === 'primary' ? { backgroundColor: accent } : kind === 'danger' ? s.danger : [s.outline, { borderColor: link }], disabled && s.disabled]}>
+      <Text style={[s.buttonText, { color: kind === 'primary' ? onAccent : kind === 'danger' ? '#9D342A' : link }]}>{title}</Text>
+    </Pressable>;
+  };
+  const chip = (key: string, title: string, chosen: boolean, onPress: () => void) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: chosen }} onPress={onPress} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}><Text style={[s.chipText, chosen && { color: onAccent }]}>{title}</Text></Pressable>;
+  const input = (label: string, value: string, onChange: (value: string) => void, options: { email?: boolean } = {}) => <View style={s.field}><Text style={s.label}>{label}</Text><TextInput accessibilityLabel={label} style={s.input} value={value} onChangeText={onChange} autoCapitalize={options.email ? 'none' : 'words'} keyboardType={options.email ? 'email-address' : 'default'} autoCorrect={false} /></View>;
+
+  function invite() {
+    const fullName = inviteName.trim();
+    const email = inviteEmail.trim();
+    const chosenRole = role === 'federation_admin' ? inviteRole : 'coach';
+    void run(async current => {
+      const result = await createInvite(current.base, current.token, fullName, email, chosenRole);
+      const message = inviteShareMessage({ base: current.base, fullName, email, code: result.token, expiresInHours: result.expiresInHours, role: chosenRole });
+      setInviteMessage(message); setInviteName(''); setInviteEmail('');
+      try { await Share.share({ message }); } catch { /* The message stays on screen to copy. */ }
+      return 'Приглашение создано. Отправьте сообщение сотруднику.';
+    });
+  }
+  function revoke(member: StaffMember, group: Entity) {
+    void confirm('Убрать доступ?', `${member.fullName} больше не увидит группу «${entityName(group)}». Отметки посещений сохранятся.`, 'Убрать').then(ok => {
+      if (ok) void run(async current => { await revokeStaffGroup(current.base, current.token, member.id, asText(group.id)); return `Доступ к группе «${entityName(group)}» убран.`; });
+    });
+  }
+  function toggleActive(member: StaffMember) {
+    const next = !member.active;
+    void confirm(next ? 'Включить сотрудника?' : 'Отключить сотрудника?', next ? `${member.fullName} снова сможет входить в приложение.` : `${member.fullName} не сможет входить в приложение. Данные и отметки сохранятся, включить можно снова.`, next ? 'Включить' : 'Отключить').then(ok => {
+      if (ok) void run(async current => { await setStaffActive(current.base, current.token, member.id, next); return next ? 'Сотрудник включён.' : 'Сотрудник отключён.'; });
+    });
+  }
+
+  function details(member: StaffMember) {
+    const selectedPoint = points.some(p => sameId(p.id, pointId)) ? pointId : asText(points[0]?.id);
+    const hallGroups = groups.filter(g => sameId(g.pointId, selectedPoint));
+    const hall = points.find(p => sameId(p.id, selectedPoint));
+    const granted = (group: Entity) => member.groupIds.some(id => sameId(id, group.id));
+    const allGranted = hallGroups.length > 0 && hallGroups.every(granted);
+    const self = staffId !== undefined && sameId(staffId, member.id);
+    return <View style={s.details}>
+      {canReceiveGrants(member) ? <>
+        <Text style={s.label}>Зал</Text>
+        {points.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips}>{points.map(p => chip(asText(p.id), entityName(p), sameId(p.id, selectedPoint), () => setPointId(asText(p.id))))}</ScrollView> : <Text style={s.help}>Залов пока нет. Создайте зал в «Ещё → Настройка клубов и залов».</Text>}
+        {hall ? button(allGranted ? 'Весь зал уже доступен' : `Дать доступ ко всему залу (${hallGroups.length} гр.)`, () => void run(async current => {
+          const count = await grantStaffPoint(current.base, current.token, member.id, asText(hall.id));
+          return count ? `Добавлено групп: ${count}.` : 'Все группы зала уже были доступны.';
+        }), { disabled: allGranted || !hallGroups.length }) : null}
+        {hallGroups.map(group => <View key={asText(group.id)} style={s.groupRow}>
+          <View style={{ flex: 1 }}><Text style={s.body}>{entityName(group)}</Text><Text style={s.help}>{granted(group) ? 'Есть доступ' : 'Нет доступа'}</Text></View>
+          {granted(group)
+            ? button('Убрать', () => revoke(member, group), { kind: 'danger', label: `Убрать доступ к группе ${entityName(group)}` })
+            : button('Дать доступ', () => void run(async current => { await grantStaffGroup(current.base, current.token, member.id, asText(group.id)); return `Доступ к группе «${entityName(group)}» выдан.`; }), { kind: 'outline', label: `Дать доступ к группе ${entityName(group)}` })}
+        </View>)}
+        {hall && !hallGroups.length ? <Text style={s.help}>В этом зале нет групп.</Text> : null}
+        {role === 'federation_admin' && member.role === 'club_leader' ? <>
+          <Text style={s.label}>Клубы руководителя</Text>
+          {clubs.map(club => <View key={asText(club.id)} style={s.groupRow}>
+            <Text style={[s.body, { flex: 1 }]}>{entityName(club)}</Text>
+            {member.clubIds.some(id => sameId(id, club.id)) ? <Text style={s.help}>Есть доступ</Text> : button('Дать доступ', () => void run(async current => { await grantClub(current.base, current.token, member.id, asText(club.id)); return `Доступ к клубу «${entityName(club)}» выдан.`; }), { kind: 'outline', label: `Дать доступ к клубу ${entityName(club)}` })}
+          </View>)}
+        </> : null}
+      </> : <Text style={s.help}>{member.active ? 'Доступ к группам выдаётся только тренерам и руководителям клубов.' : 'Сотрудник отключён. Включите его, чтобы выдать доступ.'}</Text>}
+      {role === 'federation_admin' && !self && member.role !== 'federation_admin' ? button(member.active ? 'Отключить сотрудника' : 'Включить сотрудника', () => toggleActive(member), { kind: member.active ? 'danger' : 'outline' }) : null}
+    </View>;
+  }
+
+  function person(member: StaffMember) {
+    const halls = staffHalls(member, collections);
+    const leaderClubs = leaderClubNames(member, collections);
+    const open = openId === member.id;
+    return <View key={member.id} style={[s.card, open && { borderColor: link }]}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${member.fullName}, ${roleLabel(member.role)}. ${open ? 'Свернуть' : 'Изменить доступ'}`} onPress={() => setOpenId(open ? null : member.id)} style={s.cardHead}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.name}>{member.fullName || member.email}</Text>
+          <Text style={s.help}>{roleLabel(member.role)} · {member.email}</Text>
+        </View>
+        <Text style={[s.badge, member.active ? s.badgeOn : s.badgeOff]}>{member.active ? 'Активен' : 'Отключён'}</Text>
+      </Pressable>
+      {member.role === 'federation_admin' ? <Text style={s.help}>Видит все клубы и группы.</Text> : <>
+        {leaderClubs ? <Text style={s.body}>Весь клуб: {leaderClubs}</Text> : null}
+        {halls.length ? halls.map(hall => <Text key={asText(hall.point.id)} style={s.body}>{entityName(hall.point)}: {hall.wholeHall ? 'все группы' : hall.groups.map(entityName).join(', ')}</Text>)
+          : leaderClubs ? null : <Text style={s.help}>Группы не назначены.</Text>}
+      </>}
+      {open ? details(member) : <Text style={[s.more, { color: link }]}>Нажмите, чтобы изменить доступ</Text>}
+    </View>;
+  }
+
+  const visibleStaff = (staff || []).filter(member => showInactive || member.active);
+  const inactiveCount = (staff || []).filter(member => !member.active).length;
+
+  return <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
+    <ScreenHeader title="Тренеры и доступ" purpose={manager ? 'Кто работает в клубе и какие залы и группы ему доступны.' : 'Тренеры ваших групп.'} onBack={onBack} />
+
+    {manager ? <>
+      {button(inviting ? 'Скрыть приглашение' : 'Пригласить тренера', () => setInviting(value => !value), { kind: inviting ? 'outline' : 'primary' })}
+      {inviting ? <View style={s.panel}>
+        <Text style={s.help}>Сотрудник получит сообщение с кодом и пошаговой инструкцией.</Text>
+        {input('ФИО', inviteName, setInviteName)}
+        {input('Электронная почта', inviteEmail, setInviteEmail, { email: true })}
+        {role === 'federation_admin' ? <><Text style={s.label}>Роль</Text><View style={s.row}>{chip('coach', 'Тренер', inviteRole === 'coach', () => setInviteRole('coach'))}{chip('club_leader', 'Руководитель клуба', inviteRole === 'club_leader', () => setInviteRole('club_leader'))}</View></> : <Text style={s.help}>Руководитель клуба может приглашать только тренеров.</Text>}
+        {button('Создать приглашение и отправить', invite, { disabled: inviteName.trim().length < 2 || !EMAIL_PATTERN.test(inviteEmail.trim()) })}
+        {inviteMessage ? <View style={s.message}>
+          <Text style={s.label}>Сообщение для сотрудника</Text>
+          <Text selectable style={s.body}>{inviteMessage}</Text>
+          {button('Отправить ещё раз', () => void Share.share({ message: inviteMessage }).catch(() => undefined), { kind: 'outline' })}
+          <Text style={s.help}>Когда сотрудник примет приглашение, нажмите «Обновить список» и выдайте ему зал или группу.</Text>
+        </View> : null}
+      </View> : null}
+
+      <View style={s.row}>{chip('people', 'Сотрудники', mode === 'people', () => setMode('people'))}{chip('groups', 'По группам', mode === 'groups', () => setMode('groups'))}</View>
+      {button(busy ? 'Обновляем…' : 'Обновить список', () => void run(async () => undefined), { kind: 'outline' })}
+    </> : null}
+
+    {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
+    {error ? <Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text> : null}
+
+    {manager && mode === 'people' ? <>
+      {staff === null && !error ? <Text style={s.help}>Загружаем список…</Text> : null}
+      {staff !== null && !visibleStaff.length ? <View style={s.empty}><Text style={s.name}>Сотрудников пока нет</Text><Text style={s.help}>Нажмите «Пригласить тренера», чтобы добавить первого.</Text></View> : null}
+      {visibleStaff.map(person)}
+      {inactiveCount ? button(showInactive ? 'Скрыть отключённых' : `Показать отключённых (${inactiveCount})`, () => setShowInactive(value => !value), { kind: 'outline' }) : null}
+    </> : null}
+
+    {!manager || mode === 'groups' ? <>
+      {!groups.length ? <View style={s.empty}><Text style={s.name}>Групп пока нет</Text><Text style={s.help}>{manager ? 'Создайте зал и группу в «Ещё → Настройка клубов и залов».' : 'Руководитель клуба назначит вам группы.'}</Text></View> : null}
+      {points.map(point => {
+        const hallGroups = groups.filter(g => sameId(g.pointId, point.id));
+        if (!hallGroups.length) return null;
+        return <View key={asText(point.id)} style={s.card}>
+          <Text style={s.name}>{entityName(point)}</Text>
+          {hallGroups.map(group => <View key={asText(group.id)} style={s.hallGroup}><Text style={s.body}>{entityName(group)}</Text><GroupCoaches groupId={asText(group.id)} collections={collections} staff={staff || undefined} /></View>)}
+        </View>;
+      })}
+    </> : null}
+  </ScrollView>;
+}
+
+const s = StyleSheet.create({
+  page: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 48 },
+  label: { color: ink, fontSize: 16, fontWeight: '700', marginTop: 12, marginBottom: 4 },
+  body: { color: ink, fontSize: 16, lineHeight: 22 },
+  help: { color: muted, fontSize: 15, lineHeight: 21 },
+  field: { marginTop: 4 },
+  input: { borderWidth: 1, borderColor: line, borderRadius: 10, minHeight: 48, paddingHorizontal: 14, fontSize: 16, color: ink, backgroundColor: '#fff' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 8 },
+  chips: { marginVertical: 6, flexGrow: 0 },
+  chip: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: '#CCD8DE', borderRadius: 24, paddingHorizontal: 16, marginRight: 8 },
+  chipText: { color: ink, fontSize: 16, fontWeight: '600' },
+  button: { minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 10, marginVertical: 6 },
+  buttonText: { fontSize: 16, fontWeight: '800', textAlign: 'center' },
+  outline: { borderWidth: 2, backgroundColor: '#fff' },
+  danger: { borderWidth: 2, borderColor: '#C9574B', backgroundColor: '#FFF6F5' },
+  disabled: { opacity: .45 },
+  panel: { backgroundColor: '#F4F7F9', borderRadius: 12, padding: 14, marginVertical: 6 },
+  message: { backgroundColor: '#EEF4F6', borderRadius: 10, padding: 12, marginTop: 10 },
+  card: { borderWidth: 1, borderColor: line, borderRadius: 12, padding: 14, marginTop: 10, backgroundColor: '#fff' },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+  name: { color: ink, fontSize: 17, fontWeight: '800' },
+  badge: { fontSize: 14, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, overflow: 'hidden' },
+  badgeOn: { backgroundColor: '#E3F4E8', color: '#1F6B36' },
+  badgeOff: { backgroundColor: '#F1F1F1', color: '#5B5B5B' },
+  more: { fontSize: 15, fontWeight: '700', marginTop: 8 },
+  details: { borderTopWidth: 1, borderTopColor: line, marginTop: 10, paddingTop: 6 },
+  groupRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1, borderBottomColor: '#EDF1F3', paddingVertical: 4 },
+  hallGroup: { borderTopWidth: 1, borderTopColor: '#EDF1F3', marginTop: 8, paddingTop: 8 },
+  groupCoaches: { marginTop: 2 },
+  empty: { backgroundColor: '#F4F7F9', borderRadius: 12, padding: 18, marginTop: 12 },
+  notice: { backgroundColor: '#E3F4E8', color: '#1F6B36', fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
+  error: { backgroundColor: '#FFF0EE', color: '#9D342A', fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
+});

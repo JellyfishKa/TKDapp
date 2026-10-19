@@ -1,0 +1,125 @@
+import React, { useState } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { athleteStatus } from '../athletes/athleteStats';
+import { EventTools } from '../EventTools';
+import type { AppData } from '../sync';
+import { asText, Entity, entityName, sameId } from '../types';
+import { blockStyles, Button, Card, colors, date, disciplineLabel, Empty, id, radius, Row, ScreenHeader, Section, space, touch, type, useUiTheme } from '../ui';
+import { entryStatusLabel } from './model';
+import type { AddCommand, OpenForm } from './shared';
+
+type Props = {
+  data: AppData;
+  add: AddCommand;
+  openForm: OpenForm;
+  invite: (entry: Entity) => Promise<void>;
+  selectedCompetition: string;
+  onSelectCompetition: (id: string) => void;
+  selectedCamp: string;
+  onSelectCamp: (id: string) => void;
+};
+
+/** add() already tells the person when saving failed. */
+const noop = () => {};
+
+/** «Турниры»: competitions (entries, performances, results, files) and summer camps. */
+export function EventsScreen({ data, add, openForm, invite, selectedCompetition, onSelectCompetition, selectedCamp, onSelectCamp }: Props) {
+  const { accent } = useUiTheme();
+  const collections = data.collections;
+  const athletes = collections.athletes || [];
+  const applications = collections.eventEntries || [];
+  const performances = collections.performances || [];
+  const charges = collections.charges || [];
+  const competitions = (collections.events || []).filter(e => e.type === 'competition');
+  const camps = (collections.events || []).filter(e => e.type === 'camp');
+  const selectedEventEntity = competitions.find(c => id(c) === selectedCompetition) || competitions[0];
+  const selectedCampEntity = camps.find(c => id(c) === selectedCamp) || camps[0];
+  const campEntries = applications.filter(a => selectedCampEntity && sameId(a.eventId, selectedCampEntity.id));
+  const eventApplications = applications.filter(a => selectedEventEntity && sameId(a.eventId, selectedEventEntity.id));
+  const activeApplications = eventApplications.filter(a => {
+    if (a.status !== 'verified') return false;
+    if (!selectedEventEntity?.paymentRequired) return true;
+    const entryCharges = charges.filter(c => sameId(c.eventEntryId, a.id) && c.status === 'open');
+    return entryCharges.length > 0 && entryCharges.every(c => Number(c.paidKopecks || 0) >= Number(c.amountKopecks || 0));
+  });
+  const relatedPerformances = performances.filter(p => activeApplications.some(a => sameId(p.entryId, a.id)));
+  const waiting = eventApplications.filter(a => a.status !== 'verified');
+  const athleteName = (athleteId: unknown) => { const athlete = athletes.find(s => sameId(s.id, athleteId)); return athlete ? entityName(athlete) : `Спортсмен № ${asText(athleteId)}`; };
+
+  return <View>
+    <ScreenHeader title="Турниры и сборы" purpose="Заявки спортсменов, выступления и результаты." />
+    <Button title="Новый турнир" icon="plus" large onPress={() => openForm('competition')} style={{ marginTop: 8 }} />
+
+    <Section title="Турниры" count={competitions.length || undefined} hint={competitions.length > 1 ? 'Нажмите на турнир, чтобы открыть его заявки.' : undefined}>
+      {competitions.length ? competitions.map(c => <Row key={id(c)} title={entityName(c)} subtitle={[date(c.startsOn), asText(c.location)].filter(Boolean).join(', ')} selected={sameId(selectedEventEntity?.id, c.id)} onPress={() => onSelectCompetition(id(c))} />)
+        : <Empty title="Турниров пока нет" detail="Создайте турнир кнопкой «Новый турнир». Без интернета он сохранится на телефоне и отправится позже." />}
+    </Section>
+
+    {selectedEventEntity ? <Card style={s.eventCard}>
+      <Text accessibilityRole="header" style={s.eventTitle}>{entityName(selectedEventEntity)}</Text>
+      <Text style={blockStyles.help}>Путь заявки: родитель подтверждает участие, затем тренер проверяет заявку.</Text>
+
+      <Section title="Ждут ответа или проверки" count={waiting.length}>
+        {waiting.length ? waiting.map(a => <View key={id(a)} style={s.entry}>
+          <Text style={s.entryName}>{athleteName(a.athleteId)}</Text>
+          <Text style={s.entryStatus}>{entryStatusLabel(a.status)}</Text>
+          {a.status === 'invited' ? <Button title="Отправить приглашение в VK" kind="outline" onPress={() => void invite(a)} /> : null}
+          {a.status === 'guardian_confirmed' ? <Button title="Проверить заявку" icon="check" onPress={() => add('event.entry.verify', { entryId: a.id }).catch(noop)} /> : null}
+        </View>) : <Text style={blockStyles.help}>Все заявки проверены.</Text>}
+      </Section>
+
+      <Section title="Участники" count={activeApplications.length} hint={activeApplications.length ? 'Нажмите на участника, чтобы добавить его выступление.' : undefined}>
+        {activeApplications.length ? activeApplications.map(a => <Row key={id(a)} title={athleteName(a.athleteId)} subtitle={`Выступлений: ${performances.filter(p => sameId(p.entryId, a.id)).length}`} right="Добавить выступление" rightIsAction onPress={() => openForm('performance', { performanceEntry: id(a) })} />)
+          : <Empty title="Проверенных заявок нет" detail="Когда родитель подтвердит участие, нажмите «Проверить заявку» выше." />}
+        {selectedEventEntity.paymentRequired ? <Text style={blockStyles.help}>Участвуют только проверенные и оплаченные заявки. После обновления данных сервер пересчитает список.</Text> : null}
+      </Section>
+
+      {relatedPerformances.length ? <Section title="Выступления и результаты" hint="Нажмите на выступление, чтобы записать занятое место.">
+        {relatedPerformances.map(p => <Row key={id(p)} title={asText(p.category) || disciplineLabel(p.discipline) || 'Выступление'} subtitle={[disciplineLabel(p.discipline), p.dojang ? `доянг ${asText(p.dojang)}` : ''].filter(Boolean).join(', ')} right={p.placing ? `${asText(p.placing)} место` : 'Записать итог'} rightIsAction={!p.placing} onPress={() => openForm('result', { performanceId: id(p), placing: asText(p.placing), award: asText(p.award) })} />)}
+      </Section> : null}
+
+      <EventTools event={selectedEventEntity} accent={accent} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
+
+      <AddAthletes title="Добавить спортсмена в заявку" candidates={athletes.filter(a => athleteStatus(a) === 'active' && !eventApplications.some(e => sameId(e.athleteId, a.id)))} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />
+    </Card> : null}
+
+    <Section title="Летние сборы" count={camps.length || undefined} action="Новые сборы" onAction={() => openForm('camp')}>
+      {camps.length ? camps.map(c => <Row key={id(c)} title={entityName(c)} subtitle={`${date(c.startsOn)} – ${date(c.endsOn)}, мест: ${asText(c.capacity)}`} right={`${applications.filter(a => sameId(a.eventId, c.id) && a.status === 'confirmed').length} из ${asText(c.capacity)}`} selected={sameId(c.id, selectedCampEntity?.id)} onPress={() => onSelectCamp(id(c))} />)
+        : <Empty title="Сборов пока нет" detail="Создайте сборы и укажите количество мест. Место подтверждается после ответа родителя." action="Новые сборы" onAction={() => openForm('camp')} />}
+    </Section>
+
+    {selectedCampEntity ? <Card style={s.eventCard}>
+      <Text accessibilityRole="header" style={s.eventTitle}>{entityName(selectedCampEntity)}</Text>
+      <Section title="Записаны на сборы" count={campEntries.length}>
+        {campEntries.length ? campEntries.map(e => <Row key={id(e)} title={athleteName(e.athleteId)} subtitle={entryStatusLabel(e.status)} right={e.status === 'confirmed' ? 'Есть место' : undefined} />) : <Text style={blockStyles.help}>Пока никто не записан.</Text>}
+      </Section>
+      <Text style={blockStyles.help}>Заявка, созданная без интернета, не бронирует место. Сервер подтвердит место после ответа родителя.</Text>
+      <AddAthletes title="Записать спортсмена на сборы" candidates={athletes.filter(a => athleteStatus(a) === 'active' && !campEntries.some(e => sameId(e.athleteId, a.id)))} onAdd={a => add('event.entry.create', { eventId: selectedCampEntity.id, athleteId: a.id }).catch(noop)} />
+    </Card> : null}
+  </View>;
+}
+
+/** Collapsed list with a search box: avoids a wall of 50 rows that each create an entry on tap. */
+function AddAthletes({ title, candidates, onAdd }: { title: string; candidates: Entity[]; onAdd: (athlete: Entity) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLocaleLowerCase('ru');
+  const visible = candidates.filter(a => !q || entityName(a).toLocaleLowerCase('ru').includes(q)).slice(0, 50);
+  return <View style={{ marginTop: space.l }}>
+    <Button title={open ? 'Скрыть список' : title} kind="outline" icon={open ? undefined : 'plus'} onPress={() => setOpen(v => !v)} />
+    {open ? <>
+      <TextInput accessibilityLabel="Поиск спортсмена" placeholder="Начните вводить фамилию" placeholderTextColor={colors.faint} value={query} onChangeText={setQuery} style={s.search} />
+      <Text style={blockStyles.help}>Нажмите на имя, чтобы создать заявку. Родитель получит вопрос об участии.</Text>
+      {visible.length ? visible.map(a => <Row key={id(a)} title={entityName(a)} right="Добавить" rightIsAction onPress={() => onAdd(a)} />) : <Text style={blockStyles.help}>Никого не нашли. Измените поиск.</Text>}
+    </> : null}
+  </View>;
+}
+
+const s = StyleSheet.create({
+  eventCard: { marginTop: space.l, padding: space.l },
+  eventTitle: { color: colors.ink, fontSize: type.title, fontWeight: '800' },
+  entry: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, padding: space.m, marginVertical: 4 },
+  entryName: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
+  entryStatus: { color: colors.muted, fontSize: type.small, marginTop: 2, marginBottom: 4 },
+  search: { borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.s, minHeight: touch + 4, paddingHorizontal: 14, fontSize: type.body, color: colors.ink, backgroundColor: colors.card, marginTop: space.s },
+});

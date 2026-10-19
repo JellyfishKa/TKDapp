@@ -1,0 +1,218 @@
+import React, { useEffect, useState } from 'react';
+import { BackHandler, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
+import { formatReceiptAmount, receiptAmount } from '../websitePayments';
+import { ScreenHeader, dateTime, maskDateInput } from '../ui';
+import { buildAssignPoint, buildAthleteUpdate, buildMembershipToggle, toDateInput } from './athleteForm';
+import {
+  ageLabel, ageOn, athleteBalance, athleteCoaches, athleteEvents, athleteGroups, athletePoint, athleteStatus, attendanceByMonth, canEditAthletes,
+  familyOf, familyTitle, formatKopecks, formatRuDate, groupCoaches, groupsOfPoint, isFormerForCoach, lastVisits, membershipHistory, monthLabel, paymentsByMonth,
+  performanceLabel, phoneHref,
+} from './athleteStats';
+import { AssignPicker } from './AssignPicker';
+import { useNavigation } from '../navigation';
+import { athleteSettlements, methodLabel } from '../monthlyPayments';
+import { Btn, Chip, Field, OnCommand, Section, colors, confirmAction, ui, useCommandRunner } from './athleteUi';
+
+export type AthleteCardProps = {
+  athleteId: string | number; collections: Collections; role: Role; accent: string;
+  onCommand: OnCommand; onBack: () => void;
+  onRequestVkCode?: (familyId: string | number) => void;
+  /** Optional link to the group assignment screen (TrainingManagement) for bulk work. */
+  onOpenGroupAssignment?: (athlete: Entity) => void;
+};
+type Mode = 'view' | 'details' | 'groups' | 'hall';
+
+const services: Record<string, string> = { monthly_subscription: 'Абонемент', annual_membership: 'Членский взнос', single_group_lesson: 'Разовое занятие', individual_lesson: 'Индивидуальное занятие', event: 'Мероприятие', camp: 'Сборы' };
+
+/** Full-screen athlete card. Editors (admin, club leader) can change data, hall and groups; coaches only read. */
+export function AthleteCard({ athleteId, collections, role, accent, onCommand, onBack, onRequestVkCode, onOpenGroupAssignment }: AthleteCardProps) {
+  const [mode, setMode] = useState<Mode>('view');
+  const [historyOpen, setHistoryOpen] = useState(false); const [allPayments, setAllPayments] = useState(false); const [allAttendance, setAllAttendance] = useState(false);
+  const [name, setName] = useState(''); const [birth, setBirth] = useState(''); const [status, setStatus] = useState<'active' | 'inactive'>('active'); const [inactiveFrom, setInactiveFrom] = useState('');
+  const [reason, setReason] = useState(''); const [notice, setNotice] = useState('');
+  /** Receipt being voided (administrator) and the reason typed for it. */
+  const [voiding, setVoiding] = useState(''); const [voidReason, setVoidReason] = useState('');
+  const nav = useNavigation();
+  /** «Saved on the phone, will be sent» is shown only while the change is still waiting to be sent. */
+  const [savedNotice, setSavedNotice] = useState(false);
+  const { busy, error, setError, run } = useCommandRunner(onCommand);
+  const waitingToSend = (collections.athletes || []).find(a => sameId(a.id, athleteId))?.pendingSync === true;
+  useEffect(() => { if (!waitingToSend) setSavedNotice(false); }, [waitingToSend]);
+  // Android back closes «Изменить данные» / «Изменить группы» first (newest BackHandler listener runs first,
+  // before the navigation stack's one). The hall picker is a Modal and closes through onRequestClose.
+  useEffect(() => {
+    if (mode !== 'details' && mode !== 'groups') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { setError(''); setMode('view'); return true; });
+    return () => subscription.remove();
+  }, [mode, setError]);
+  const athlete = (collections.athletes || []).find(a => sameId(a.id, athleteId));
+  if (!athlete) return <View style={ui.screen}><View style={ui.content}><ScreenHeader title="Спортсмен" purpose="Карточка спортсмена." onBack={onBack} />
+    <Text style={ui.strong}>Спортсмен не найден</Text><Text style={ui.help}>Возможно, он ещё не загружен. Обновите данные и откройте карточку снова.</Text></View></View>;
+
+  const editor = canEditAthletes(role);
+  /** Coach looking at an athlete who left the coach's groups (kept only for the attendance history). */
+  const former = isFormerForCoach(collections, athlete, role);
+  const age = ageOn(athlete.birthDate); const inactive = athleteStatus(athlete) === 'inactive';
+  const place = athletePoint(collections, athlete); const groups = athleteGroups(collections, athlete.id);
+  const history = membershipHistory(collections, athlete.id); const coaches = athleteCoaches(collections, athlete.id);
+  const attendance = attendanceByMonth(collections, athlete.id); const visits = lastVisits(collections, athlete.id, 5);
+  const payments = paymentsByMonth(collections, athlete.id); const balance = athleteBalance(collections, athlete.id);
+  const events = athleteEvents(collections, athlete.id); const family = familyOf(collections, athlete);
+  const settlements = athleteSettlements(collections, athlete.id);
+  const phone = asText(family?.phone).trim(); const tel = phoneHref(phone);
+  const pending = athlete.pendingSync === true;
+
+  async function call() {
+    if (!tel) return;
+    try { await Linking.openURL(tel); } catch { setError('Не удалось открыть звонок. Наберите номер вручную: ' + phone); }
+  }
+  function openDetails() {
+    setName(entityName(athlete!)); setBirth(toDateInput(athlete!.birthDate)); setStatus(inactive ? 'inactive' : 'active');
+    setInactiveFrom(toDateInput(athlete!.inactiveFrom)); setReason(''); setError(''); setMode('details');
+  }
+  async function saveDetails() {
+    const leaving = status === 'inactive' && !inactive;
+    const draft = buildAthleteUpdate(athlete!, { fullName: name, birthDate: birth, status, inactiveFrom, reason: leaving ? reason : '' });
+    const send = async () => { if (await run([draft])) { setMode('view'); setNotice(''); setSavedNotice(true); } };
+    if (draft.ok && leaving) confirmAction('Отметить, что не занимается?', `${entityName(athlete!)} будет скрыт из списков. Причина: «${reason.trim()}». Вернуть можно в любой момент.`, 'Да, не занимается', () => void send());
+    else await send();
+  }
+  async function toggleGroup(group: Entity, active: boolean) {
+    const send = async () => { if (await run([buildMembershipToggle(collections, group.id, athlete!.id, active)])) setNotice(active ? `Добавлен в группу «${entityName(group)}».` : `Убран из группы «${entityName(group)}».`); };
+    if (active) await send();
+    else confirmAction('Убрать из группы?', `${entityName(athlete!)} больше не будет в списке группы «${entityName(group)}». История посещений сохранится.`, 'Убрать', () => void send());
+  }
+  async function saveHall(pointId: string, groupId: string | null) {
+    const drafts = [];
+    if (!sameId(athlete!.homePointId, pointId)) drafts.push(buildAssignPoint(athlete!, pointId));
+    if (groupId && !groups.some(g => sameId(g.group.id, groupId))) drafts.push(buildMembershipToggle(collections, groupId, athlete!.id, true));
+    if (!drafts.length) { setMode('view'); return; }
+    if (await run(drafts)) { setMode('view'); setNotice('Зал сохранён.'); }
+  }
+
+  if (mode === 'hall') return <Modal visible animationType="slide" onRequestClose={() => setMode('view')}>
+    <AssignPicker collections={collections} accent={accent} title="Зал и группа" athleteName={entityName(athlete)} initialPointId={asText(athlete.homePointId || place.point?.id || '')}
+      busy={busy} error={error} onCancel={() => { setError(''); setMode('view'); }} onConfirm={(pointId, groupId) => void saveHall(pointId, groupId)} /></Modal>;
+
+  const shownPayments = allPayments ? payments : payments.slice(0, 4);
+  const shownAttendance = allAttendance ? attendance : attendance.slice(0, 6);
+  const groupChoices = place.point ? groupsOfPoint(collections, place.point.id) : (collections.groups || []);
+
+  return <View style={ui.screen}>
+    <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
+      <ScreenHeader title="Карточка спортсмена" purpose="Данные, группы, посещаемость и оплаты." onBack={mode === 'view' ? onBack : () => { setError(''); setMode('view'); }} />
+      <Text style={ui.title}>{entityName(athlete)}</Text>
+      <Text style={ui.text}>{[ageLabel(age), formatRuDate(athlete.birthDate) ? `родился(ась) ${formatRuDate(athlete.birthDate)}` : 'дата рождения не указана'].filter(Boolean).join(' · ')}</Text>
+      {former ? <View style={[ui.badge, { backgroundColor: colors.soft }]}><Text style={[ui.badgeText, { color: colors.muted }]}>Больше не занимается в ваших группах</Text></View>
+        : <View style={[ui.badge, { backgroundColor: inactive ? '#F1E6E4' : '#E3F1E8' }]}><Text style={[ui.badgeText, { color: inactive ? colors.danger : colors.ok }]}>
+          {inactive ? `Не занимается${formatRuDate(athlete.inactiveFrom) ? ` с ${formatRuDate(athlete.inactiveFrom)}` : ''}` : 'Занимается'}</Text></View>}
+      {savedNotice && pending ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">Изменения сохранены на телефоне и отправятся на сервер, когда будет интернет.</Text>
+        : pending ? <Text style={ui.help}>Есть изменения, которые ещё не отправлены на сервер.</Text> : null}
+      {notice ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">{notice}</Text> : null}
+      {error && mode !== 'details' ? <Text style={ui.error}>{error}</Text> : null}
+
+      <Section title="Зал и группы">
+        <Text style={ui.strong}>{place.point ? entityName(place.point) : 'Зал не назначен'}</Text>
+        {place.club ? <Text style={ui.help}>{entityName(place.club)}</Text> : null}
+        {groups.length ? groups.map(g => <View key={asText(g.group.id)} style={ui.row}><Text style={ui.text}>{entityName(g.group)}</Text>
+          {g.pointName && !sameId(g.point?.id, place.point?.id) ? <Text style={ui.help}>{g.pointName}</Text> : null}</View>)
+          : <Text style={ui.help}>{former ? 'Больше не занимается в ваших группах. Его посещения ваших занятий сохранены.' : 'Не состоит ни в одной группе.'}</Text>}
+        {history.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: historyOpen }} onPress={() => setHistoryOpen(!historyOpen)} style={ui.link}>
+          <Text style={[ui.strong, { color: colors.ink }]}>{historyOpen ? '▾' : '›'} История групп ({history.length})</Text></Pressable> : null}
+        {historyOpen ? history.map((h, index) => <View key={`${h.groupId}:${h.startsAt}:${index}`} style={ui.row}><Text style={ui.text}>{h.groupName}</Text>
+          <Text style={ui.help}>{h.startUnknown ? 'с начала учёта' : `с ${formatRuDate(h.startsAt)}`}{h.open ? ' · сейчас' : ` по ${formatRuDate(h.endsAt) || '—'}`}</Text></View>) : null}
+        {editor ? <><Btn accent={accent} title={pending ? 'Изменить зал · ждёт отправки' : 'Изменить зал'} disabled={pending} onPress={() => { setError(''); setMode('hall'); }} />
+          <Btn accent={accent} title={mode === 'groups' ? 'Готово' : 'Изменить группы'} onPress={() => { setError(''); setMode(mode === 'groups' ? 'view' : 'groups'); }} />
+          {onOpenGroupAssignment ? <Btn kind="quiet" accent={accent} title="Открыть распределение по группам" onPress={() => onOpenGroupAssignment(athlete)} /> : null}</> : null}
+        {editor && mode === 'groups' ? <View style={ui.card}>
+          <Text style={ui.help}>{place.point ? `Группы зала «${entityName(place.point)}».` : 'Все доступные группы. Чтобы сузить список, назначьте зал.'} Спортсмен может быть в нескольких группах.</Text>
+          {groupChoices.map(group => {
+            const member = groups.some(g => sameId(g.group.id, group.id));
+            const coachNames = groupCoaches(collections, group.id);
+            return <View key={asText(group.id)} style={[ui.row, ui.rowLine]}><View style={{ flex: 1 }}><Text style={ui.text}>{entityName(group)}</Text>
+              <Text style={ui.help}>{coachNames.length ? `Тренер: ${coachNames.join(', ')}` : 'Тренер не назначен'}</Text></View>
+              <Btn kind={member ? 'danger' : 'outline'} accent={accent} disabled={busy} title={member ? 'Убрать' : 'Добавить'} accessibilityLabel={`${member ? 'Убрать из группы' : 'Добавить в группу'} ${entityName(group)}`} onPress={() => void toggleGroup(group, !member)} /></View>;
+          })}
+          {!groupChoices.length ? <Text style={ui.help}>Групп пока нет.</Text> : null}
+        </View> : null}
+      </Section>
+
+      {former ? null : <Section title="Тренеры">
+        {coaches.length ? coaches.map(c => <View key={c.staffId} style={ui.row}><Text style={ui.text}>{c.name}</Text><Text style={ui.help}>{c.groupNames.join(', ')}</Text></View>)
+          : <Text style={ui.help}>{groups.length ? 'Тренеры групп не указаны.' : 'Тренер появится после назначения в группу.'}</Text>}
+      </Section>}
+
+      <Section title="Посещаемость" hint="Сколько занятий посетил из тех, что прошли в его группах.">
+        {shownAttendance.length ? shownAttendance.map(m => <View key={m.month} style={[ui.row, ui.rowLine]}><Text style={ui.text}>{monthLabel(m.month)}</Text>
+          <Text style={ui.strong}>{m.attended} из {m.held}{m.percent === null ? '' : ` · ${m.percent}%`}</Text></View>) : <Text style={ui.help}>Занятий пока не было.</Text>}
+        {attendance.length > 6 ? <Btn kind="quiet" accent={accent} title={allAttendance ? 'Свернуть' : 'Показать все месяцы'} onPress={() => setAllAttendance(!allAttendance)} /> : null}
+        {visits.length ? <><Text style={[ui.label, { marginTop: 12 }]}>Последние посещения</Text>
+          {visits.map(v => <View key={v.lessonId} style={ui.row}><Text style={ui.text}>{dateTime(v.startsAt) || 'Дата не указана'}</Text><Text style={ui.help}>{v.title}</Text></View>)}</> : null}
+      </Section>
+
+      <Section title="Оплаты">
+        <View style={ui.card}><Text style={ui.help}>Осталось оплатить</Text><Text style={[ui.title, { color: balance.due > 0 ? colors.danger : colors.ok }]}>{formatKopecks(balance.due)}</Text>
+          {balance.reconciliationRequired ? <Text style={[ui.help, { color: colors.warn }]}>Есть старый платёж с сайта, который нужно сверить. Сумма может быть меньше.</Text> : null}
+          {balance.invalidCharges ? <Text style={[ui.help, { color: colors.warn }]}>Некоторые суммы не распознаны — проверьте их на сайте.</Text> : null}</View>
+        {former ? null : <Btn kind="primary" accent={accent} title="Принять оплату" accessibilityLabel={`Принять оплату от ${entityName(athlete)}`} onPress={() => nav.navigate({ name: 'acceptPayment', athleteId: athlete.id })} />}
+        {shownPayments.length ? shownPayments.map(m => <View key={m.month || 'unknown'} style={ui.card}>
+          <View style={ui.rowLine}><Text style={ui.strong}>{monthLabel(m.month)}</Text>{m.charges.length ? <Text style={[ui.strong, { color: m.due > 0 ? colors.danger : colors.ok }]}>{m.due > 0 ? `долг ${formatKopecks(m.due)}` : 'оплачено'}</Text> : null}</View>
+          {m.charges.map(line => <Text key={asText(line.charge.id)} style={ui.help}>{line.title}: {line.invalid ? 'сумма требует проверки' : `${line.discount ? line.amountText : formatKopecks(line.amount)}, оплачено ${formatKopecks(line.paid)}${line.due > 0 ? `, осталось ${formatKopecks(line.due)}` : ''}`}{line.reconciliationRequired ? ' · нужна сверка' : ''}{line.charge.pendingSync ? ' · ждёт отправки' : ''}</Text>)}
+          {m.receipts.map(r => { const amount = receiptAmount(r); return <Text key={asText(r.id)} style={ui.help}>Оплата с сайта: {amount === null ? 'сумма требует проверки' : formatReceiptAmount(amount)} · {services[asText(r.serviceCode)] || 'услуга не указана'}</Text>; })}
+          {!former && m.due > 0 && /^\d{4}-\d{2}$/.test(m.month) && m.charges.some(line => line.charge.kind === 'monthly_subscription')
+            ? <Btn kind="outline" accent={accent} title={`Принять оплату за ${monthLabel(m.month)}`} onPress={() => nav.navigate({ name: 'acceptPayment', athleteId: athlete.id, period: `${m.month}-01` })} /> : null}
+        </View>) : <Text style={ui.help}>Начислений и оплат пока нет.</Text>}
+        {payments.length > 4 ? <Btn kind="quiet" accent={accent} title={allPayments ? 'Свернуть' : 'Показать все месяцы'} onPress={() => setAllPayments(!allPayments)} /> : null}
+        {settlements.length ? <><Text style={[ui.label, { marginTop: 12 }]}>Наличные и переводы</Text>
+          {settlements.map(line => {
+            const key = asText(line.settlement.id);
+            const canVoid = role === 'federation_admin' && !line.voided && !line.pending && !key.startsWith('local:');
+            return <View key={key} style={ui.row}>
+              <Text style={[ui.text, line.voided && { textDecorationLine: 'line-through', color: colors.muted }]}>{formatKopecks(line.amount)} · {methodLabel(line.method)}{line.period ? ` · за ${monthLabel(line.period.slice(0, 7))}` : ''}</Text>
+              <Text style={ui.help}>{[line.pending ? 'ждёт отправки' : dateTime(line.createdAt), line.recordedBy ? `принял(а) ${line.recordedBy}` : ''].filter(Boolean).join(' · ')}</Text>
+              {line.voided ? <Text style={[ui.help, { color: colors.danger }]}>Запись отменена{line.voidReason ? `: ${line.voidReason}` : ''}{line.pending ? ' · ждёт отправки' : ''}</Text> : null}
+              {canVoid && voiding !== key ? <Btn kind="quiet" accent={accent} title="Отменить запись" accessibilityLabel={`Отменить запись об оплате ${formatKopecks(line.amount)}`} onPress={() => { setError(''); setVoidReason(''); setVoiding(key); }} /> : null}
+              {canVoid && voiding === key ? <View style={ui.card}>
+                <Field label="Почему отменяете запись?" value={voidReason} onChangeText={setVoidReason} placeholder="Например: ошибочно записали сумму" multiline maxLength={1000} />
+                {error ? <Text style={ui.error}>{error}</Text> : null}
+                <Btn kind="danger" accent={accent} disabled={busy} title={busy ? 'Сохраняем…' : 'Отменить запись'} onPress={() => {
+                  if (voidReason.trim().length < 3) { setError('Укажите причину отмены.'); return; }
+                  confirmAction('Отменить запись об оплате?', `${formatKopecks(line.amount)} (${methodLabel(line.method)}) больше не будет считаться оплатой. Причина: «${voidReason.trim()}».`, 'Отменить запись', () => void run([{ ok: true, type: 'settlement.void', payload: { settlementId: Number(key), reason: voidReason.trim() } }]).then(ok => { if (ok) { setVoiding(''); setNotice('Запись об оплате отменена.'); } }));
+                }} />
+                <Btn kind="quiet" accent={accent} title="Не отменять" onPress={() => { setError(''); setVoiding(''); }} />
+              </View> : null}
+            </View>;
+          })}</> : null}
+      </Section>
+
+      <Section title="Турниры и сборы">
+        {events.length ? events.map(e => <View key={asText(e.entry.id)} style={ui.row}><Text style={ui.text}>{e.title}</Text>
+          <Text style={ui.help}>{[formatRuDate(e.startsOn), e.statusLabel].filter(Boolean).join(' · ')}</Text>
+          {e.performances.map(p => <Text key={asText(p.id)} style={ui.help}>• {performanceLabel(p)}</Text>)}</View>) : <Text style={ui.help}>Не участвовал в турнирах.</Text>}
+      </Section>
+
+      <Section title="Родители">
+        {family ? <><Text style={ui.text}>{familyTitle(family)}</Text><Text style={ui.help}>{phone || 'Телефон не указан'}</Text>
+          {tel ? <Btn kind="primary" accent={accent} title={`Позвонить ${phone}`} accessibilityLabel={`Позвонить родителю по номеру ${phone}`} onPress={() => void call()} /> : null}
+          {onRequestVkCode && family.id != null ? <Btn accent={accent} title="Код для родителя в VK" onPress={() => onRequestVkCode(family.id)} /> : null}</>
+          : <Text style={ui.help}>Семья не указана.</Text>}
+      </Section>
+
+      {mode === 'details' ? <Section title="Изменить данные">
+        <Field label="Фамилия и имя" value={name} onChangeText={setName} autoCapitalize="words" />
+        <Field label="Дата рождения (ДД.ММ.ГГГГ)" value={birth} onChangeText={text => setBirth(maskDateInput(text))} keyboardType="numbers-and-punctuation" placeholder="05.03.2015" maxLength={10} />
+        <Text style={ui.label}>Статус</Text>
+        <View style={ui.chips}><Chip label="Занимается" selected={status === 'active'} accent={accent} onPress={() => setStatus('active')} /><Chip label="Не занимается" selected={status === 'inactive'} accent={accent} onPress={() => setStatus('inactive')} /></View>
+        {status === 'inactive' ? <Field label="Не занимается с (ДД.ММ.ГГГГ, пусто — сегодня)" value={inactiveFrom} onChangeText={text => setInactiveFrom(maskDateInput(text))} keyboardType="numbers-and-punctuation" maxLength={10} /> : null}
+        {status === 'inactive' && !inactive ? <Field label="Почему спортсмен больше не занимается?" value={reason}
+          onChangeText={text => { setReason(text); if (text.trim()) setError(''); }} placeholder="Например: переехал, перешёл в другой клуб" multiline maxLength={1000} /> : null}
+        {error ? <Text style={ui.error}>{error}</Text> : null}
+        <Btn kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Сохранить'} disabled={busy} onPress={() => void saveDetails()} />
+        <Btn kind="quiet" accent={accent} title="Отмена" onPress={() => { setError(''); setMode('view'); }} />
+      </Section> : null}
+      {editor && mode !== 'details' ? <Btn accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
+      {editor && pending ? <Text style={ui.help}>Предыдущее изменение ещё не отправлено. Изменить данные или зал снова можно, когда оно уйдёт на сервер.</Text> : null}
+      {!editor ? <Text style={ui.help}>Данные спортсмена меняет руководитель клуба или администратор.</Text> : null}
+    </ScrollView></View>;
+}

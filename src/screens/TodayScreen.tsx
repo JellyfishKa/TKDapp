@@ -1,0 +1,116 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import type { AppData } from '../sync';
+import { foregroundOn } from '../theme';
+import { entityName } from '../types';
+import { Button, colors, CounterTile, date, Empty, longDay, radius, Row, Section, space, time, type, useUiTheme } from '../ui';
+import { greeting, homeLessons, LessonCard, roleLabel, unassignedCount } from './model';
+
+type Props = {
+  data: AppData;
+  now?: Date;
+  onMarkAttendance: (card: LessonCard) => void;
+  onOpenAttendance: () => void;
+  onOpenUnassigned: () => void;
+  onOpenSync: () => void;
+  onNewAthlete: () => void;
+  onOpenPayments: () => void;
+  onOpenEvents: () => void;
+};
+
+/** «Сегодня»: today's lessons of my groups, what needs attention, frequent actions. */
+export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAttendance, onOpenUnassigned, onOpenSync, onNewAthlete, onOpenPayments, onOpenEvents }: Props) {
+  const { today, upcoming } = homeLessons(data.collections, data.staff, data.outbox, data.idMappings, now);
+  const editor = data.staff.role !== 'coach';
+  const hasGroups = (data.collections.groups || []).length > 0;
+  const heroIndex = today.findIndex(c => c.state !== 'past');
+  const unassigned = editor ? unassignedCount(data.collections) : 0;
+
+  return <View>
+    <Text style={s.hello}>{greeting(now)}!</Text>
+    <Text style={s.who}>{data.staff.fullName}</Text>
+    <Text style={s.meta}>{roleLabel(data.staff.role)}. Сегодня {longDay(now)}.</Text>
+
+    <Section title="Занятия сегодня" count={today.length || undefined} hint={today.length ? 'Нажмите «Отметить посещение», чтобы отметить, кто пришёл.' : undefined}>
+      {!hasGroups ? <Empty title="У вас пока нет групп" detail="Руководитель клуба назначит вам группы. После этого потяните экран вниз, чтобы обновить данные." />
+        : today.length ? today.map((card, index) => <LessonTile key={String(card.lesson.id)} card={card} hero={index === heroIndex} now={now} onPress={() => onMarkAttendance(card)} />)
+          : <Empty title="Сегодня занятий нет" detail="Занятия появляются из расписания группы. Вы можете добавить занятие вручную на экране «Все занятия и группы»." action="Все занятия и группы" onAction={onOpenAttendance} />}
+      {upcoming.length ? <>
+        <Text style={s.subhead}>Ближайшие занятия</Text>
+        {upcoming.map(card => <LessonTile key={String(card.lesson.id)} card={card} hero={false} now={now} showDay onPress={() => onMarkAttendance(card)} />)}
+      </> : null}
+      {hasGroups && today.length ? <Button title="Все занятия и группы" kind="quiet" icon="list" onPress={onOpenAttendance} /> : null}
+    </Section>
+
+    <Section title="Требует внимания">
+      <View style={s.tiles}>
+        {editor ? <CounterTile label="Без группы" value={unassigned} hint="Нужно назначить группу" tone="warning" onPress={onOpenUnassigned} /> : null}
+        <CounterTile label="Ждут отправки" value={data.outbox.length} hint="Ещё не дошли до сервера" tone="warning" onPress={onOpenSync} />
+        <CounterTile label="Требуют решения" value={data.conflicts.length} hint="Сервер не принял изменения" tone="error" onPress={onOpenSync} />
+      </View>
+    </Section>
+
+    <Section title="Быстрые действия">
+      <Row icon="today" title="Отметить посещение" subtitle="Выбрать группу и занятие" onPress={onOpenAttendance} />
+      {editor ? <Row icon="athletes" title="Добавить спортсмена" subtitle="Новая семья и ребёнок" onPress={onNewAthlete} /> : null}
+      <Row icon="payments" title="Принять оплату" subtitle="Счета за турниры и сборы" onPress={onOpenPayments} />
+      <Row icon="events" title="Турниры и сборы" subtitle="Заявки и результаты" onPress={onOpenEvents} />
+    </Section>
+  </View>;
+}
+
+function startsIn(card: LessonCard, now: Date): string {
+  if (card.state === 'now') return 'Идёт сейчас';
+  if (card.state === 'past') return card.conducted ? 'Проведено' : 'Прошло';
+  const minutes = Math.round((card.start.getTime() - now.getTime()) / 60000);
+  if (minutes < 60) return `Начнётся через ${Math.max(1, minutes)} мин`;
+  if (minutes < 180) { const h = Math.floor(minutes / 60); const m = minutes % 60; return `Начнётся через ${h} ч${m ? ` ${m} мин` : ''}`; }
+  return 'Сегодня';
+}
+
+function LessonTile({ card, hero, now, showDay, onPress }: { card: LessonCard; hero: boolean; now: Date; showDay?: boolean; onPress: () => void }) {
+  const { accent, secondary } = useUiTheme();
+  const fg = hero ? foregroundOn(accent) : colors.ink;
+  const sub = hero ? fg : colors.muted;
+  const title = card.group ? entityName(card.group) : 'Группа';
+  const individual = !!card.lesson.athleteId;
+  const status = showDay ? `${longDay(card.start).split(',')[0]}, ${date(card.start)}` : startsIn(card, now);
+  const progress = card.total ? `Отмечены ${card.marked} из ${card.total}` : 'В группе нет спортсменов';
+  return <View style={[s.tile, hero ? { backgroundColor: accent, borderColor: accent } : null, card.state === 'past' && !hero ? s.pastTile : null]}>
+    {hero ? <View style={[s.beltTip, { backgroundColor: secondary }]} /> : null}
+    <View style={s.tileTop}>
+      <Text style={[s.status, { color: sub }, hero && { fontWeight: '800' }]}>{status}</Text>
+      {card.conducted ? <Text style={[s.status, { color: sub }]}>Тренер отметил</Text> : null}
+    </View>
+    <View style={s.timeRow}>
+      <Text style={[s.time, { color: fg }, !hero && s.timeSmall]}>{time(card.start)}</Text>
+      <Text style={[s.until, { color: sub }]}>до {time(card.end)}</Text>
+    </View>
+    <Text style={[s.group, { color: fg }]}>{title}{individual ? ', индивидуально' : ''}</Text>
+    {card.place ? <Text style={[s.place, { color: sub }]}>{entityName(card.place)}</Text> : null}
+    <Text style={[s.progress, { color: sub }]}>{progress}</Text>
+    {hero
+      ? <Button title="Отметить посещение" icon="check" large onPress={onPress} accent={colors.card} style={{ marginTop: space.m }} />
+      : <Button title="Отметить посещение" kind="outline" icon="check" onPress={onPress} style={{ marginTop: space.s }} />}
+  </View>;
+}
+
+const s = StyleSheet.create({
+  hello: { color: colors.ink, fontSize: 30, lineHeight: 36, fontWeight: '800' },
+  who: { color: colors.ink, fontSize: type.lead, fontWeight: '700', marginTop: 6 },
+  meta: { color: colors.muted, fontSize: type.body, lineHeight: 22, marginTop: 2 },
+  subhead: { color: colors.ink, fontSize: type.lead, fontWeight: '800', marginTop: space.l, marginBottom: 2 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  tile: { backgroundColor: colors.card, borderRadius: radius.l, borderWidth: 1, borderColor: colors.line, padding: space.l, paddingLeft: space.xl, marginVertical: 6, overflow: 'hidden' },
+  pastTile: { backgroundColor: '#FAFBFC' },
+  beltTip: { position: 'absolute', left: 0, top: 22, width: 6, height: 52, borderTopRightRadius: 3, borderBottomRightRadius: 3 },
+  tileTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  status: { fontSize: type.small, fontWeight: '700' },
+  timeRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 4 },
+  time: { fontSize: type.display, lineHeight: 46, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -.5 },
+  timeSmall: { fontSize: 28, lineHeight: 34 },
+  until: { fontSize: type.body, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  group: { fontSize: type.title, fontWeight: '800', marginTop: 2 },
+  place: { fontSize: type.body, marginTop: 2 },
+  progress: { fontSize: type.body, fontWeight: '600', marginTop: 8 },
+});

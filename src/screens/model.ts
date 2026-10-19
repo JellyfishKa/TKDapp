@@ -1,0 +1,172 @@
+// Pure view-model helpers for the screens (no React Native imports, unit-tested).
+import { pendingAttendanceFor } from '../offlineQueue';
+import { unassignedAthletes } from '../athletes/athleteStats';
+import { activeRoster, lessonRoster } from '../training';
+import { asText, Collections, Command, Entity, Role, sameId, Staff } from '../types';
+
+const id = (e: Entity) => asText(e.id);
+
+export function roleLabel(role: Role | string | undefined): string {
+  return role === 'coach' ? 'Тренер' : role === 'club_leader' ? 'Руководитель клуба' : role === 'federation_admin' ? 'Администратор федерации' : asText(role);
+}
+
+export function greeting(now: Date): string {
+  const h = now.getHours();
+  return h >= 5 && h < 12 ? 'Доброе утро' : h >= 12 && h < 17 ? 'Добрый день' : h >= 17 && h < 23 ? 'Добрый вечер' : 'Доброй ночи';
+}
+
+/** Human names for outbox command types (shown in «Требуют решения»). */
+export function commandLabel(type: string): string {
+  const labels: Record<string, string> = {
+    'attendance.upsert': 'Отметка посещения',
+    'lesson.create': 'Новое занятие',
+    'lesson.conducted': 'Отметка «Я провёл занятие»',
+    'athlete.create': 'Новый спортсмен',
+    'athlete.update': 'Изменение данных спортсмена',
+    'athlete.assignPoint': 'Назначение зала спортсмену',
+    'family.create': 'Новая семья',
+    'groupMembership.upsert': 'Изменение состава группы',
+    'event.create': 'Новый турнир или сборы',
+    'event.update': 'Изменение турнира',
+    'event.entry.create': 'Заявка спортсмена',
+    'event.entry.verify': 'Проверка заявки',
+    'event.performance.create': 'Новое выступление',
+    'event.performance.result': 'Результат выступления',
+    'charge.settle': 'Приём оплаты',
+    'monthly.payment': 'Оплата абонемента',
+    'settlement.void': 'Отмена записи об оплате',
+  };
+  return labels[type] || type;
+}
+
+/** Plain-language status of a tournament / camp entry. */
+export function entryStatusLabel(status: unknown): string {
+  const labels: Record<string, string> = {
+    invited: 'Ждём ответа родителя',
+    guardian_confirmed: 'Родитель согласен, проверьте заявку',
+    verified: 'Заявка проверена',
+    confirmed: 'Место подтверждено',
+    waitlisted: 'В листе ожидания',
+    declined: 'Родитель отказался',
+    cancelled: 'Заявка отменена',
+    rejected: 'Заявка отклонена',
+  };
+  return labels[asText(status)] || asText(status);
+}
+
+/** Groups considered "mine" on the home screen: granted groups if the staff member has any, otherwise every visible group. */
+export function myGroups(collections: Collections, staff: Staff): Entity[] {
+  const groups = collections.groups || [];
+  const granted = (staff.groupIds || []).map(asText);
+  const mine = granted.length ? groups.filter(g => granted.includes(id(g))) : [];
+  return mine.length ? mine : groups;
+}
+
+export type Attendance = {
+  selectedGroupEntity?: Entity;
+  visibleLessons: Entity[];
+  activeLesson?: Entity;
+  groupRoster: Entity[];
+  roster: Entity[];
+  presentFor: (athlete: Entity) => boolean;
+  attendanceVersionFor: (athlete: Entity) => Entity | undefined;
+};
+
+type Timed = { lesson: Entity; start: number; end: number };
+function timed(lesson: Entity): Timed | null {
+  const start = Date.parse(asText(lesson.startsAt));
+  if (!Number.isFinite(start)) return null;
+  const parsedEnd = Date.parse(asText(lesson.endsAt));
+  return { lesson, start, end: Number.isFinite(parsedEnd) && parsedEnd > start ? parsedEnd : start + DEFAULT_LENGTH_MS };
+}
+
+/**
+ * Lesson chosen when nothing (or nothing valid) is selected: the lesson in progress, otherwise the most recent
+ * one that has started, otherwise the nearest upcoming one. Lessons without a valid start are a last resort.
+ */
+export function defaultLesson(lessons: Entity[], now = new Date()): Entity | undefined {
+  const at = now.getTime();
+  const valid = lessons.map(timed).filter((item): item is Timed => item !== null);
+  const running = valid.filter(item => item.start <= at && at < item.end).sort((a, b) => b.start - a.start)[0];
+  const started = valid.filter(item => item.start <= at).sort((a, b) => b.start - a.start)[0];
+  const upcoming = valid.filter(item => item.start > at).sort((a, b) => a.start - b.start)[0];
+  return (running || started || upcoming)?.lesson || lessons.find(lesson => timed(lesson) === null);
+}
+
+/** Lesson chips: the default lesson first, then the others by distance from now (nearest first); undated lessons last. */
+export function orderLessonsForPicker(lessons: Entity[], now = new Date()): Entity[] {
+  const at = now.getTime();
+  const first = defaultLesson(lessons, now);
+  const distance = (lesson: Entity) => { const item = timed(lesson); return item === null ? Number.POSITIVE_INFINITY : Math.abs(item.start - at); };
+  return [...lessons].sort((a, b) => Number(b === first) - Number(a === first) || distance(a) - distance(b) || asText(b.startsAt).localeCompare(asText(a.startsAt)));
+}
+
+/** Attendance screen state. Athletes marked «не занимается» are left out of group rosters unless already marked present. */
+export function selectAttendance(collections: Collections, outbox: Command[], idMappings: Record<string, string> | undefined, selectedGroup: string, selectedLesson: string, now = new Date()): Attendance {
+  const groups = collections.groups || [];
+  const athletes = collections.athletes || [];
+  const lessons = collections.lessons || [];
+  const attendance = collections.attendance || [];
+  const memberships = collections.memberships || [];
+  const selectedGroupEntity = groups.find(g => id(g) === selectedGroup) || groups[0];
+  const visibleLessons = orderLessonsForPicker(lessons.filter(l => !selectedGroupEntity || sameId(l.groupId, selectedGroupEntity.id)), now);
+  const chosen = selectedLesson ? visibleLessons.find(l => id(l) === selectedLesson) : undefined;
+  const activeLesson = chosen || defaultLesson(visibleLessons, now);
+  const members = athletes.filter(a => !selectedGroupEntity || memberships.some(m => sameId(m.athleteId, a.id) && sameId(m.groupId, selectedGroupEntity.id) && m.active !== false));
+  const pendingAttendance = outbox.filter(c => c.type === 'attendance.upsert');
+  const presentFor = (athlete: Entity) => isPresent(attendance, pendingAttendance, idMappings, activeLesson?.id, athlete.id);
+  const groupRoster = activeRoster(members);
+  const roster = lessonRoster(activeLesson, athletes, activeRoster(members, presentFor));
+  const attendanceVersionFor = (athlete: Entity) => attendance.find(a => sameId(a.athleteId, athlete.id) && sameId(a.lessonId, activeLesson?.id));
+  return { selectedGroupEntity, visibleLessons, activeLesson, groupRoster, roster, presentFor, attendanceVersionFor };
+}
+
+function isPresent(attendance: Entity[], pendingAttendance: Command[], idMappings: Record<string, string> | undefined, lessonId: unknown, athleteId: unknown): boolean {
+  const pending = pendingAttendanceFor(pendingAttendance, lessonId, athleteId, local => idMappings?.[local] || null);
+  if (pending !== null) return pending;
+  return attendance.find(a => sameId(a.athleteId, athleteId) && sameId(a.lessonId, lessonId))?.present === true;
+}
+
+export type LessonState = 'now' | 'soon' | 'past';
+export type LessonCard = { lesson: Entity; group?: Entity; place?: Entity; start: Date; end: Date; state: LessonState; marked: number; total: number; conducted: boolean };
+
+const DEFAULT_LENGTH_MS = 90 * 60 * 1000;
+const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+/** Today's lessons of my groups (sorted by time) and, if there are none left today, the next few upcoming ones. */
+export function homeLessons(collections: Collections, staff: Staff, outbox: Command[], idMappings: Record<string, string> | undefined, now = new Date(), upcomingDays = 14, upcomingLimit = 3): { today: LessonCard[]; upcoming: LessonCard[] } {
+  const groups = myGroups(collections, staff);
+  const groupIds = new Set(groups.map(id));
+  const athletes = collections.athletes || [];
+  const memberships = collections.memberships || [];
+  const attendance = collections.attendance || [];
+  const points = collections.points || [];
+  const pendingAttendance = outbox.filter(c => c.type === 'attendance.upsert');
+  const horizon = new Date(now); horizon.setHours(0, 0, 0, 0); horizon.setDate(horizon.getDate() + upcomingDays + 1);
+
+  const cards = (collections.lessons || []).flatMap(lesson => {
+    if (!groupIds.has(asText(lesson.groupId))) return [];
+    const start = new Date(asText(lesson.startsAt));
+    if (Number.isNaN(start.getTime())) return [];
+    const parsedEnd = new Date(asText(lesson.endsAt));
+    const end = Number.isNaN(parsedEnd.getTime()) || parsedEnd <= start ? new Date(start.getTime() + DEFAULT_LENGTH_MS) : parsedEnd;
+    const group = groups.find(g => sameId(g.id, lesson.groupId));
+    const members = athletes.filter(a => memberships.some(m => sameId(m.athleteId, a.id) && sameId(m.groupId, lesson.groupId) && m.active !== false));
+    const present = (a: Entity) => isPresent(attendance, pendingAttendance, idMappings, lesson.id, a.id);
+    const roster = lessonRoster(lesson, athletes, activeRoster(members, present));
+    const marked = roster.filter(present).length;
+    const state: LessonState = end < now ? 'past' : start <= now ? 'now' : 'soon';
+    const card: LessonCard = { lesson, group, place: points.find(p => sameId(p.id, group?.pointId)), start, end, state, marked, total: roster.length, conducted: lesson.conducted === true || lesson.conductedBy != null };
+    return [card];
+  }).sort((a, b) => a.start.getTime() - b.start.getTime());
+
+  const today = cards.filter(c => sameDay(c.start, now));
+  const todayLeft = today.some(c => c.state !== 'past');
+  const upcoming = todayLeft ? [] : cards.filter(c => c.start > now && !sameDay(c.start, now) && c.start < horizon).slice(0, upcomingLimit);
+  return { today, upcoming };
+}
+
+/** Athletes without any active group (shown to editors as «Не распределены»); same rule as that screen, inactive athletes excluded. Always 0 for coaches. */
+export function unassignedCount(collections: Collections, role?: Role): number {
+  return unassignedAthletes(collections, '', false, role).length;
+}

@@ -1,0 +1,115 @@
+import React from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { CameraView } from 'expo-camera';
+import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { blockStyles, Button, colors, confirmAction, Empty, fallbackAccent, Field, PinField, radius, type } from '../ui';
+
+export type AuthPhase = 'connect' | 'login' | 'invite' | 'pin' | 'setupPin';
+
+export function LoadingScreen() {
+  return <View style={s.loading}><ActivityIndicator color={fallbackAccent} size="large" /><Text style={s.lead}>Открываем данные на телефоне…</Text></View>;
+}
+
+type InviteProps = {
+  server: string; busy: boolean; error: string;
+  inviteCode: string; setInviteCode: (v: string) => void;
+  password: string; setPassword: (v: string) => void;
+  confirmation: string; setConfirmation: (v: string) => void;
+  showPassword: boolean; toggleShowPassword: () => void;
+  passwordError: string;
+  onSubmit: () => void; onBack: () => void;
+};
+
+/** Accepting an invitation: code + new password typed twice (validated by invitePassword.ts). */
+export function InviteScreen(p: InviteProps) {
+  return <AuthFrame>
+    <Text accessibilityRole="header" style={s.title}>Код приглашения</Text>
+    <Text style={s.lead}>Введите код из сообщения администратора и придумайте пароль не короче 10 символов.</Text>
+    <Text style={s.server}>Федерация: {p.server}</Text>
+    <Field label="Код приглашения" value={p.inviteCode} onChangeText={p.setInviteCode} passwordField hint="Длинный код из сообщения. Удобнее скопировать и вставить." />
+    <Field label="Новый пароль" value={p.password} onChangeText={p.setPassword} passwordField secureTextEntry={!p.showPassword} />
+    <Field label="Повторите пароль" value={p.confirmation} onChangeText={p.setConfirmation} passwordField secureTextEntry={!p.showPassword} />
+    <Button title={p.showPassword ? 'Скрыть пароли' : 'Показать пароли'} kind="quiet" onPress={p.toggleShowPassword} />
+    <Text accessibilityLiveRegion="polite" style={p.passwordError ? blockStyles.error : s.ok}>{p.passwordError || 'Пароли совпадают.'}</Text>
+    <Button title={p.busy ? 'Создаём учётную запись…' : 'Создать учётную запись'} large onPress={p.onSubmit} disabled={p.busy || p.inviteCode.trim().length !== 64 || !!p.passwordError} />
+    <Button title="Назад ко входу" kind="quiet" onPress={p.onBack} />
+    {p.error ? <Text accessibilityLiveRegion="assertive" style={blockStyles.error}>{p.error}</Text> : null}
+  </AuthFrame>;
+}
+
+type AuthProps = {
+  phase: 'connect' | 'login' | 'pin' | 'setupPin';
+  server: string; busy: boolean; error: string;
+  serverInput: string; setServerInput: (v: string) => void;
+  email: string; setEmail: (v: string) => void;
+  password: string; setPassword: (v: string) => void;
+  pin: string; setPin: (v: string) => void;
+  onConnect: () => void; onScan: () => void;
+  onSignIn: () => void; onInvite: () => void; onOtherServer: () => void;
+  onPin: () => void; onReset: () => void;
+  scanner: boolean; cameraGranted: boolean; onScanned: (value: string) => void; onCloseScanner: () => void;
+};
+
+const titles = { connect: 'Подключение к федерации', login: 'Вход', pin: 'Введите PIN', setupPin: 'Придумайте PIN' };
+
+export function AuthScreen(p: AuthProps) {
+  const insets = useSafeAreaInsets();
+  const lead = p.phase === 'connect' ? 'Отсканируйте QR-код из приглашения или введите адрес сайта вашей федерации.'
+    : p.phase === 'login' ? 'Войдите с почтой и паролем сотрудника.'
+      : p.phase === 'pin' ? 'PIN защищает данные на телефоне. Он работает и без интернета.'
+        : 'От 4 до 8 цифр. PIN нужно будет вводить при каждом запуске, даже без интернета.';
+  return <AuthFrame>
+    <View style={[s.brandMark, { backgroundColor: fallbackAccent }]}><Text style={s.brandMarkText}>ТКД</Text></View>
+    <Text accessibilityRole="header" style={s.title}>{titles[p.phase]}</Text>
+    <Text style={s.lead}>{lead}</Text>
+    {p.phase === 'login' ? <Text style={s.server}>Федерация: {p.server}</Text> : null}
+    {p.phase === 'connect' ? <>
+      <Field label="Адрес сайта федерации" value={p.serverInput} onChangeText={p.setServerInput} placeholder="https://example.org" passwordField />
+      <Button title="Продолжить" large onPress={p.onConnect} />
+      <Button title="Сканировать QR-код" kind="outline" onPress={p.onScan} />
+    </> : p.phase === 'login' ? <>
+      <Field label="Электронная почта" value={p.email} onChangeText={p.setEmail} keyboardType="email-address" />
+      <Field label="Пароль" value={p.password} onChangeText={p.setPassword} secureTextEntry />
+      <Button title={p.busy ? 'Входим…' : 'Войти'} large onPress={p.onSignIn} disabled={p.busy} />
+      <Button title="У меня есть код приглашения" kind="outline" onPress={p.onInvite} />
+      <Button title="Другая федерация" kind="quiet" onPress={p.onOtherServer} />
+    </> : <>
+      <PinField label="PIN" value={p.pin} onChangeText={p.setPin} hint={p.phase === 'pin' ? undefined : 'Цифры скрыты точками. Запомните PIN: без него данные на телефоне не открыть.'} autoFocus />
+      <Button title={p.phase === 'pin' ? 'Открыть' : 'Сохранить PIN'} large onPress={p.onPin} />
+      <Button title="Сменить федерацию и удалить данные с телефона" kind="quiet" onPress={() => confirmAction('Удалить данные с телефона?', 'Изменения, которые ещё не отправлены на сервер, будут потеряны.', 'Удалить', p.onReset)} />
+    </>}
+    {p.error ? <Text accessibilityLiveRegion="assertive" style={blockStyles.error}>{p.error}</Text> : null}
+    <Modal visible={p.scanner} animationType="slide" onRequestClose={p.onCloseScanner}>
+      <View style={{ flex: 1, backgroundColor: colors.ink }}>
+        <View style={{ padding: 24, paddingTop: insets.top + 24 }}>
+          <Text style={{ color: '#fff', fontSize: 24, fontWeight: '800' }}>QR-код федерации</Text>
+          <Text style={{ color: '#D7E4EB', fontSize: type.body, marginTop: 8 }}>Наведите камеру на QR-код из приглашения.</Text>
+        </View>
+        {p.cameraGranted ? <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => p.onScanned(data)} />
+          : <View style={{ padding: 20 }}><Empty title="Нет доступа к камере" detail="Разрешите доступ к камере в настройках телефона или введите адрес вручную." /></View>}
+        <View style={{ padding: 20, paddingBottom: insets.bottom + 20 }}><Button title="Закрыть" large accent="#FFFFFF" onPress={p.onCloseScanner} /></View>
+      </View>
+    </Modal>
+  </AuthFrame>;
+}
+
+function AuthFrame({ children }: { children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  return <KeyboardAvoidingView style={s.auth} behavior="padding">
+    <ExpoStatusBar style="dark" />
+    <ScrollView contentContainerStyle={[s.content, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 28 }]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+  </KeyboardAvoidingView>;
+}
+
+const s = StyleSheet.create({
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.page },
+  auth: { flex: 1, backgroundColor: colors.page },
+  content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, gap: 6 },
+  brandMark: { width: 72, height: 72, borderRadius: radius.l, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
+  brandMarkText: { color: '#fff', fontSize: 23, fontWeight: '900' },
+  title: { color: colors.ink, fontSize: 30, lineHeight: 36, fontWeight: '800' },
+  lead: { color: colors.muted, fontSize: type.body, lineHeight: 23, marginBottom: 8 },
+  server: { color: colors.ink, fontSize: type.small, fontWeight: '700', marginBottom: 8 },
+  ok: { color: colors.success, fontSize: type.body, marginVertical: 8 },
+});

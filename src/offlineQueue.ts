@@ -1,4 +1,4 @@
-import type { Collections, Command, Entity } from './types';
+import { sameId, type Collections, type Command, type Entity, type Staff } from './types';
 
 export function localIdFor(commandId: string): string { return `local:${commandId}`; }
 
@@ -31,10 +31,47 @@ export function supersededAttendanceIds(commands: Command[], sentIds: ReadonlySe
   return superseded;
 }
 
-export function projectPending(collections: Collections, commands: Command[], lookup: (localId: string) => string | number | null = () => null): Collections {
+export function projectPending(collections: Collections, commands: Command[], lookup: (localId: string) => string | number | null = () => null, actor?: Staff): Collections {
   const projected: Collections = { ...collections };
   for (const command of commands) {
-    if (command.type === 'event.create') {
+    if (command.type === 'groupMembership.upsert') {
+      const { groupId, athleteId } = command.payload;
+      const rows = projected.memberships || [];
+      const existing = rows.find(m => sameId(m.groupId, groupId) && sameId(m.athleteId, athleteId));
+      const membership = { ...existing, ...command.payload, id: `${groupId}:${athleteId}`, version: existing?.version ?? 0, pendingSync: true };
+      projected.memberships = existing ? rows.map(m => m === existing ? membership : m) : [...rows, membership];
+    } else if (command.type === 'attendance.upsert') {
+      // Pending taps count everywhere at once (athlete card, reports), not only on the attendance screen.
+      const { lessonId: rawLessonId, athleteId } = command.payload;
+      if (rawLessonId == null || athleteId == null) continue;
+      const lessonId = canonicalLessonId(rawLessonId, lookup);
+      const rows = projected.attendance || [];
+      const existing = rows.find(row => sameId(canonicalLessonId(row.lessonId, lookup), lessonId) && sameId(row.athleteId, athleteId));
+      const mark: Entity = { ...existing, id: existing?.id ?? `${lessonId}:${athleteId}`, lessonId: existing?.lessonId ?? lessonId, athleteId, present: command.payload.present === true, version: existing?.version ?? 0, pendingSync: true };
+      projected.attendance = existing ? rows.map(row => row === existing ? mark : row) : [...rows, mark];
+    } else if (command.type === 'lesson.conducted') {
+      // Optimistic view only: after sync the server's conducted_by_name / conducted_substitute replace these values.
+      const lessonId = canonicalLessonId(command.payload.lessonId, lookup);
+      const conducted = command.payload.conducted === true;
+      // The server ignores conductedBy from coaches: they always mark themselves.
+      const chosen = actor?.role === 'coach' ? undefined : command.payload.conductedBy;
+      const by = chosen ?? actor?.id;
+      const self = by != null && sameId(by, actor?.id);
+      const lesson = (projected.lessons || []).find(item => sameId(canonicalLessonId(item.id, lookup), lessonId));
+      const substitute = conducted && by != null && isSubstitute(projected, lesson?.groupId, by, self ? actor : undefined);
+      const grantName = (projected.staffGrants || []).map(grant => sameId(grant.staffId, by) ? String(grant.staffName ?? '').trim() : '').find(Boolean);
+      const name = grantName || (self ? actor?.fullName ?? null : null);
+      projected.lessons = (projected.lessons || []).map(lesson => sameId(canonicalLessonId(lesson.id, lookup), lessonId) ? {
+        ...lesson, conductedBy: conducted ? by : null, conductedByName: conducted ? name : null,
+        conductedSubstitute: substitute, conductedPending: true, conducted,
+      } : lesson);
+    } else if (command.type === 'athlete.update' || command.type === 'athlete.assignPoint') {
+      const athleteId = command.payload.athleteId ?? command.entityId;
+      const changes: Record<string, unknown> = command.type === 'athlete.assignPoint'
+        ? { homePointId: command.payload.pointId ?? null }
+        : Object.fromEntries((['fullName', 'birthDate', 'status', 'inactiveFrom'] as const).filter(key => key in command.payload).map(key => [key, command.payload[key]]));
+      projected.athletes = (projected.athletes || []).map(athlete => sameId(athlete.id, athleteId) ? { ...athlete, ...changes, pendingSync: true } : athlete);
+    } else if (command.type === 'event.create') {
       if (lookup(localIdFor(command.id)) !== null) continue;
       const event: Entity = { ...command.payload, id: localIdFor(command.id), version: 0, pendingSync: true };
       projected.events = [...(projected.events || []), event];
@@ -47,9 +84,55 @@ export function projectPending(collections: Collections, commands: Command[], lo
       const resolved = resolveReferences(command, lookup);
       const entry: Entity = { ...(resolved || command).payload, id: localIdFor(command.id), status: 'queued', pendingSync: true };
       projected.eventEntries = [...(projected.eventEntries || []), entry];
+    } else if (command.type === 'monthly.payment' || command.type === 'charge.settle') {
+      // Money taken offline counts at once (card, payments tab, outstanding sum); the server's receipt replaces it after sync.
+      const amount = Number(command.payload.amountKopecks);
+      if (!Number.isSafeInteger(amount) || amount < 1) continue;
+      const { athleteId, periodStart, pointId } = command.payload;
+      const charge = command.type === 'charge.settle'
+        ? (projected.charges || []).find(c => sameId(c.id, command.payload.chargeId))
+        : (projected.charges || []).find(c => sameId(c.athleteId, athleteId) && c.kind === 'monthly_subscription' && c.status === 'open'
+          && String(c.periodStart ?? '').slice(0, 7) === String(periodStart ?? '').slice(0, 7) && (pointId == null || sameId(c.pointId, pointId)));
+      if (charge) projected.charges = (projected.charges || []).map(c => c === charge ? { ...c, paidKopecks: Number(c.paidKopecks || 0) + amount, pendingSync: true } : c);
+      const settlement: Entity = {
+        id: localIdFor(command.id), chargeId: charge?.id ?? null, athleteId: charge?.athleteId ?? athleteId ?? null,
+        periodStart: charge?.periodStart ?? periodStart ?? null, amountKopecks: amount, method: command.payload.method,
+        recordedBy: actor?.id ?? null, recordedByName: actor?.fullName ?? null, createdAt: null, voided: false, pendingSync: true,
+      };
+      projected.settlements = [...(projected.settlements || []), settlement];
+    } else if (command.type === 'settlement.void') {
+      const target = (projected.settlements || []).find(s => sameId(s.id, command.payload.settlementId));
+      if (!target || target.voided === true) continue;
+      projected.settlements = (projected.settlements || []).map(s => s === target ? { ...s, voided: true, voidReason: command.payload.reason ?? null, pendingSync: true } : s);
+      projected.charges = (projected.charges || []).map(c => sameId(c.id, target.chargeId)
+        ? { ...c, paidKopecks: Math.max(0, Number(c.paidKopecks || 0) - Number(target.amountKopecks || 0)), pendingSync: true } : c);
     }
   }
   return projected;
+}
+
+/**
+ * Offline guess of the server's `conducted_substitute`: the conductor has no grant on the lesson's group and is not
+ * a club leader assigned to that group's club. Uses the synced `staffGrants`; for the signed-in person (`self`)
+ * also the role: a club leader sees a lesson only through a grant or an assignment to its club, and a coach only
+ * through a grant. Federation admins normally have no grants, so their own marks count as a substitution.
+ */
+export function isSubstitute(collections: Collections, groupId: unknown, conductorId: unknown, self?: Staff): boolean {
+  if (groupId == null || groupId === '') return true;
+  const grants = collections.staffGrants || [];
+  if (grants.some(grant => sameId(grant.staffId, conductorId) && sameId(grant.groupId, groupId))) return false;
+  if (self?.role === 'club_leader') return false;
+  if (self?.role === 'coach' && (self.groupIds || []).some(id => sameId(id, groupId))) return false;
+  const groups = collections.groups || []; const points = collections.points || [];
+  const clubOf = (id: unknown) => {
+    const group = groups.find(item => sameId(item.id, id));
+    const club = group?.clubId ?? points.find(point => sameId(point.id, group?.pointId))?.clubId;
+    return club == null ? '' : String(club);
+  };
+  const club = clubOf(groupId);
+  // Another staff member is recognised as the club's leader only through a grant row in the same club.
+  const leadsClub = !!club && grants.some(grant => sameId(grant.staffId, conductorId) && grant.staffRole === 'club_leader' && clubOf(grant.groupId) === club);
+  return !leadsClub;
 }
 
 export function resolveReferences(command: Command, lookup: (localId: string) => string | number | null): Command | null {
@@ -61,5 +144,7 @@ export function resolveReferences(command: Command, lookup: (localId: string) =>
     if (resolved === null) return null;
     payload = { ...payload, [field]: resolved };
   }
+  if (command.type === 'lesson.conducted' && typeof command.payload.lessonId === 'string' && command.payload.lessonId.startsWith('local:') && command.baseVersion === 0)
+    return { ...command, payload, entityId: payload.lessonId as string | number, baseVersion: 1 };
   return payload === command.payload ? command : { ...command, payload };
 }

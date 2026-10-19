@@ -3,14 +3,19 @@
     "name": "TKDapp",
     "slug": "tkdapp",
     "scheme": "tkdapp",
-    "version": "0.1.0",
+    "version": "0.1.3",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "android": {
       "package": "ru.tkdapp.staff",
+      "versionCode": 4,
       "permissions": [
         "CAMERA"
-      ]
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      }
     },
     "ios": {
       "bundleIdentifier": "ru.tkdapp.staff",
@@ -37,6 +42,7 @@
         }
       ],
       "expo-sharing"
-    ]
+    ],
+    "icon": "./assets/icon-legacy.png"
   }
 }
