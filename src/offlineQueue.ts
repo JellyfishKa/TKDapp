@@ -1,4 +1,5 @@
 import { projectedSend } from './events/sendRules';
+import { projectDayOff, setCancelled } from './schedule/daysOff';
 import { sameId, type Collections, type Command, type Entity, type Staff } from './types';
 
 export function localIdFor(commandId: string): string { return `local:${commandId}`; }
@@ -75,6 +76,13 @@ export function projectPending(collections: Collections, commands: Command[], lo
         ...lesson, conductedBy: conducted ? by : null, conductedByName: conducted ? name : null,
         conductedSubstitute: substitute, conductedPending: true, conducted,
       } : lesson);
+    } else if (command.type === 'lesson.cancel' || command.type === 'lesson.restore') {
+      // 0.7.0: a cancelled lesson shows muted with its reason at once; the server's row replaces it after sync.
+      const lessonId = canonicalLessonId(command.payload.lessonId, lookup);
+      projected.lessons = setCancelled(projected.lessons || [], lesson => sameId(canonicalLessonId(lesson.id, lookup), lessonId),
+        command.type === 'lesson.cancel' ? String(command.payload.reason ?? '') : null, actor);
+    } else if (command.type === 'dayoff.create' || command.type === 'dayoff.update' || command.type === 'dayoff.archive') {
+      Object.assign(projected, projectDayOff(projected, command, localIdFor(command.id), actor));
     } else if (command.type === 'athlete.update' || command.type === 'athlete.assignPoint') {
       const athleteId = command.payload.athleteId ?? command.entityId;
       const changes: Record<string, unknown> = command.type === 'athlete.assignPoint'

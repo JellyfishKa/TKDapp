@@ -122,8 +122,10 @@ async function runSynchronization(base: string, token: string, previous: AppData
           await storeCollections({ eventEntries: [result.entity] });
         } else if (result.entity && command.type === 'groupMembership.upsert') {
           await storeCollections({ memberships: [result.entity] });
-        } else if (result.entity && command.type === 'lesson.conducted') {
+        } else if (result.entity && (command.type === 'lesson.conducted' || command.type === 'lesson.cancel' || command.type === 'lesson.restore')) {
           await storeCollections({ lessons: [result.entity] });
+        } else if (result.entity && command.type.startsWith('dayoff.')) {
+          await storeCollections({ daysOff: [result.entity] });
         }
         await removeOutbox(command.id);
       } else {

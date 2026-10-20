@@ -1,7 +1,7 @@
 import { Collections, Entity, asText, entityName, sameId } from '../types';
 import { nameWithArchive } from '../archive';
 import { localDateKey } from './scheduleSync';
-import { isConducted as isHeld, lessonTallies } from '../lessonRules';
+import { isCancelled, isConducted as isHeld, lessonTallies } from '../lessonRules';
 
 /** Calendar month as 'YYYY-MM' in local time. */
 export type MonthKey = string;
@@ -16,6 +16,8 @@ export type LessonLine = {
 export type GroupReport = {
   groupId: string; groupName: string; hallName: string; coachNames: string[];
   planned: number; held: number; unmarked: number; upcoming: number; substitutions: number; individual: number;
+  /** 0.7.0: cancelled group lessons of the month; they are not in `planned` and not in attendance. */
+  cancelled: number;
   expected: number; present: number; percent: number | null;
   athletes: AthleteAttendance[]; lessons: LessonLine[];
 };
@@ -23,7 +25,7 @@ export type CoachReport = { staffId: string; name: string; groupIds: string[]; p
 export type MonthReport = {
   month: MonthKey; substitutionsKnown: boolean;
   groups: GroupReport[]; coaches: CoachReport[];
-  totals: { planned: number; held: number; unmarked: number; substitutions: number; percent: number | null };
+  totals: { planned: number; held: number; unmarked: number; substitutions: number; cancelled: number; percent: number | null };
 };
 export type ReportOptions = {
   now?: Date;
@@ -91,7 +93,8 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
 
   const groups: GroupReport[] = (collections.groups || []).map(group => {
     const groupId = asText(group.id);
-    const groupLessons = inMonth.filter(lesson => sameId(lesson.groupId, group.id));
+    const groupLessons = inMonth.filter(lesson => sameId(lesson.groupId, group.id) && !isCancelled(lesson));
+    const cancelled = inMonth.filter(lesson => sameId(lesson.groupId, group.id) && !lesson.athleteId && isCancelled(lesson)).length;
     const athletes = new Map<string, { expected: number; attended: number }>();
     const lessons: LessonLine[] = groupLessons.filter(lesson => !lesson.athleteId).map(lesson => {
       const lessonId = asText(lesson.id);
@@ -127,13 +130,13 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
       unmarked: lessons.filter(line => line.past && !line.held).length,
       upcoming: lessons.filter(line => !line.past).length,
       substitutions: lessons.filter(line => line.substitution === true).length,
-      individual: groupLessons.length - lessons.length,
+      individual: groupLessons.length - lessons.length, cancelled,
       expected, present, percent: percent(present, expected),
       athletes: [...athletes].map(([athleteId, row]) => ({ athleteId, name: athleteNames.get(athleteId) || `Спортсмен № ${athleteId}`, ...row, percent: percent(row.attended, row.expected) }))
         .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
       lessons,
     };
-  }).filter(report => report.planned > 0 || report.individual > 0 || report.coachNames.length > 0);
+  }).filter(report => report.planned > 0 || report.individual > 0 || report.cancelled > 0 || report.coachNames.length > 0);
 
   const allLines = groups.flatMap(report => report.lessons);
   const staffIds = new Set<string>([...grants.map(grant => asText(grant.staffId)), ...allLines.map(line => line.conductedBy).filter((id): id is string => !!id)]);
@@ -159,6 +162,7 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
     totals: {
       planned: groups.reduce((sum, report) => sum + report.planned, 0), held: groups.reduce((sum, report) => sum + report.held, 0),
       unmarked: groups.reduce((sum, report) => sum + report.unmarked, 0), substitutions: groups.reduce((sum, report) => sum + report.substitutions, 0),
+      cancelled: groups.reduce((sum, report) => sum + report.cancelled, 0),
       percent: percent(present, expected),
     },
   };
@@ -167,11 +171,11 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
 const showPercent = (value: number | null) => value === null ? 'нет данных' : `${value}%`;
 /** Plain-text version of the report for sharing (messenger, e-mail). */
 export function reportText(report: MonthReport): string {
-  const lines = [`Отчёт по занятиям: ${monthLabel(report.month)}`, `Занятий по плану: ${report.totals.planned}, проведено: ${report.totals.held}, без отметки тренера: ${report.totals.unmarked}${report.substitutionsKnown ? `, замен: ${report.totals.substitutions}` : ''}`, `Посещаемость: ${showPercent(report.totals.percent)}`];
+  const lines = [`Отчёт по занятиям: ${monthLabel(report.month)}`, `Занятий по плану: ${report.totals.planned}, проведено: ${report.totals.held}, без отметки тренера: ${report.totals.unmarked}${report.substitutionsKnown ? `, замен: ${report.totals.substitutions}` : ''}${report.totals.cancelled ? `, отменено: ${report.totals.cancelled}` : ''}`, `Посещаемость: ${showPercent(report.totals.percent)}`];
   for (const group of report.groups) {
     lines.push('', `${group.hallName ? `${group.hallName} · ` : ''}${group.groupName}`);
     if (group.coachNames.length) lines.push(`Тренеры: ${group.coachNames.join(', ')}`);
-    lines.push(`По плану ${group.planned}, проведено ${group.held}, без отметки ${group.unmarked}${report.substitutionsKnown ? `, замен ${group.substitutions}` : ''}. Посещаемость ${showPercent(group.percent)}`);
+    lines.push(`По плану ${group.planned}, проведено ${group.held}, без отметки ${group.unmarked}${report.substitutionsKnown ? `, замен ${group.substitutions}` : ''}${group.cancelled ? `, отменено ${group.cancelled}` : ''}. Посещаемость ${showPercent(group.percent)}`);
     for (const athlete of group.athletes) lines.push(`  ${athlete.name}: ${athlete.attended} из ${athlete.expected} (${showPercent(athlete.percent)})`);
   }
   if (report.coaches.length) {

@@ -8,6 +8,16 @@ export function isConducted(lesson: Entity): boolean {
   return lesson.conducted === true || (lesson.conductedBy !== null && lesson.conductedBy !== undefined && lesson.conductedBy !== '');
 }
 
+/**
+ * 0.7.0: the lesson was cancelled (server `cancelledAt`, or a pending offline cancel: `cancelled: true`).
+ * A pending restore sets `cancelled: false`, which wins over the stale `cancelledAt`.
+ */
+export function isCancelled(lesson: Entity): boolean {
+  if (lesson.cancelled === true) return true;
+  if (lesson.cancelled === false) return false;
+  return lesson.cancelledAt !== null && lesson.cancelledAt !== undefined && lesson.cancelledAt !== '';
+}
+
 /** Ids of lessons with at least one attendance mark (present or absent, any athlete). */
 export function markedLessonIds(attendance: Entity[] = []): Set<string> {
   return new Set(attendance.filter(row => row.lessonId != null && row.lessonId !== '').map(row => asText(row.lessonId)));
@@ -15,12 +25,12 @@ export function markedLessonIds(attendance: Entity[] = []): Set<string> {
 
 /**
  * A lesson counts for attendance only when it has started (start <= now) AND it was marked as conducted
- * or has any attendance marks. Scheduled lessons nobody touched are not counted as held.
+ * or has any attendance marks. Scheduled lessons nobody touched are not counted as held; cancelled lessons never are.
  */
 export function lessonTookPlace(lesson: Entity, marked: ReadonlySet<string>, now: number | Date = Date.now()): boolean {
   const start = Date.parse(asText(lesson.startsAt));
   const at = typeof now === 'number' ? now : now.getTime();
-  return Number.isFinite(start) && start <= at && (isConducted(lesson) || marked.has(asText(lesson.id)));
+  return !isCancelled(lesson) && Number.isFinite(start) && start <= at && (isConducted(lesson) || marked.has(asText(lesson.id)));
 }
 
 /** Membership period boundary: a bare date covers that whole local day; a timestamp is exact. */

@@ -35,6 +35,7 @@ import { EntryEditorScreen } from './src/events/EntryEditorScreen';
 import { FederationApplicationScreen } from './src/events/FederationApplicationScreen';
 import { AppUpdateBanner } from './src/AppUpdateBanner';
 import { AppVersionAdmin } from './src/AppVersionAdmin';
+import { DaysOffScreen } from './src/schedule/DaysOffScreen';
 import { selectAttendance } from './src/screens/model';
 import type { FormInit, FormKind } from './src/screens/shared';
 
@@ -348,6 +349,7 @@ function AppContent() {
       case 'entryEditor': return <EntryEditorScreen key={String(route.entryId)} entryId={route.entryId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
         onOpenProfile={athleteId => nav.navigate({ name: 'athleteProfile', athleteId })} />;
       case 'appVersionAdmin': return <AppVersionAdmin base={server} onBack={nav.back} />;
+      case 'daysOff': return <DaysOffScreen collections={data.collections} role={data.staff.role} onCommand={add} onBack={nav.back} />;
       default: return null;
     }
   }

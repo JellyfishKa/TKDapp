@@ -6,6 +6,7 @@ import { entityName } from '../types';
 import { live } from '../archive';
 import { Button, colors, CounterTile, date, Empty, longDay, radius, Row, Section, space, time, type, useUiTheme } from '../ui';
 import { greeting, homeLessons, LessonCard, roleLabel, unassignedCount } from './model';
+import { cancelledText } from '../schedule/daysOff';
 
 type Props = {
   data: AppData;
@@ -24,7 +25,7 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
   const { today, upcoming } = homeLessons(data.collections, data.staff, data.outbox, data.idMappings, now);
   const editor = data.staff.role !== 'coach';
   const hasGroups = live(data.collections.groups).length > 0;
-  const heroIndex = today.findIndex(c => c.state !== 'past');
+  const heroIndex = today.findIndex(c => c.state !== 'past' && !c.cancelled);
   const unassigned = editor ? unassignedCount(data.collections) : 0;
 
   return <View>
@@ -76,12 +77,13 @@ function LessonTile({ card, hero, now, showDay, onPress }: { card: LessonCard; h
   const title = card.group ? entityName(card.group) : 'Группа';
   const individual = !!card.lesson.athleteId;
   const status = showDay ? `${longDay(card.start).split(',')[0]}, ${date(card.start)}` : startsIn(card, now);
-  const progress = card.total ? `Отмечены ${card.marked} из ${card.total}` : 'В группе нет спортсменов';
-  return <View style={[s.tile, hero ? { backgroundColor: accent, borderColor: accent } : null, card.state === 'past' && !hero ? s.pastTile : null]}>
+  const progress = card.cancelled ? cancelledText(card.lesson) : card.total ? `Отмечены ${card.marked} из ${card.total}` : 'В группе нет спортсменов';
+  // 0.7.0: a cancelled lesson stays in the list, muted, with its reason; it opens the lesson to restore it.
+  return <View style={[s.tile, hero ? { backgroundColor: accent, borderColor: accent } : null, card.state === 'past' && !hero ? s.pastTile : null, card.cancelled ? s.cancelledTile : null]}>
     {hero ? <View style={[s.beltTip, { backgroundColor: secondary }]} /> : null}
     <View style={s.tileTop}>
       <Text style={[s.status, { color: sub }, hero && { fontWeight: '800' }]}>{status}</Text>
-      {card.conducted ? <Text style={[s.status, { color: sub }]}>Тренер отметил</Text> : null}
+      {card.cancelled ? <Text style={[s.status, { color: colors.danger }]}>Отменено</Text> : card.conducted ? <Text style={[s.status, { color: sub }]}>Тренер отметил</Text> : null}
     </View>
     <View style={s.timeRow}>
       <Text style={[s.time, { color: fg }, !hero && s.timeSmall]}>{time(card.start)}</Text>
@@ -90,7 +92,8 @@ function LessonTile({ card, hero, now, showDay, onPress }: { card: LessonCard; h
     <Text style={[s.group, { color: fg }]}>{title}{individual ? ', индивидуально' : ''}</Text>
     {card.place ? <Text style={[s.place, { color: sub }]}>{entityName(card.place)}</Text> : null}
     <Text style={[s.progress, { color: sub }]}>{progress}</Text>
-    {hero
+    {card.cancelled ? <Button testID={`lesson-card-${String(card.lesson.groupId)}-mark`} title="Открыть занятие" kind="quiet" onPress={onPress} style={{ marginTop: space.s }} />
+      : hero
       ? <Button testID={`lesson-card-${String(card.lesson.groupId)}-mark`} title="Отметить посещение" icon="check" large onPress={onPress} accent={colors.card} style={{ marginTop: space.m }} />
       : <Button testID={`lesson-card-${String(card.lesson.groupId)}-mark`} title="Отметить посещение" kind="outline" icon="check" onPress={onPress} style={{ marginTop: space.s }} />}
   </View>;
@@ -104,6 +107,7 @@ const s = StyleSheet.create({
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   tile: { backgroundColor: colors.card, borderRadius: radius.l, borderWidth: 1, borderColor: colors.line, padding: space.l, paddingLeft: space.xl, marginVertical: 6, overflow: 'hidden' },
   pastTile: { backgroundColor: '#FAFBFC' },
+  cancelledTile: { backgroundColor: '#F4F6F8', opacity: .75 },
   beltTip: { position: 'absolute', left: 0, top: 22, width: 6, height: 52, borderTopRightRadius: 3, borderBottomRightRadius: 3 },
   tileTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
   status: { fontSize: type.small, fontWeight: '700' },

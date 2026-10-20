@@ -4,6 +4,7 @@ import { unassignedAthletes } from '../athletes/athleteStats';
 import { activeRoster, lessonRoster } from '../training';
 import { asText, Collections, Command, Entity, Role, sameId, Staff } from '../types';
 import { live } from '../archive';
+import { isCancelled } from '../lessonRules';
 
 const id = (e: Entity) => asText(e.id);
 
@@ -22,6 +23,11 @@ export function commandLabel(type: string): string {
     'attendance.upsert': 'Отметка посещения',
     'lesson.create': 'Новое занятие',
     'lesson.conducted': 'Отметка «Я провёл занятие»',
+    'lesson.cancel': 'Отмена занятия',
+    'lesson.restore': 'Возврат отменённого занятия',
+    'dayoff.create': 'Новые выходные',
+    'dayoff.update': 'Изменение выходных',
+    'dayoff.archive': 'Выходные в архив',
     'athlete.create': 'Новый спортсмен',
     'athlete.update': 'Изменение данных спортсмена',
     'athlete.assignPoint': 'Назначение зала спортсмену',
@@ -135,7 +141,7 @@ function isPresent(attendance: Entity[], pendingAttendance: Command[], idMapping
 }
 
 export type LessonState = 'now' | 'soon' | 'past';
-export type LessonCard = { lesson: Entity; group?: Entity; place?: Entity; start: Date; end: Date; state: LessonState; marked: number; total: number; conducted: boolean };
+export type LessonCard = { lesson: Entity; group?: Entity; place?: Entity; start: Date; end: Date; state: LessonState; marked: number; total: number; conducted: boolean; cancelled: boolean };
 
 const DEFAULT_LENGTH_MS = 90 * 60 * 1000;
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -163,12 +169,12 @@ export function homeLessons(collections: Collections, staff: Staff, outbox: Comm
     const roster = lessonRoster(lesson, athletes, activeRoster(members, present));
     const marked = roster.filter(present).length;
     const state: LessonState = end < now ? 'past' : start <= now ? 'now' : 'soon';
-    const card: LessonCard = { lesson, group, place: points.find(p => sameId(p.id, group?.pointId)), start, end, state, marked, total: roster.length, conducted: lesson.conducted === true || lesson.conductedBy != null };
+    const card: LessonCard = { lesson, group, place: points.find(p => sameId(p.id, group?.pointId)), start, end, state, marked, total: roster.length, conducted: lesson.conducted === true || lesson.conductedBy != null, cancelled: isCancelled(lesson) };
     return [card];
   }).sort((a, b) => a.start.getTime() - b.start.getTime());
 
   const today = cards.filter(c => sameDay(c.start, now));
-  const todayLeft = today.some(c => c.state !== 'past');
+  const todayLeft = today.some(c => c.state !== 'past' && !c.cancelled);
   const upcoming = todayLeft ? [] : cards.filter(c => c.start > now && !sameDay(c.start, now) && c.start < horizon).slice(0, upcomingLimit);
   return { today, upcoming };
 }

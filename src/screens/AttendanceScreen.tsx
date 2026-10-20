@@ -7,6 +7,8 @@ import { refreshToken } from '../api';
 import { getSession, saveSession } from '../local';
 import { fetchStaff } from '../staff/staffApi';
 import { TrainerMark } from '../TrainingManagement';
+import { LessonCancelPanel } from '../schedule/LessonCancel';
+import { isCancelled } from '../lessonRules';
 import { Entity, entityName, sameId } from '../types';
 import { live } from '../archive';
 import { Button, colors, date, Empty, Icon, id, radius, ScreenHeader, Section, time, tint, touch, type, useUiTheme } from '../ui';
@@ -103,11 +105,11 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
           {visibleLessons.length ? <ScrollView ref={lessonRow.ref} horizontal showsHorizontalScrollIndicator={false} style={s.row} contentContainerStyle={s.rowContent}>
             {visibleLessons.map(l => {
               const value = id(l); const chosen = sameId(activeLesson?.id, l.id);
-              return <Pressable key={value} onLayout={lessonRow.onItemLayout(value)} accessibilityRole="radio" accessibilityState={{ checked: chosen }} accessibilityLabel={`${date(l.startsAt)}, ${time(l.startsAt)}, ${l.athleteId ? 'индивидуальное' : 'группа'}`}
-                onPress={() => { lessonRow.skipNext(value); onSelectLesson(value); }} style={[s.lessonChip, chosen && { borderColor: accent, backgroundColor: tint(accent, .1) }]}>
+              return <Pressable key={value} onLayout={lessonRow.onItemLayout(value)} accessibilityRole="radio" accessibilityState={{ checked: chosen }} accessibilityLabel={`${date(l.startsAt)}, ${time(l.startsAt)}, ${l.athleteId ? 'индивидуальное' : 'группа'}${isCancelled(l) ? ', отменено' : ''}`}
+                onPress={() => { lessonRow.skipNext(value); onSelectLesson(value); }} style={[s.lessonChip, chosen && { borderColor: accent, backgroundColor: tint(accent, .1) }, isCancelled(l) && s.cancelledChip]}>
                 <Text style={s.lessonDay}>{date(l.startsAt)}</Text>
                 <Text style={s.lessonTime}>{time(l.startsAt)}</Text>
-                <Text style={s.lessonKind}>{l.athleteId ? 'Индивидуально' : 'Группа'}</Text>
+                <Text style={[s.lessonKind, isCancelled(l) && { color: colors.danger }]}>{isCancelled(l) ? 'Отменено' : l.athleteId ? 'Индивидуально' : 'Группа'}</Text>
               </Pressable>;
             })}
           </ScrollView> : <Empty title="Занятий пока нет" detail="Добавьте занятие кнопкой ниже, чтобы отметить посещение." />}
@@ -117,7 +119,9 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
           </View>
         </Section>
 
-        {activeLesson ? <>
+        {activeLesson ? <LessonCancelPanel key={`cancel:${id(activeLesson)}`} lesson={activeLesson} attendance={data.collections.attendance || []} onCommand={add} /> : null}
+        {/* 0.7.0: a cancelled lesson takes no trainer mark and no attendance. */}
+        {activeLesson && !isCancelled(activeLesson) ? <>
           <TrainerMark key={id(activeLesson)} lesson={activeLesson} staff={data.staff} accent={accent} onCommand={add} collections={data.collections} loadStaff={loadStaff} />
           <Section title={activeLesson.athleteId ? 'Спортсмен' : 'Кто пришёл'} hintTestID="attendance-counter" hint={roster.length ? `Отмечены ${presentCount} из ${roster.length}. Нажмите на имя ещё раз, чтобы снять отметку.` : undefined}>
             {roster.length ? roster.map(a => {
@@ -151,6 +155,7 @@ const s = StyleSheet.create({
   lessonDay: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
   lessonTime: { color: colors.ink, fontSize: type.lead, fontWeight: '800', marginTop: 2, fontVariant: ['tabular-nums'] },
   lessonKind: { color: colors.muted, fontSize: type.caption, marginTop: 2 },
+  cancelledChip: { opacity: .6, backgroundColor: '#F4F6F8' },
   addRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
   person: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingHorizontal: 14, paddingVertical: 10, marginVertical: 4, borderRadius: radius.m, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.card },
   check: { width: 34, height: 34, borderWidth: 2, borderColor: colors.lineStrong, borderRadius: radius.s, alignItems: 'center', justifyContent: 'center' },

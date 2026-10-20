@@ -54,6 +54,7 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
         {stat('по плану', item.planned)}
         {stat('проведено', item.held)}
         {stat('без отметки', item.unmarked, item.unmarked > 0)}
+        {item.cancelled ? stat('отменено', item.cancelled) : null}
         {report.substitutionsKnown ? stat('замен', item.substitutions) : null}
         {stat('посещаемость', showPercent(item.percent))}
       </View>
@@ -92,10 +93,11 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
         {stat('по плану', report.totals.planned)}
         {stat('проведено', report.totals.held)}
         {stat('без отметки', report.totals.unmarked, report.totals.unmarked > 0)}
+        {report.totals.cancelled ? stat('отменено', report.totals.cancelled) : null}
         {report.substitutionsKnown ? stat('замен', report.totals.substitutions) : null}
         {stat('посещаемость', showPercent(report.totals.percent))}
       </View>
-      <Text style={s.help}>«Без отметки» — занятие прошло, но тренер не нажал «Я провёл занятие». {report.substitutionsKnown ? '«Замена» — занятие провёл тренер, у которого нет доступа к этой группе.' : ''}</Text>
+      <Text style={s.help}>«Без отметки» — занятие прошло, но тренер не нажал «Я провёл занятие». {report.substitutionsKnown ? '«Замена» — занятие провёл тренер, у которого нет доступа к этой группе.' : ''}{report.totals.cancelled ? ' Отменённые занятия не входят в план и посещаемость.' : ''}</Text>
     </View>
 
     <View style={s.row}>{chip('groups', 'По группам', view === 'groups', () => setView('groups'))}{chip('coaches', 'По тренерам', view === 'coaches', () => setView('coaches'))}</View>
