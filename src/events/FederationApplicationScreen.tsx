@@ -7,7 +7,9 @@ import { withSession } from '../EventTools';
 import { downloadXlsx, shareXlsx } from '../reports';
 import { Staff, asText, entityName, sameId } from '../types';
 import { Button, Empty, Notice, ScreenHeader, Section, colors, date, dateTime, radius, space, type } from '../ui';
-import { EntryCollections, deadlinePassed, isLocalId } from './entryRules';
+import { EntryCollections, applicationEntries, deadlinePassed, isLocalId } from './entryRules';
+import { applicationConsentWarning } from '../consents/consentRules';
+import { fioOf } from '../register/profileRules';
 import {
   ApplicationSummary, NO_CLUB, applicationSentCommand, athletesWord, buildFederationMail, eventSends, federationSummary, federationTotalLine,
   isFederationSend, mailOutcome, normalizeApplicationSummary, sendHistoryLine, splitEmails, templateInfo, templateNote,
@@ -123,12 +125,18 @@ export function FederationApplicationScreen({ eventId, collections, accent, fede
 
   const deadline = asText(event.registrationDeadline);
   const ccList = splitEmails(organizerEmailCc);
+  // 0.8.0 152-ФЗ: athletes of the combined application without a valid consent (a warning, never a block).
+  const consentWarning = applicationConsentWarning(collections, applicationEntries(collections, eventId).map(entry => entry.athleteId ?? entry.athlete_id), id => {
+    const athlete = (collections.athletes || []).find(row => sameId(row.id, id));
+    return athlete ? fioOf(athlete) || entityName(athlete) : `Спортсмен № ${id}`;
+  });
   return <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
     <ScreenHeader title="Общая заявка федерации" purpose={[entityName(event), deadline ? `заявки до ${date(deadline)}` : ''].filter(Boolean).join(', ')} onBack={onBack} />
     {deadlinePassed(event) ? <Notice tone="warning" title="Срок подачи заявок истёк" detail="Вы администратор федерации и можете менять заявку." /> : null}
 
     <Text testID="federation-application-total" style={s.counter}>{federationTotalLine(summary)}</Text>
     <Text style={s.help}>{server ? 'По данным сервера.' : 'По данным телефона. Изменения, которые ещё не отправлены, уже учтены.'}</Text>
+    {consentWarning ? <View testID="federation-application-consent-warning"><Notice tone="warning" title={consentWarning.title} detail={consentWarning.detail} /></View> : null}
     <Button testID="federation-application-refresh" title={busy === 'refresh' ? 'Обновляем…' : 'Обновить с сервера'} kind="outline" icon="refresh" accent={accent}
       disabled={!!busy || notSynced} onPress={() => void refresh()} accessibilityHint="Сводка по клубам с сервера. Нужен интернет." />
 

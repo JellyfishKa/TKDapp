@@ -1,15 +1,18 @@
 import React from 'react';
-import { View } from 'react-native';
+import { Alert, Linking, View } from 'react-native';
 import type { Route } from '../navigation';
 import type { AppData } from '../sync';
 import { Row, ScreenHeader, Section } from '../ui';
 import { roleLabel } from './model';
+import { privacyPolicyUrl } from '../consents/consentRules';
 
 /** «Ещё»: rare tasks and admin setup, each opens its own full screen. */
-export function MoreScreen({ data, navigate }: { data: AppData; navigate: (route: Route) => void }) {
+export function MoreScreen({ data, navigate, server = '' }: { data: AppData; navigate: (route: Route) => void; server?: string }) {
   const editor = data.staff.role === 'federation_admin' || data.staff.role === 'club_leader';
   const admin = data.staff.role === 'federation_admin';
   const waiting = data.outbox.length;
+  const privacyUrl = privacyPolicyUrl(data.federation.privacyUrl, server);
+  const openPrivacy = () => { void Linking.openURL(privacyUrl).catch(() => Alert.alert('Не удалось открыть ссылку', privacyUrl)); };
   return <View>
     <ScreenHeader title="Ещё" purpose="Отчёты, настройки и ваш аккаунт." />
 
@@ -30,6 +33,7 @@ export function MoreScreen({ data, navigate }: { data: AppData; navigate: (route
 
     <Section title="Аккаунт">
       <Row testID="more-account" icon="user" title={data.staff.fullName || 'Аккаунт'} subtitle={`${roleLabel(data.staff.role)}, ${data.federation.name}`} onPress={() => navigate({ name: 'account' })} />
+      {privacyUrl ? <Row testID="more-privacy-policy" icon="list" title="Политика обработки ПДн" subtitle="Как федерация обрабатывает персональные данные (152-ФЗ)" accessibilityHint="Откроется в браузере" onPress={openPrivacy} /> : null}
     </Section>
   </View>;
 }

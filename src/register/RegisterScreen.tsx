@@ -5,7 +5,7 @@ import { live } from '../archive';
 import { Chips, CounterTile, Empty, Field, ScreenHeader, colors, radius, space, type } from '../ui';
 import { OnCommand } from '../athletes/athleteUi';
 import { GRADES, REQUIRED, REQUIRED_LABELS, RegisterCollections, SEX_LABELS, SPORT_RANKS, field, missingText, sexOf } from './profileRules';
-import { MissingFilter, RegisterFilters, filterRegister, registerCounts, registerEntries } from './registerFilters';
+import { MissingFilter, RegisterFilters, filterRegister, lacksConsent, registerCounts, registerEntries } from './registerFilters';
 import { AthleteProfileForm } from './AthleteProfileForm';
 
 export type RegisterScreenProps = {
@@ -38,6 +38,7 @@ export function RegisterScreen({ collections, role, accent, onCommand, onBack, s
   const [sex, setSex] = useState<NonNullable<RegisterFilters['sex']>>('all');
   const [ageFrom, setAgeFrom] = useState(''); const [ageTo, setAgeTo] = useState('');
   const [includeInactive, setIncludeInactive] = useState(false);
+  const [noConsent, setNoConsent] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
 
   const entries = useMemo(() => registerEntries(collections), [collections]);
@@ -45,11 +46,13 @@ export function RegisterScreen({ collections, role, accent, onCommand, onBack, s
   const points = live(collections.points).filter(point => clubId === ALL || sameId(point.clubId, clubId));
   const groups = live(collections.groups).filter(group => pointId === ALL ? points.some(point => sameId(point.id, group.pointId)) : sameId(group.pointId, pointId));
   const filters: RegisterFilters = {
-    search, missing, grade, rank, sex, includeInactive, ageFrom: parseAge(ageFrom), ageTo: parseAge(ageTo),
+    search, missing, grade, rank, sex, includeInactive, noConsent, ageFrom: parseAge(ageFrom), ageTo: parseAge(ageTo),
     clubId: clubId === ALL ? undefined : clubId, pointId: pointId === ALL ? undefined : pointId, groupId: groupId === ALL ? undefined : groupId,
   };
   const shown = filterRegister(entries, filters);
   const counts = registerCounts(shown);
+  // «Нет согласия» counts within the other filters, whether or not it is switched on itself.
+  const withoutConsent = noConsent ? counts.noConsent : registerCounts(filterRegister(entries, { ...filters, noConsent: true })).noConsent;
 
   const open = openId ? (collections.athletes || []).find(athlete => sameId(athlete.id, openId)) : undefined;
   if (open) return <AthleteProfileForm athlete={open} collections={collections} role={role} accent={accent} onCommand={onCommand} staffId={staffId} onBack={() => setOpenId(null)} />;
@@ -63,6 +66,8 @@ export function RegisterScreen({ collections, role, accent, onCommand, onBack, s
     <View style={s.tiles}>
       <CounterTile testID="register-count-total" label="Показано" value={counts.total} hint="спортсменов" onPress={() => setMissing('all')} />
       <CounterTile testID="register-count-incomplete" label="Не всё заполнено" value={counts.incomplete} hint="нажмите, чтобы показать" tone={counts.incomplete ? 'warning' : 'neutral'} onPress={() => setMissing('incomplete')} />
+      <CounterTile testID="register-filter-no-consent" label="Нет согласия" value={withoutConsent} hint={noConsent ? 'показаны только они' : 'на обработку данных'}
+        tone={withoutConsent ? 'warning' : 'neutral'} onPress={() => setNoConsent(!noConsent)} />
     </View>
     <Field testID="register-search" label="Поиск" value={search} onChangeText={setSearch} placeholder="Фамилия, имя или № паспорта" />
     {placeChips(clubs, clubId, value => { setClubId(value); setPointId(ALL); setGroupId(ALL); }, 'Клуб', 'register-club')}
@@ -95,6 +100,7 @@ export function RegisterScreen({ collections, role, accent, onCommand, onBack, s
         <Text style={s.facts}>{facts}</Text>
         {!entry.check.complete ? <Text style={s.gap}>{missingText(entry.check.missing)}</Text> : null}
         {entry.check.warnings.length ? <Text style={s.warn}>{entry.check.warnings.join('; ')}</Text> : null}
+        {lacksConsent(entry) ? <Text style={s.warn}>{entry.consent === 'revoked' ? 'Согласие на обработку данных отозвано' : 'Нет согласия на обработку данных'}</Text> : null}
       </Pressable>;
     })}
     {!shown.length ? <Empty title={entries.length ? 'Никого не нашли' : 'Спортсменов пока нет'}

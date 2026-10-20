@@ -50,6 +50,9 @@ export function commandLabel(type: string): string {
     'event.application.sent': 'Отметка «Заявка отправлена организатору»',
     'event.result.set': 'Результат турнира',
     'event.result.clear': 'Отмена результата турнира',
+    'consent.record': 'Согласие на обработку данных',
+    'consent.revoke': 'Отзыв согласия на обработку данных',
+    'athlete.anonymize': 'Удаление персональных данных спортсмена',
   };
   return labels[type] || type;
 }

@@ -393,7 +393,7 @@ function AppContent() {
           {tab === 'athletes' ? <AthletesScreen data={data} add={add} onAthletePress={a => nav.navigate({ name: 'athlete', athleteId: a.id })} onAddAthlete={openAddAthlete} onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })} /> : null}
           {tab === 'events' ? <EventsScreen data={data} add={add} openForm={openForm} invite={invite} selectedCompetition={selectedCompetition} onSelectCompetition={setSelectedCompetition} selectedCamp={selectedCamp} onSelectCamp={setSelectedCamp} /> : null}
           {tab === 'payments' ? <PaymentsScreen data={data} openForm={openForm} onChanged={async () => { await refresh(data); }} /> : null}
-          {tab === 'more' ? <MoreScreen data={data} navigate={nav.navigate} /> : null}
+          {tab === 'more' ? <MoreScreen data={data} navigate={nav.navigate} server={server} /> : null}
         </ScrollView>
         <BottomNav items={navItems} active={tab} onChange={setTab} />
       </View>

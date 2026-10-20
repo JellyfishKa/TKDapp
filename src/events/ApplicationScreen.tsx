@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { drawSheetCheck } from '../api';
 import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
@@ -11,6 +11,7 @@ import {
   DISCIPLINE_LABELS, DrawSheetCheck, EntryCollections, applicationEntries, deadlinePassed, entryDisciplines, entryRowProblems, isLocalId, normalizeDrawSheetCheck,
 } from './entryRules';
 import { OrganizerPanel } from './OrganizerPanel';
+import { applicationConsentWarning, hasConsent } from '../consents/consentRules';
 import { NO_CLUB, applicationClubs, inClubRow, templateInfo, templateNote } from './sendRules';
 
 export type ApplicationScreenProps = {
@@ -49,6 +50,8 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
       disciplines, problems: entryRowProblems(collections, entry),
       /** Changed on the phone after the server check: its answer may be stale for this row. */
       pending: entry.pendingSync === true || athlete?.pendingSync === true,
+      /** 0.8.0 152-ФЗ: a warning only, the application is not blocked. */
+      consent: hasConsent(collections, entry.athleteId ?? entry.athlete_id),
     };
   }).sort((a, b) => a.name.localeCompare(b.name, 'ru')), [collections, eventId, clubId]);
 
@@ -59,6 +62,8 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
   const ready = rows.filter(row => !hasProblems(row)).length;
   const visible = filter === 'problems' ? rows.filter(hasProblems) : rows;
   const notSynced = isLocalId(eventId);
+  const consentWarning = applicationConsentWarning(collections, rows.map(row => row.entry.athleteId ?? row.entry.athlete_id),
+    id => rows.find(row => asText(row.entry.athleteId ?? row.entry.athlete_id) === id)?.name || `Спортсмен № ${id}`);
 
   async function check() {
     if (busy) return;
@@ -94,6 +99,7 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
     <Button testID="application-download" title={busy === 'download' ? 'Готовим файл…' : 'Скачать лист жеребьёвки'} icon="report" large accent={accent}
       disabled={!!busy || notSynced || !rows.length} onPress={() => void download()} accessibilityHint="Файл Excel для судейской коллегии. Нужен интернет." />
     <Text testID="application-template-note" style={s.help}>{templateNote(templateInfo(event, collections))}</Text>
+    {consentWarning ? <View testID="application-consent-warning"><Notice tone="warning" title={consentWarning.title} detail={consentWarning.detail} /></View> : null}
     {rows.length && ready < rows.length ? <Text style={s.help}>У части спортсменов не всё заполнено: в листе останутся пустые ячейки, судьи могут не принять такую заявку.</Text> : null}
     <Button testID="application-check" title={busy === 'check' ? 'Проверяем…' : 'Проверить на сервере'} kind="outline" icon="check" accent={accent}
       disabled={!!busy || notSynced} onPress={() => void check()} />
@@ -119,6 +125,7 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
             <Text style={s.name}>{row.name}</Text>
             <Text style={s.help}>{disciplines.length ? disciplines.join(', ') : 'дисциплины не выбраны'}{row.entry.pendingSync === true ? ' · ждёт отправки' : ''}</Text>
             {ok ? <Text style={s.ok}>Готово</Text> : null}
+            {!row.consent ? <Text style={s.warn}>Нет согласия на обработку данных</Text> : null}
             {row.problems.map(problem => <Text key={problem} style={s.problem}>• {problem}</Text>)}
             {fromServer.map(problem => <Text key={`server:${problem}`} style={s.problem}>• {problem} (проверка сервера)</Text>)}
           </Pressable>;
@@ -141,4 +148,5 @@ const s = StyleSheet.create({
   ok: { color: colors.success, fontSize: type.small, fontWeight: '700', marginTop: 2 },
   problem: { color: colors.danger, fontSize: type.small, lineHeight: 20 },
   help: { fontSize: type.small, color: colors.muted, lineHeight: 20 },
+  warn: { color: colors.warning, fontSize: type.small, lineHeight: 20 },
 });
