@@ -167,9 +167,9 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
           : <Text style={ui.help}>{groups.length ? 'Тренеры групп не указаны.' : 'Тренер появится после назначения в группу.'}</Text>}
       </Section>}
 
-      <Section title="Посещаемость" hint="Сколько занятий посетил из тех, что прошли в его группах.">
+      <Section title="Посещаемость" hint="Сколько занятий посетил из тех, что прошли в его группах. Занятия в других группах (гостем) тоже засчитываются.">
         {shownAttendance.length ? shownAttendance.map(m => <View key={m.month} style={[ui.row, ui.rowLine]}><Text style={ui.text}>{monthLabel(m.month)}</Text>
-          <Text style={ui.strong}>{m.attended} из {m.held}{m.percent === null ? '' : ` · ${m.percent}%`}</Text></View>) : <Text style={ui.help}>Занятий пока не было.</Text>}
+          <Text style={ui.strong}>{m.visits} из {m.held}{m.percent === null ? '' : ` · ${m.percent}%`}{m.guest ? ` · гостем: ${m.guest}` : ''}</Text></View>) : <Text style={ui.help}>Занятий пока не было.</Text>}
         {attendance.length > 6 ? <Btn kind="quiet" accent={accent} title={allAttendance ? 'Свернуть' : 'Показать все месяцы'} onPress={() => setAllAttendance(!allAttendance)} /> : null}
         {visits.length ? <><Text style={[ui.label, { marginTop: 12 }]}>Последние посещения</Text>
           {visits.map(v => <View key={v.lessonId} style={ui.row}><Text style={ui.text}>{dateTime(v.startsAt) || 'Дата не указана'}</Text><Text style={ui.help}>{v.title}</Text></View>)}</> : null}

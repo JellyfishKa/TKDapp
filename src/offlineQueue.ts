@@ -43,6 +43,15 @@ export function supersededAttendanceIds(commands: Command[], sentIds: ReadonlySe
   return superseded;
 }
 
+function guestFields(existing: Entity | undefined, payload: Record<string, unknown>): Record<string, unknown> {
+  return {
+    guest: true,
+    athleteName: payload.guestName ?? existing?.athleteName ?? null,
+    athleteClubName: payload.guestClubName ?? existing?.athleteClubName ?? null,
+    guestMonthPaid: typeof payload.guestMonthPaid === 'boolean' ? payload.guestMonthPaid : existing?.guestMonthPaid ?? null,
+  };
+}
+
 export function projectPending(collections: Collections, commands: Command[], lookup: (localId: string) => string | number | null = () => null, actor?: Staff): Collections {
   const projected: Collections = { ...collections };
   for (const command of commands) {
@@ -59,7 +68,9 @@ export function projectPending(collections: Collections, commands: Command[], lo
       const lessonId = canonicalLessonId(rawLessonId, lookup);
       const rows = projected.attendance || [];
       const existing = rows.find(row => sameId(canonicalLessonId(row.lessonId, lookup), lessonId) && sameId(row.athleteId, athleteId));
-      const mark: Entity = { ...existing, id: existing?.id ?? `${lessonId}:${athleteId}`, lessonId: existing?.lessonId ?? lessonId, athleteId, present: command.payload.present === true, version: existing?.version ?? 0, pendingSync: true };
+      const mark: Entity = { ...existing, id: existing?.id ?? `${lessonId}:${athleteId}`, lessonId: existing?.lessonId ?? lessonId, athleteId, present: command.payload.present === true, version: existing?.version ?? 0, pendingSync: true,
+        // 0.8.0 guest tap: name, club and month status come with the tap (the guest may be outside this phone's athletes).
+        ...(command.payload.guest === true ? guestFields(existing, command.payload) : {}) };
       projected.attendance = existing ? rows.map(row => row === existing ? mark : row) : [...rows, mark];
     } else if (command.type === 'lesson.conducted') {
       // Optimistic view only: after sync the server's conducted_by_name / conducted_substitute replace these values.

@@ -1,4 +1,5 @@
 import { lessonTallies } from '../lessonRules';
+import { athleteGuestVisits, guestVisitTitle } from '../guestVisits';
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
 import { live, nameWithArchive } from '../archive';
 import { chargeAmountText, chargeDiscount } from '../ui/format';
@@ -11,8 +12,12 @@ export type AthleteStatus = 'active' | 'inactive';
 export type GroupPlace = { group: Entity; membership: Entity; point?: Entity; club?: Entity; pointName: string; clubName: string };
 export type MembershipPeriod = { groupId: string; groupName: string; startsAt: string; endsAt: string | null; startUnknown: boolean; open: boolean };
 export type Coach = { staffId: string; name: string; role: string; groupNames: string[] };
-export type AttendanceMonth = { month: string; held: number; attended: number; percent: number | null };
-export type Visit = { lessonId: string; startsAt: string; title: string; individual: boolean };
+/**
+ * held / attended: the athlete's own lessons (as in the month report); guest: visits as a guest in other groups
+ * (0.8.0); visits = attended + guest; percent = visits of held, at most 100.
+ */
+export type AttendanceMonth = { month: string; held: number; attended: number; guest: number; visits: number; percent: number | null };
+export type Visit = { lessonId: string; startsAt: string; title: string; individual: boolean; guest?: boolean };
 /** `amountText`: «3 500 ₽ · скидка 750 ₽ → 2 750 ₽» for a discounted charge, otherwise «2 750 ₽»; `discount` is null without a discount. */
 export type ChargeLine = { charge: Entity; title: string; amountText: string; discount: ReturnType<typeof chargeDiscount>; amount: number; paid: number; due: number; invalid: boolean; reconciliationRequired: boolean };
 export type PaymentMonth = { month: string; charges: ChargeLine[]; amount: number; paid: number; due: number; receipts: Entity[]; receiptTotal: number | null };
@@ -211,22 +216,38 @@ function relevantLessons(collections: Collections, athleteId: unknown): Relevant
 export function attendanceByMonth(collections: Collections, athleteId: unknown, now = new Date()): AttendanceMonth[] {
   const months = new Map<string, AttendanceMonth>();
   const key = asText(athleteId);
+  const row = (month: string) => months.get(month) || { month, held: 0, attended: 0, guest: 0, visits: 0, percent: null };
   for (const tally of lessonTallies(collections, now)) {
     if (!tally.expected.has(key)) continue;
     const month = localPaymentMonth(new Date(tally.start));
-    const row = months.get(month) || { month, held: 0, attended: 0, percent: null };
-    row.held += 1; if (tally.present.has(key)) row.attended += 1;
-    months.set(month, row);
+    const target = row(month);
+    target.held += 1; if (tally.present.has(key)) target.attended += 1;
+    months.set(month, target);
   }
-  return [...months.values()].map(row => ({ ...row, percent: row.held ? Math.round(row.attended * 100 / row.held) : null }))
-    .sort((a, b) => b.month.localeCompare(a.month));
+  // 0.8.0: visits as a guest in other groups count in the athlete's own visits (that is how a missed lesson is made up).
+  for (const visit of athleteGuestVisits(collections, athleteId, now)) {
+    const target = row(visit.month);
+    target.guest += 1;
+    months.set(visit.month, target);
+  }
+  return [...months.values()].map(item => {
+    const visits = item.attended + item.guest;
+    return { ...item, visits, percent: item.held ? Math.min(100, Math.round(visits * 100 / item.held)) : null };
+  }).sort((a, b) => b.month.localeCompare(a.month));
 }
 export function lastVisits(collections: Collections, athleteId: unknown, limit = 5): Visit[] {
-  return relevantLessons(collections, athleteId).filter(item => item.attended).sort((a, b) => b.at - a.at).slice(0, Math.max(0, limit)).map(({ lesson }) => {
+  const asGuest = guestLessonIds(collections, athleteId);
+  const own = relevantLessons(collections, athleteId).filter(item => item.attended && !asGuest.has(asText(item.lesson.id))).map(({ lesson, at }) => {
     const individual = lesson.kind === 'individual' || (lesson.athleteId != null && lesson.athleteId !== '');
-    return { lessonId: asText(lesson.id), startsAt: asText(lesson.startsAt), individual,
-      title: individual ? 'Индивидуальное занятие' : lesson.groupId != null ? groupName(collections, lesson.groupId) : 'Занятие' };
+    return { at, visit: { lessonId: asText(lesson.id), startsAt: asText(lesson.startsAt), individual,
+      title: individual ? 'Индивидуальное занятие' : lesson.groupId != null ? groupName(collections, lesson.groupId) : 'Занятие' } };
   });
+  const guest = athleteGuestVisits(collections, athleteId).map(visit => ({ at: Date.parse(visit.startsAt),
+    visit: { lessonId: visit.lessonId, startsAt: visit.startsAt, individual: false, guest: true, title: guestVisitTitle(visit) } }));
+  return [...own, ...guest].sort((a, b) => b.at - a.at).slice(0, Math.max(0, limit)).map(item => item.visit);
+}
+function guestLessonIds(collections: Collections, athleteId: unknown): Set<string> {
+  return new Set((collections.attendance || []).filter(row => row.guest === true && sameId(row.athleteId, athleteId)).map(row => asText(row.lessonId)));
 }
 
 function chargeMonth(charge: Entity): string {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { LayoutChangeEvent, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { AppData } from '../sync';
 import { foregroundOn } from '../theme';
@@ -9,6 +9,8 @@ import { fetchStaff } from '../staff/staffApi';
 import { TrainerMark } from '../TrainingManagement';
 import { LessonCancelPanel } from '../schedule/LessonCancel';
 import { isCancelled } from '../lessonRules';
+import { canAddGuests, GuestCandidate, guestPayload, GuestRow } from '../guestVisits';
+import { GuestPicker } from './GuestPicker';
 import { Entity, entityName, sameId } from '../types';
 import { live } from '../archive';
 import { Button, colors, date, Empty, Icon, id, radius, ScreenHeader, Section, time, tint, touch, type, useUiTheme } from '../ui';
@@ -68,7 +70,8 @@ function useScrollToSelected(selected: string, scope: string) {
 export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, add, openForm, onBack }: Props) {
   const { accent } = useUiTheme();
   const groups = live(data.collections.groups);
-  const { selectedGroupEntity, visibleLessons, activeLesson, roster, presentFor, attendanceVersionFor } = view;
+  const { selectedGroupEntity, visibleLessons, activeLesson, roster, presentFor, attendanceVersionFor, guests } = view;
+  const [guestPicker, setGuestPicker] = useState(false);
   const presentCount = roster.filter(presentFor).length;
   const groupId = selectedGroupEntity ? id(selectedGroupEntity) : '';
   const lessonId = activeLesson ? id(activeLesson) : '';
@@ -80,6 +83,16 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
     // add() shows the tick at once, undoes it and tells the person if the phone could not save the tap.
     add('attendance.upsert', { lessonId: activeLesson.id, athleteId: athlete.id, present: !present }, attendanceVersionFor(athlete) || { id: 'new', version: 0 })
       .catch(() => { /* Already reported by add(). */ });
+  }
+  // 0.8.0 guests: the same attendance.upsert with guest: true (the server checks the athlete and the lesson).
+  function tapGuest(guest: GuestRow) {
+    if (!activeLesson) return;
+    add('attendance.upsert', guestPayload(activeLesson.id, guest, !presentFor({ id: guest.id })), guest.mark).catch(() => { /* Already reported by add(). */ });
+  }
+  function addGuest(guest: GuestCandidate) {
+    if (!activeLesson) return;
+    setGuestPicker(false);
+    add('attendance.upsert', guestPayload(activeLesson.id, guest, true), { id: 'new', version: 0 }).catch(() => { /* Already reported by add(). */ });
   }
 
   return <View style={s.screen}>
@@ -135,6 +148,21 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
               </Pressable>;
             }) : <Empty title="В группе нет спортсменов" detail={data.staff.role === 'coach' ? 'Попросите руководителя клуба добавить спортсменов в эту группу.' : 'Добавьте спортсменов в группу на вкладке «Спортсмены».'} />}
           </Section>
+          {canAddGuests(activeLesson) ? <Section title="Гости" count={guests.length || undefined} hint="Спортсмены других групп и клубов: отрабатывают пропуск или тренируются дополнительно. В посещаемость группы не входят.">
+            {guests.map(guest => {
+              const present = presentFor({ id: guest.id });
+              return <Pressable key={guest.id} testID={`guest-row-${guest.id}`} accessibilityRole="checkbox" accessibilityState={{ checked: present }} accessibilityLabel={`${guest.fullName}, гость`} onPress={() => tapGuest(guest)} style={({ pressed }) => [s.person, present && { borderColor: tint(accent, .5), backgroundColor: tint(accent, .07) }, pressed && { opacity: .8 }]}>
+                <View style={[s.check, present && { backgroundColor: accent, borderColor: accent }]}>{present ? <Icon name="check" color={foregroundOn(accent)} size={20} /> : null}</View>
+                <View style={{ flex: 1 }}>
+                  <View style={s.guestLine}><Text style={[s.name, { flexShrink: 1 }]}>{guest.fullName}</Text><Text style={s.guestChip}>гость</Text></View>
+                  <Text style={[s.state, present && { color: colors.ink }]}>{[present ? 'Пришёл' : 'Не отмечен', guest.clubName].filter(Boolean).join(' · ')}</Text>
+                  {guest.monthPaid === false ? <Text testID="guest-unpaid-warning" style={s.unpaid}>Месяц не оплачен</Text> : null}
+                </View>
+              </Pressable>;
+            })}
+            {guestPicker ? <GuestPicker collections={data.collections} lesson={activeLesson} onPick={addGuest} onClose={() => setGuestPicker(false)} />
+              : <Button title="Добавить гостя" kind="outline" icon="plus" onPress={() => setGuestPicker(true)} testID="attendance-add-guest" />}
+          </Section> : null}
         </> : null}
       </>}
     </ScrollView>
@@ -161,4 +189,7 @@ const s = StyleSheet.create({
   check: { width: 34, height: 34, borderWidth: 2, borderColor: colors.lineStrong, borderRadius: radius.s, alignItems: 'center', justifyContent: 'center' },
   name: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
   state: { color: colors.muted, fontSize: type.small, marginTop: 2 },
+  guestLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  guestChip: { color: colors.info, backgroundColor: colors.infoBg, fontSize: type.caption, fontWeight: '700', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  unpaid: { color: colors.warning, backgroundColor: colors.warningBg, alignSelf: 'flex-start', fontSize: type.small, fontWeight: '700', borderRadius: radius.s, paddingHorizontal: 6, paddingVertical: 2, marginTop: 4, overflow: 'hidden' },
 });

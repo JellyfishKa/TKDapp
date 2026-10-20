@@ -89,7 +89,7 @@ describe('dates: DATE fields never shift, timestamps use the local calendar', ()
       attendance: [{ id: '1:a', lessonId: 1, athleteId: 'a', present: true }],
     };
     const now = new Date('2026-11-10T09:00:00.000Z');
-    expect(attendanceByMonth(collections, 'a', now)).toEqual([{ month: '2026-11', held: 1, attended: 1, percent: 100 }]);
+    expect(attendanceByMonth(collections, 'a', now)).toEqual([{ month: '2026-11', held: 1, attended: 1, guest: 0, visits: 1, percent: 100 }]);
     expect(buildMonthReport(collections, '2026-11', { now }).groups[0]).toMatchObject({ held: 1, present: 1 });
     expect(buildMonthReport(collections, '2026-10', { now }).groups.flatMap(group => group.lessons)).toEqual([]);
     expect(localPaymentMonth(new Date('2026-10-31T21:00:00.000Z'))).toBe('2026-11');

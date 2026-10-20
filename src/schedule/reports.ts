@@ -2,16 +2,20 @@ import { Collections, Entity, asText, entityName, sameId } from '../types';
 import { nameWithArchive } from '../archive';
 import { localDateKey } from './scheduleSync';
 import { isCancelled, isConducted as isHeld, lessonTallies } from '../lessonRules';
+import { athleteGuestVisits } from '../guestVisits';
 
 /** Calendar month as 'YYYY-MM' in local time. */
 export type MonthKey = string;
-export type AthleteAttendance = { athleteId: string; name: string; expected: number; attended: number; percent: number | null };
+/** guestVisits (0.8.0): the athlete's visits as a guest in other groups that month — not in this group's numbers. */
+export type AthleteAttendance = { athleteId: string; name: string; expected: number; attended: number; percent: number | null; guestVisits: number };
 export type LessonLine = {
   lessonId: string; groupId: string; startsAt: string; past: boolean; held: boolean;
   conductedBy: string | null; conductedByName: string;
   /** Server flag when present; otherwise null when it cannot be decided on this device (coach snapshot has only own grants). */
   substitution: boolean | null;
   expected: number; present: number; counted: boolean;
+  /** 0.8.0: guests marked present; never in `expected` / `present`. */
+  guests: number;
 };
 export type GroupReport = {
   groupId: string; groupName: string; hallName: string; coachNames: string[];
@@ -19,13 +23,15 @@ export type GroupReport = {
   /** 0.7.0: cancelled group lessons of the month; they are not in `planned` and not in attendance. */
   cancelled: number;
   expected: number; present: number; percent: number | null;
+  /** 0.8.0: guest visits to the group's lessons (counted separately, «гости: N»). */
+  guests: number;
   athletes: AthleteAttendance[]; lessons: LessonLine[];
 };
 export type CoachReport = { staffId: string; name: string; groupIds: string[]; planned: number; conducted: number; substitutions: number; unmarked: number };
 export type MonthReport = {
   month: MonthKey; substitutionsKnown: boolean;
   groups: GroupReport[]; coaches: CoachReport[];
-  totals: { planned: number; held: number; unmarked: number; substitutions: number; cancelled: number; percent: number | null };
+  totals: { planned: number; held: number; unmarked: number; substitutions: number; cancelled: number; percent: number | null; guests: number };
 };
 export type ReportOptions = {
   now?: Date;
@@ -90,6 +96,11 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
     return Number.isFinite(start) && monthKey(new Date(start)) === month;
   }).sort((a, b) => Date.parse(asText(a.startsAt)) - Date.parse(asText(b.startsAt)));
   const conductorNames = new Map<string, string>();
+  // 0.8.0: an athlete's visits as a guest elsewhere this month (shown next to his own attendance, not added to it).
+  const guestVisitCounts = new Map<string, number>();
+  for (const athleteId of new Set((collections.attendance || []).filter(row => row.guest === true && row.present === true).map(row => asText(row.athleteId))))
+    guestVisitCounts.set(athleteId, athleteGuestVisits(collections, athleteId, now).filter(visit => visit.month === month).length);
+  const guestVisitsIn = (athleteId: string) => guestVisitCounts.get(athleteId) || 0;
 
   const groups: GroupReport[] = (collections.groups || []).map(group => {
     const groupId = asText(group.id);
@@ -119,6 +130,7 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
         lessonId, groupId, startsAt: asText(lesson.startsAt), past, held, conductedBy, conductedByName,
         substitution: substitutionOf(lesson, conductedBy, group.id),
         expected: expected.size, present: counted ? [...expected].filter(id => present.has(id)).length : 0, counted,
+        guests: tally?.guests.size || 0,
       };
     });
     const expected = lessons.reduce((sum, line) => sum + line.expected, 0);
@@ -131,8 +143,8 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
       upcoming: lessons.filter(line => !line.past).length,
       substitutions: lessons.filter(line => line.substitution === true).length,
       individual: groupLessons.length - lessons.length, cancelled,
-      expected, present, percent: percent(present, expected),
-      athletes: [...athletes].map(([athleteId, row]) => ({ athleteId, name: athleteNames.get(athleteId) || `Спортсмен № ${athleteId}`, ...row, percent: percent(row.attended, row.expected) }))
+      expected, present, percent: percent(present, expected), guests: lessons.reduce((sum, line) => sum + line.guests, 0),
+      athletes: [...athletes].map(([athleteId, row]) => ({ athleteId, name: athleteNames.get(athleteId) || `Спортсмен № ${athleteId}`, ...row, percent: percent(row.attended, row.expected), guestVisits: guestVisitsIn(athleteId) }))
         .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
       lessons,
     };
@@ -163,7 +175,7 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
       planned: groups.reduce((sum, report) => sum + report.planned, 0), held: groups.reduce((sum, report) => sum + report.held, 0),
       unmarked: groups.reduce((sum, report) => sum + report.unmarked, 0), substitutions: groups.reduce((sum, report) => sum + report.substitutions, 0),
       cancelled: groups.reduce((sum, report) => sum + report.cancelled, 0),
-      percent: percent(present, expected),
+      percent: percent(present, expected), guests: groups.reduce((sum, report) => sum + report.guests, 0),
     },
   };
 }
@@ -171,12 +183,12 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
 const showPercent = (value: number | null) => value === null ? 'нет данных' : `${value}%`;
 /** Plain-text version of the report for sharing (messenger, e-mail). */
 export function reportText(report: MonthReport): string {
-  const lines = [`Отчёт по занятиям: ${monthLabel(report.month)}`, `Занятий по плану: ${report.totals.planned}, проведено: ${report.totals.held}, без отметки тренера: ${report.totals.unmarked}${report.substitutionsKnown ? `, замен: ${report.totals.substitutions}` : ''}${report.totals.cancelled ? `, отменено: ${report.totals.cancelled}` : ''}`, `Посещаемость: ${showPercent(report.totals.percent)}`];
+  const lines = [`Отчёт по занятиям: ${monthLabel(report.month)}`, `Занятий по плану: ${report.totals.planned}, проведено: ${report.totals.held}, без отметки тренера: ${report.totals.unmarked}${report.substitutionsKnown ? `, замен: ${report.totals.substitutions}` : ''}${report.totals.cancelled ? `, отменено: ${report.totals.cancelled}` : ''}`, `Посещаемость: ${showPercent(report.totals.percent)}${report.totals.guests ? ` (гости: ${report.totals.guests} — не входят)` : ''}`];
   for (const group of report.groups) {
     lines.push('', `${group.hallName ? `${group.hallName} · ` : ''}${group.groupName}`);
     if (group.coachNames.length) lines.push(`Тренеры: ${group.coachNames.join(', ')}`);
-    lines.push(`По плану ${group.planned}, проведено ${group.held}, без отметки ${group.unmarked}${report.substitutionsKnown ? `, замен ${group.substitutions}` : ''}${group.cancelled ? `, отменено ${group.cancelled}` : ''}. Посещаемость ${showPercent(group.percent)}`);
-    for (const athlete of group.athletes) lines.push(`  ${athlete.name}: ${athlete.attended} из ${athlete.expected} (${showPercent(athlete.percent)})`);
+    lines.push(`По плану ${group.planned}, проведено ${group.held}, без отметки ${group.unmarked}${report.substitutionsKnown ? `, замен ${group.substitutions}` : ''}${group.cancelled ? `, отменено ${group.cancelled}` : ''}. Посещаемость ${showPercent(group.percent)}${group.guests ? `, гости: ${group.guests}` : ''}`);
+    for (const athlete of group.athletes) lines.push(`  ${athlete.name}: ${athlete.attended} из ${athlete.expected} (${showPercent(athlete.percent)})${athlete.guestVisits ? `, гостем в других группах: ${athlete.guestVisits}` : ''}`);
   }
   if (report.coaches.length) {
     lines.push('', 'Тренеры');

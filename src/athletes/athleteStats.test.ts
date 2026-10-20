@@ -143,14 +143,14 @@ describe('attendance', () => {
     // August: lesson 1 (group 101, member until 20.08, attended); lesson 2 (group 100 before joining 15.08) excluded.
     // September: lessons 3,4 (group 100, have marks) + 6 (individual); 5 (no marks, not conducted) and 7 (group 101 after leaving) excluded.
     expect(months).toEqual([
-      { month: '2026-09', held: 3, attended: 2, percent: 67 },
-      { month: '2026-08', held: 1, attended: 1, percent: 100 },
+      { month: '2026-09', held: 3, attended: 2, guest: 0, visits: 2, percent: 67 },
+      { month: '2026-08', held: 1, attended: 1, guest: 0, visits: 1, percent: 100 },
     ]);
   });
   it('counts an unmarked lesson only when the coach marked it as conducted (same rule as reports)', () => {
     const c = base();
     c.lessons = c.lessons!.map(l => l.id === 5 ? { ...l, conductedBy: 5 } : l);
-    expect(attendanceByMonth(c, 1, now).find(m => m.month === '2026-09')).toEqual({ month: '2026-09', held: 4, attended: 2, percent: 50 });
+    expect(attendanceByMonth(c, 1, now).find(m => m.month === '2026-09')).toEqual({ month: '2026-09', held: 4, attended: 2, guest: 0, visits: 2, percent: 50 });
     c.lessons = c.lessons!.map(l => l.id === 5 ? { ...l, conductedBy: null, conducted: true } : l);
     expect(attendanceByMonth(c, 1, now).find(m => m.month === '2026-09')?.held).toBe(4);
   });

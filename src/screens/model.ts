@@ -5,6 +5,7 @@ import { activeRoster, lessonRoster } from '../training';
 import { asText, Collections, Command, Entity, Role, sameId, Staff } from '../types';
 import { live } from '../archive';
 import { isCancelled } from '../lessonRules';
+import { lessonGuests, type GuestRow } from '../guestVisits';
 
 const id = (e: Entity) => asText(e.id);
 
@@ -85,6 +86,8 @@ export type Attendance = {
   roster: Entity[];
   presentFor: (athlete: Entity) => boolean;
   attendanceVersionFor: (athlete: Entity) => Entity | undefined;
+  /** 0.8.0: guests of the active group lesson (not in `roster`, so the «Отмечены X из Y» counter stays the group's). */
+  guests: GuestRow[];
 };
 
 type Timed = { lesson: Entity; start: number; end: number };
@@ -133,7 +136,8 @@ export function selectAttendance(collections: Collections, outbox: Command[], id
   const groupRoster = activeRoster(members);
   const roster = lessonRoster(activeLesson, athletes, activeRoster(members, presentFor));
   const attendanceVersionFor = (athlete: Entity) => attendance.find(a => sameId(a.athleteId, athlete.id) && sameId(a.lessonId, activeLesson?.id));
-  return { selectedGroupEntity, visibleLessons, activeLesson, groupRoster, roster, presentFor, attendanceVersionFor };
+  const guests = activeLesson && !activeLesson.athleteId ? lessonGuests(collections, activeLesson.id) : [];
+  return { selectedGroupEntity, visibleLessons, activeLesson, groupRoster, roster, presentFor, attendanceVersionFor, guests };
 }
 
 function isPresent(attendance: Entity[], pendingAttendance: Command[], idMappings: Record<string, string> | undefined, lessonId: unknown, athleteId: unknown): boolean {

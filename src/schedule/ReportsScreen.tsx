@@ -80,6 +80,7 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
         {item.cancelled ? stat('отменено', item.cancelled) : null}
         {report.substitutionsKnown ? stat('замен', item.substitutions) : null}
         {stat('посещаемость', showPercent(item.percent))}
+        {item.guests ? stat('гости', item.guests) : null}
       </View>
       {item.individual ? <Text style={s.help}>Индивидуальных занятий: {item.individual}</Text> : null}
       <Pressable accessibilityRole="button" onPress={() => setOpenGroup(open ? '' : item.groupId)} style={s.toggle}><Text style={[s.toggleText, { color: link }]}>{open ? 'Свернуть' : 'Спортсмены и занятия'}</Text></Pressable>
@@ -87,13 +88,13 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
         <Text style={s.label}>Посещаемость спортсменов</Text>
         {item.athletes.length ? item.athletes.map(athlete => <View key={athlete.athleteId} style={s.lineRow}>
           <Text style={[s.body, { flex: 1 }]}>{athlete.name}</Text>
-          <Text style={s.body}>{athlete.attended} из {athlete.expected} · {showPercent(athlete.percent)}</Text>
+          <Text style={s.body}>{athlete.attended} из {athlete.expected} · {showPercent(athlete.percent)}{athlete.guestVisits ? ` · гостем: ${athlete.guestVisits}` : ''}</Text>
         </View>) : <Text style={s.help}>Отметок посещения в этом месяце нет.</Text>}
         <Text style={s.label}>Занятия</Text>
         {item.lessons.length ? item.lessons.map(lesson => <View key={lesson.lessonId} style={s.lineRow}>
           <View style={{ flex: 1 }}>
             <Text style={s.body}>{lessonWhen(lesson.startsAt)}</Text>
-            <Text style={[s.help, lesson.past && !lesson.held && s.warn]}>{lessonStatus(lesson)}{lesson.counted ? ` · пришли ${lesson.present} из ${lesson.expected}` : ''}</Text>
+            <Text style={[s.help, lesson.past && !lesson.held && s.warn]}>{lessonStatus(lesson)}{lesson.counted ? ` · пришли ${lesson.present} из ${lesson.expected}` : ''}{lesson.guests ? ` · гости: ${lesson.guests}` : ''}</Text>
           </View>
           {lesson.substitution ? <Text style={s.badge}>Замена</Text> : null}
         </View>) : <Text style={s.help}>Групповых занятий в этом месяце нет.</Text>}
@@ -119,8 +120,9 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
         {report.totals.cancelled ? stat('отменено', report.totals.cancelled) : null}
         {report.substitutionsKnown ? stat('замен', report.totals.substitutions) : null}
         {stat('посещаемость', showPercent(report.totals.percent))}
+        {report.totals.guests ? stat('гости', report.totals.guests) : null}
       </View>
-      <Text style={s.help}>«Без отметки» — занятие прошло, но тренер не нажал «Я провёл занятие». {report.substitutionsKnown ? '«Замена» — занятие провёл тренер, у которого нет доступа к этой группе.' : ''}{report.totals.cancelled ? ' Отменённые занятия не входят в план и посещаемость.' : ''}</Text>
+      <Text style={s.help}>«Без отметки» — занятие прошло, но тренер не нажал «Я провёл занятие». {report.substitutionsKnown ? '«Замена» — занятие провёл тренер, у которого нет доступа к этой группе.' : ''}{report.totals.cancelled ? ' Отменённые занятия не входят в план и посещаемость.' : ''}{report.totals.guests ? ' Гости — спортсмены других групп: считаются отдельно и не входят в посещаемость группы.' : ''}</Text>
     </View>
 
     <View style={s.row}>{chip('groups', 'По группам', view === 'groups', () => setView('groups'))}{chip('coaches', 'По тренерам', view === 'coaches', () => setView('coaches'))}</View>

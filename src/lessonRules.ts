@@ -43,8 +43,14 @@ export function periodBoundary(value: unknown, endOfDay: boolean): number | null
   return Number.isFinite(time) ? time : null;
 }
 
-/** A lesson that took place, who was expected at it and who came (athlete ids as strings). */
-export type LessonTally = { lesson: Entity; start: number; individual: boolean; expected: Set<string>; present: Set<string> };
+/** 0.8.0: a guest mark — an athlete of another group or club at this lesson (server `guest`, or a pending guest tap). */
+export function isGuestMark(row: Entity): boolean { return row.guest === true; }
+
+/**
+ * A lesson that took place, who was expected at it and who came (athlete ids as strings). `guests`: guests marked
+ * present (0.8.0) — never expected and never in `present`, so guests do not change the group's attendance.
+ */
+export type LessonTally = { lesson: Entity; start: number; individual: boolean; expected: Set<string>; present: Set<string>; guests: Set<string> };
 
 const isIndividual = (lesson: Entity) => lesson.kind === 'individual' || (lesson.athleteId != null && lesson.athleteId !== '');
 
@@ -54,16 +60,22 @@ const isIndividual = (lesson: Entity) => lesson.kind === 'individual' || (lesson
  *   when the server sent any for them, otherwise by the current active membership (e.g. a membership added offline
  *   has no period yet) — plus every athlete with a mark on the lesson (present or absent);
  * - individual lesson: its athlete plus every athlete with a mark.
- * `present` holds the athletes marked as present. Pending taps are already in `collections.attendance`
+ * Guest marks (0.8.0) are kept apart in `guests`. `present` holds the athletes marked as present. Pending taps are already in `collections.attendance`
  * (projectPending), so the numbers match the attendance screen at once.
  */
 export function lessonTallies(collections: Collections, now: number | Date = Date.now()): LessonTally[] {
   const attendance = collections.attendance || [];
   const marked = markedLessonIds(attendance);
   const marks = new Map<string, Map<string, boolean>>();
+  const guestMarks = new Map<string, Set<string>>();
   for (const row of attendance) {
     if (row.lessonId == null || row.lessonId === '' || row.athleteId == null) continue;
     const lessonId = asText(row.lessonId);
+    if (isGuestMark(row)) {
+      if (!guestMarks.has(lessonId)) guestMarks.set(lessonId, new Set());
+      if (row.present === true) guestMarks.get(lessonId)!.add(asText(row.athleteId));
+      continue;
+    }
     if (!marks.has(lessonId)) marks.set(lessonId, new Map());
     marks.get(lessonId)!.set(asText(row.athleteId), row.present === true);
   }
@@ -104,7 +116,7 @@ export function lessonTallies(collections: Collections, now: number | Date = Dat
       : lesson.groupId == null || lesson.groupId === '' ? new Set<string>() : membersAt(asText(lesson.groupId), start);
     for (const athleteId of lessonMarks.keys()) expected.add(athleteId);
     const present = new Set([...lessonMarks].filter(([, came]) => came).map(([athleteId]) => athleteId));
-    tallies.push({ lesson, start, individual, expected, present });
+    tallies.push({ lesson, start, individual, expected, present, guests: new Set(guestMarks.get(asText(lesson.id)) || []) });
   }
   return tallies;
 }
