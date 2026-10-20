@@ -115,11 +115,29 @@ export async function remindEventCharge(base: string, token: string, chargeId: n
   return request(base, `/api/mobile/events/charges/${chargeId}/remind`, token, {});
 }
 export async function refreshToken(base: string, refresh: string): Promise<{ token: string }> { return request(base, '/api/mobile/refresh', undefined, { refreshToken: refresh }); }
+/** `have=` asks a 0.8.0 server for collection fingerprints (older servers ignore it). */
 export async function bootstrap(base: string, token: string): Promise<Bootstrap> {
-  return request(base, '/api/mobile/bootstrap', token);
+  return request(base, '/api/mobile/bootstrap?have=', token);
 }
-export async function changes(base: string, token: string, cursor: string): Promise<{ collections: Collections; deleted?: Array<{ collection: string; id: string | number }>; cursor: number | string; federation?: Federation; staff?: Staff }> {
-  return request(base, `/api/mobile/changes?cursor=${encodeURIComponent(cursor)}`, token);
+export type ChangesResponse = { collections: Collections; deleted?: Array<{ collection: string; id: string | number }>; cursor: number | string; federation?: Federation; staff?: Staff;
+  /** 0.8.0: fingerprints of every collection and the names left out because the phone's copy is current. */
+  fingerprints?: Record<string, string>; unchanged?: string[] };
+/** `have`: fingerprints of the collections stored on the phone (`name:hash,…`); always sent, empty on the first sync. */
+export async function changes(base: string, token: string, cursor: string, have: Record<string, string> = {}): Promise<ChangesResponse> {
+  const list = Object.entries(have).map(([name, hash]) => `${name}:${hash}`).join(',');
+  return request(base, `/api/mobile/changes?cursor=${encodeURIComponent(cursor)}&have=${encodeURIComponent(list)}`, token);
+}
+/** 0.8.0 error report (already scrubbed of personal data by src/errorReporting.ts). */
+export type ClientErrorReport = { id: string; kind: 'crash' | 'error' | 'unhandled' | 'sync'; message: string; stack?: string; screen?: string;
+  appVersion?: string; platform?: string; osVersion?: string; occurredAt: string; count?: number };
+export async function sendClientError(base: string, token: string, report: ClientErrorReport): Promise<{ stored: boolean }> {
+  return request(base, '/api/mobile/client-errors', token, report);
+}
+export type ClientErrorGroup = { message: string; kind: string; reports: number; occurrences: number; staff: number; versions: string[]; screens: string[];
+  platforms: string[]; first_at: string; last_at: string; stack: string | null };
+/** «Ошибки приложения» (federation administrator): the last 100 reports grouped by message. */
+export async function listClientErrors(base: string, token: string): Promise<ClientErrorGroup[]> {
+  return (await request<{ groups: ClientErrorGroup[] }>(base, '/api/mobile/client-errors', token)).groups;
 }
 export async function sendCommands(base: string, token: string, commands: Command[]): Promise<SyncResponse> {
   return request(base, '/api/mobile/commands', token, { commands });

@@ -26,10 +26,12 @@ export function MoreScreen({ data, navigate }: { data: AppData; navigate: (route
       {editor ? <Row icon="settings" title="Настройка клубов и залов" subtitle="Клубы, залы, группы и расписание" onPress={() => navigate({ name: 'setup' })} /> : null}
       {admin ? <Row icon="palette" title="Оформление федерации" subtitle="Название, логотип и цвета приложения" onPress={() => navigate({ name: 'theme' })} /> : null}
       {admin ? <Row testID="more-app-version" icon="settings" title="Обновление приложения" subtitle="Ссылка на новую версию для всех телефонов" onPress={() => navigate({ name: 'appVersionAdmin' })} /> : null}
+      {admin ? <Row testID="client-errors-open" icon="warning" title="Ошибки приложения" subtitle="Отчёты об ошибках с телефонов сотрудников" onPress={() => navigate({ name: 'clientErrors' })} /> : null}
     </Section>
 
     <Section title="Аккаунт">
       <Row testID="more-account" icon="user" title={data.staff.fullName || 'Аккаунт'} subtitle={`${roleLabel(data.staff.role)}, ${data.federation.name}`} onPress={() => navigate({ name: 'account' })} />
+      <Row testID="about-open" icon="list" title="О приложении" subtitle="Версия, последняя синхронизация и ошибки" onPress={() => navigate({ name: 'about' })} />
     </Section>
   </View>;
 }

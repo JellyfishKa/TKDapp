@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Image, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { acceptInvite, guardianLinkCode, inviteGuardian, login, normalizeServerUrl, refreshToken } from './src/api';
 import { submitInvite, validateInvitePassword } from './src/invitePassword';
 import { cleanupReportCache } from './src/reports';
-import { checkPin, clearAccount, getMeta, getServer, getSession, hasPin, openLocal, readOutbox, readProfile, readSavedFederation, savePin, saveProfile, saveSession, signOutAccount, UnsentChangesError } from './src/local';
+import { checkPin, clearAccount, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readOutbox, readProfile, readSavedFederation, savePin, saveProfile, saveSession, signOutAccount, UnsentChangesError } from './src/local';
+import { configureErrorReporting, conflictSummary, flushErrors, installGlobalHandlers, recordError } from './src/errorReporting';
+import { ErrorBoundary } from './src/ErrorBoundary';
+import { AboutScreen } from './src/AboutScreen';
+import { ClientErrorsScreen } from './src/ClientErrorsScreen';
 import { acceptBootstrap, AppData, bootstrap, discardConflict, loadData, newCommand, queueCommand, retryConflict, synchronize, syncIdle } from './src/sync';
 import { asText, Entity, Federation, sameId, Tab } from './src/types';
 import { describeProblem, OFFLINE_SIGN_IN_MESSAGE, ProblemInfo } from './src/errors';
@@ -54,8 +58,14 @@ function signInError(error: unknown): string {
   return problem.message;
 }
 
+// 0.8.0 error reports: queued in the encrypted local database, sent after a successful sync (src/errorReporting.ts).
+configureErrorReporting({ storage: { get: getMeta, put: putMeta }, platform: Platform.OS, osVersion: String(Platform.Version) });
+installGlobalHandlers();
+
 export default function App() {
-  return <SafeAreaProvider><AppContent /></SafeAreaProvider>;
+  // «Перезапустить» on the error screen remounts the whole interface; the data on the phone stays.
+  const [generation, setGeneration] = useState(0);
+  return <SafeAreaProvider><ErrorBoundary onRestart={() => setGeneration(n => n + 1)}><AppContent key={generation} /></ErrorBoundary></SafeAreaProvider>;
 }
 
 function AppContent() {
@@ -107,6 +117,8 @@ function AppContent() {
   useEffect(() => () => silentRefresh.current?.cancel(), []);
   // Android back: pop the stack first, then return to «Сегодня», then let Android leave the app.
   const nav = useNavigationStack(() => { if (phase === 'ready' && tab !== 'today') { setTab('today'); return true; } return false; });
+  // Error reports name the current screen and scrub the names and contacts found in the data on the phone.
+  configureErrorReporting({ collections: () => dataRef.current?.collections, screen: () => nav.current?.name || tab });
 
   const accent = validColor(data?.federation.primaryColor, fallbackAccent);
   const secondary = validColor(data?.federation.secondaryColor, fallbackSecondary);
@@ -147,11 +159,22 @@ function AppContent() {
       console.warn('Sync failed:', problem.technical);
       setSyncProblem(problem); setProblemDetail(false);
     };
-    try { const next = await synchronize(session.base, session.token, current, { manual: !silent }); setData(next); setSyncProblem(null); }
+    // Error reports: server-side sync failures (not «no internet», not an expired token) and newly refused commands.
+    const noteFailure = (error: unknown) => {
+      if (!describeProblem(error).offline && (error as { status?: unknown } | null)?.status !== 401) void recordError('sync', error);
+    };
+    const synced = (next: AppData, token: string) => {
+      setData(next); setSyncProblem(null);
+      const known = new Set(current.conflicts.map(conflict => conflict.id));
+      const refused = next.conflicts.filter(conflict => !known.has(conflict.id));
+      if (refused.length) void recordError('sync', new Error(conflictSummary(refused)));
+      void flushErrors(session.base, token);
+    };
+    try { synced(await synchronize(session.base, session.token, current, { manual: !silent }), session.token); }
     catch (error) {
       if ((error as Error & { status?: number }).status === 401 && session.refreshToken) {
-        try { const renewed = await refreshToken(session.base, session.refreshToken); await saveSession(session.base, renewed.token); setData(await synchronize(session.base, renewed.token, current, { manual: !silent })); setSyncProblem(null); } catch (refreshError) { report(refreshError); }
-      } else if (!silent) report(error);
+        try { const renewed = await refreshToken(session.base, session.refreshToken); await saveSession(session.base, renewed.token); synced(await synchronize(session.base, renewed.token, current, { manual: !silent }), renewed.token); } catch (refreshError) { noteFailure(refreshError); report(refreshError); }
+      } else { noteFailure(error); if (!silent) report(error); }
     }
     finally {
       setSyncing(false); syncLock.current = false;
@@ -352,6 +375,8 @@ function AppContent() {
       case 'results': return <ResultsScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back} />;
       case 'appVersionAdmin': return <AppVersionAdmin base={server} onBack={nav.back} />;
       case 'daysOff': return <DaysOffScreen collections={data.collections} role={data.staff.role} onCommand={add} onBack={nav.back} />;
+      case 'about': return <AboutScreen data={data} server={server} syncing={syncing} onBack={nav.back} />;
+      case 'clientErrors': return <ClientErrorsScreen base={server} onBack={nav.back} />;
       default: return null;
     }
   }

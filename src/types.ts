@@ -4,7 +4,8 @@ export type CollectionName = 'clubs' | 'points' | 'groups' | 'schedules' | 'athl
 export type Collections = Partial<Record<CollectionName, Entity[]>>;
 export type Staff = { id: string | number; fullName: string; role: Role; groupIds: Array<string | number> };
 export type Federation = { name: string; logoUrl?: string | null; primaryColor?: string; secondaryColor?: string };
-export type Bootstrap = { federation: Federation; staff: Staff; collections: Collections; cursor: number | string };
+/** `fingerprints` (0.8.0 servers): per-collection hash of the server's copy, sent back as `have` on the next sync. */
+export type Bootstrap = { federation: Federation; staff: Staff; collections: Collections; cursor: number | string; fingerprints?: Record<string, string> };
 export type Command = { id: string; type: string; entityId?: string | number; baseVersion?: number; payload: Record<string, unknown> };
 export type CommandResult = { id: string; status: 'applied' | 'conflict' | 'rejected'; entity?: Entity; serverVersion?: number; error?: string };
 export type SyncResponse = { results: CommandResult[]; cursor: number | string };
