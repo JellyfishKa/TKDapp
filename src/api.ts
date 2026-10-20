@@ -86,3 +86,7 @@ export async function guardianLinkCode(base: string, token: string, familyId: st
   const response = await request<{ data: { code: string; expiresInSeconds: number } }>(base, `/api/mobile/events/families/${familyId}/vk-link-code`, token, {});
   return response.data;
 }
+/** «Проверка заявки» on the server (0.4.0): the draw sheet's rules for the entries the signed-in staff member may see. */
+export async function drawSheetCheck(base: string, token: string, eventId: string | number): Promise<unknown> {
+  return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet/check`, token);
+}

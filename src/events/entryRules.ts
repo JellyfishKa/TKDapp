@@ -1,0 +1,161 @@
+import type { CommandDraft } from '../athletes/athleteForm';
+import { Collections, Entity, Role, asText, sameId } from '../types';
+import { DRAW_SHEET_GRADES, MIN_BIRTH_DATE, RegisterCollections, SEX_LABELS, SPORT_RANKS, drawSheetSex, field, fioOf, sexOf, weightOf } from '../register/profileRules';
+
+// Tournament application (0.4.0): disciplines of one entry and the same checks as the official draw sheet
+// («лист для жеребьёвки»: «Проверка заполнения», «Проверка пола», passport, weight category for sparring).
+// The server runs the same rules in GET /events/:id/draw-sheet/check; these are the offline mirror.
+
+/** Discipline codes of `event.entry.disciplines.set` (= draw-sheet columns), in the sheet's order. */
+export const DISCIPLINES = ['sparring', 'tul', 'power', 'special_technique', 'team_sparring', 'team_tul', 'team_power', 'team_special_technique', 'traditional'] as const;
+export type DisciplineCode = typeof DISCIPLINES[number];
+export const DISCIPLINE_LABELS: Record<DisciplineCode, string> = {
+  sparring: 'Масоги', tul: 'Туль', power: 'Сила', special_technique: 'Спецтехника',
+  team_sparring: 'Командные масоги', team_tul: 'Командный туль', team_power: 'Командная сила', team_special_technique: 'Командная спецтехника',
+  traditional: 'Традиционное',
+};
+export const isDiscipline = (value: unknown): value is DisciplineCode => (DISCIPLINES as readonly string[]).includes(asText(value));
+
+export type EntryDiscipline = { discipline: DisciplineCode; weightCategory: string; categoryId: string | number | null };
+/** Collections with the 0.4.0 snapshot collection. */
+export type EntryCollections = RegisterCollections & { entryDisciplines?: Entity[] };
+
+/** Entries the draw sheet leaves out (same exclusion as the server). */
+export const INACTIVE_ENTRY_STATUSES: readonly string[] = ['withdrawn', 'guardian_declined', 'declined', 'cancelled', 'rejected'];
+
+/** Entries of one event that go into the application, in a stable order. */
+export function applicationEntries(collections: Collections, eventId: unknown): Entity[] {
+  return (collections.eventEntries || []).filter(entry => sameId(entry.eventId ?? entry.event_id, eventId) && !INACTIVE_ENTRY_STATUSES.includes(asText(entry.status)));
+}
+
+/** Discipline rows of one entry (snapshot `entryDisciplines`, camelCase first). */
+export function entryDisciplines(collections: EntryCollections, entryId: unknown): EntryDiscipline[] {
+  return (collections.entryDisciplines || [])
+    .filter(row => sameId(row.entryId ?? row.entry_id, entryId) && isDiscipline(row.discipline))
+    .map(row => ({ discipline: row.discipline as DisciplineCode, weightCategory: field(row, 'weightCategory'), categoryId: (row.categoryId ?? row.category_id ?? null) as string | number | null }))
+    .sort((a, b) => DISCIPLINES.indexOf(a.discipline) - DISCIPLINES.indexOf(b.discipline));
+}
+
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/**
+ * What the judges' committee would reject, in plain Russian; [] when the row is ready. Same rules and wording as the
+ * server's check (backend services/drawSheet.js rowProblems) except the coach of the group, which only the server knows.
+ * An empty sport rank is not a problem: the sheet gets «НЕТ».
+ */
+export function entryProblems(athlete: Entity | undefined, grade: string, disciplines: readonly EntryDiscipline[], today: Date = new Date()): string[] {
+  if (!athlete) return ['Спортсмена нет в данных телефона: обновите данные'];
+  const problems: string[] = [];
+  const name = fioOf(athlete);
+  if (!name) problems.push('Не указаны фамилия и имя');
+  else if (name.split(/\s+/).length < 3) problems.push('ФИО неполное: нужны фамилия, имя и отчество');
+  if (!field(athlete, 'sportsPassportNo')) problems.push('Нет номера спортивного паспорта');
+  const sex = sexOf(athlete);
+  if (!sex) problems.push('Не указан пол');
+  else if (name) {
+    const bySheet = drawSheetSex(name);
+    if (bySheet && bySheet !== sex) problems.push(`Проверьте пол: по ФИО лист определит «${SEX_LABELS[bySheet]}»`);
+  }
+  const birth = /^\d{4}-\d{2}-\d{2}/.exec(field(athlete, 'birthDate'))?.[0] || '';
+  const fourYearsAgo = isoDay(new Date(today.getFullYear() - 4, today.getMonth(), today.getDate()));
+  if (!birth) problems.push('Нет даты рождения');
+  else if (birth < MIN_BIRTH_DATE) problems.push('Дата рождения раньше 01.01.1955');
+  else if (birth > fourYearsAgo) problems.push('Дата рождения: спортсмену меньше 4 лет');
+  const rank = field(athlete, 'sportRank');
+  if (rank && !(SPORT_RANKS as readonly string[]).includes(rank)) problems.push('Спортивная квалификация не из списка');
+  if (!grade) problems.push('Нет технической квалификации (гып/дан)');
+  else if (!DRAW_SHEET_GRADES.includes(grade)) problems.push(`Техническая квалификация «${grade}» не входит в список листа`);
+  if (!disciplines.length) problems.push('Не выбрана ни одна дисциплина');
+  if (disciplines.some(d => d.discipline === 'sparring' && !d.weightCategory.trim())) problems.push('Масоги: не указана весовая категория');
+  return problems;
+}
+
+// ---- weight categories ----
+export type WeightOption = { value: string; categoryId: string | number | null; limit: number | null; over: boolean };
+/** «-42 кг» / «до 42» / «42» → limit 42; «+65» / «свыше 65» → over 65; null limit when there is no number. */
+export function parseWeightCategory(value: string): { limit: number | null; over: boolean } {
+  const text = value.trim().toLowerCase();
+  const match = /(\d+(?:[.,]\d+)?)/.exec(text);
+  const limit = match ? Number(match[1].replace(',', '.')) : null;
+  return { limit, over: /^\+|свыше|св\.|более|больше/.test(text) };
+}
+/** Distinct sparring weight categories of the event (tkd_event_categories.weight_category), lightest first. */
+export function weightOptions(collections: Collections, eventId: unknown): WeightOption[] {
+  const seen = new Set<string>();
+  const options: WeightOption[] = [];
+  for (const row of collections.eventCategories || []) {
+    if (!sameId(row.eventId ?? row.event_id, eventId) || asText(row.discipline) !== 'sparring') continue;
+    const value = field(row, 'weightCategory');
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    options.push({ value, categoryId: row.id ?? null, ...parseWeightCategory(value) });
+  }
+  return options.sort((a, b) => (a.limit ?? Infinity) - (b.limit ?? Infinity) || Number(a.over) - Number(b.over));
+}
+/** The category for the athlete's last weight: the lightest «до» limit not below it, otherwise the open «+» one; '' when unknown. */
+export function suggestWeightCategory(weightKg: number | null, options: readonly WeightOption[]): string {
+  if (weightKg === null || !options.length) return '';
+  const upper = options.filter(o => !o.over && o.limit !== null && weightKg <= o.limit).sort((a, b) => a.limit! - b.limit!)[0];
+  if (upper) return upper.value;
+  const open = options.filter(o => o.over && o.limit !== null && weightKg > o.limit).sort((a, b) => b.limit! - a.limit!)[0];
+  return open ? open.value : '';
+}
+export function suggestForAthlete(athlete: Entity | undefined, options: readonly WeightOption[]): string {
+  return athlete ? suggestWeightCategory(weightOf(athlete), options) : '';
+}
+
+// ---- deadline ----
+/** True after the event's registration deadline (ISO instant, end of the day). */
+export function deadlinePassed(event: Entity | undefined, now: Date = new Date()): boolean {
+  const deadline = field(event, 'registrationDeadline');
+  if (!deadline) return false;
+  const at = new Date(deadline).getTime();
+  return Number.isFinite(at) && at < now.getTime();
+}
+export function canEditApplication(role: Role | string, event: Entity | undefined, now: Date = new Date()): boolean {
+  return role === 'federation_admin' || !deadlinePassed(event, now);
+}
+export const isLocalId = (value: unknown) => asText(value).startsWith('local:');
+
+// ---- command ----
+export type EntryForm = { disciplines: DisciplineCode[]; weightCategory: string; judge: boolean };
+export function entryFormOf(collections: EntryCollections, entry: Entity): EntryForm {
+  const rows = entryDisciplines(collections, entry.id);
+  return { disciplines: rows.map(r => r.discipline), weightCategory: rows.find(r => r.discipline === 'sparring')?.weightCategory || '', judge: entry.judge === true };
+}
+/** `event.entry.disciplines.set` for the outbox (entity = the entry, so its version travels as baseVersion). */
+export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { role: Role | string; event?: Entity; options?: readonly WeightOption[]; now?: Date }): CommandDraft {
+  if (isLocalId(entry.id)) return { ok: false, error: 'Заявка ещё не отправлена на сервер. Обновите данные и попробуйте снова.' };
+  if (!canEditApplication(context.role, context.event, context.now)) return { ok: false, error: 'Срок подачи заявок истёк. Изменить заявку может только администратор федерации.' };
+  const weight = form.weightCategory.trim();
+  const sparring = form.disciplines.includes('sparring');
+  if (sparring && !weight) return { ok: false, error: 'Для масоги укажите весовую категорию.' };
+  if (weight.length > 100) return { ok: false, error: 'Весовая категория слишком длинная.' };
+  const category = (context.options || []).find(o => o.value === weight);
+  const disciplines = DISCIPLINES.filter(code => form.disciplines.includes(code)).map(discipline => discipline === 'sparring'
+    ? { discipline, weightCategory: weight, ...(category?.categoryId != null && !isLocalId(category.categoryId) ? { categoryId: category.categoryId } : {}) }
+    : { discipline });
+  return { ok: true, type: 'event.entry.disciplines.set', payload: { entryId: entry.id, disciplines, judge: form.judge }, entity: entry };
+}
+
+// ---- server check (GET /api/mobile/events/:eventId/draw-sheet/check) ----
+export type DrawSheetCheckRow = { entryId: string; athleteId: string; fullName: string; problems: string[] };
+/** `eventProblems`: header problems of the sheet (venue, region, too many rows); optional in the contract. */
+export type DrawSheetCheck = { rows: DrawSheetCheckRow[]; ok: number; total: number; eventProblems: string[] };
+/** Accepts camelCase (contract) and snake_case keys. */
+export function normalizeDrawSheetCheck(raw: unknown): DrawSheetCheck {
+  const body = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const rows = (Array.isArray(body.rows) ? body.rows : []).map(item => {
+    const row = (item || {}) as Record<string, unknown>;
+    return {
+      entryId: asText(row.entryId ?? row.entry_id), athleteId: asText(row.athleteId ?? row.athlete_id), fullName: asText(row.fullName ?? row.full_name),
+      problems: Array.isArray(row.problems) ? row.problems.map(asText).filter(Boolean) : [],
+    };
+  });
+  const ok = Number(body.ok); const total = Number(body.total);
+  const eventProblems = Array.isArray(body.eventProblems ?? body.event_problems) ? (body.eventProblems ?? body.event_problems) as unknown[] : [];
+  return {
+    rows, ok: Number.isFinite(ok) ? ok : rows.filter(r => !r.problems.length).length, total: Number.isFinite(total) ? total : rows.length,
+    eventProblems: eventProblems.map(asText).filter(Boolean),
+  };
+}

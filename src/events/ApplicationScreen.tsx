@@ -1,0 +1,131 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { drawSheetCheck } from '../api';
+import { describeProblem } from '../errors';
+import { withSession } from '../EventTools';
+import { currentGrade, fioOf } from '../register/profileRules';
+import { shareXlsx } from '../reports';
+import { Role, asText, entityName, sameId } from '../types';
+import { Button, Chips, Empty, Notice, ScreenHeader, Section, colors, date, radius, space, type } from '../ui';
+import {
+  DISCIPLINE_LABELS, DrawSheetCheck, EntryCollections, applicationEntries, deadlinePassed, entryDisciplines, entryProblems, isLocalId, normalizeDrawSheetCheck,
+} from './entryRules';
+
+export type ApplicationScreenProps = {
+  eventId: string | number; collections: EntryCollections; role: Role; accent: string;
+  onBack: () => void;
+  /** Opens one athlete's application (route entryEditor). */
+  onOpenEntry: (entryId: string | number) => void;
+};
+
+const OFFLINE = 'Нет интернета. Проверка на сервере и лист жеребьёвки работают только с интернетом. Заявку можно заполнять и без него.';
+type Filter = 'all' | 'problems';
+
+/** «Заявка и лист жеребьёвки»: every athlete of the event's application with what the judges would reject, and the XLSX download. */
+export function ApplicationScreen({ eventId, collections, role, accent, onBack, onOpenEntry }: ApplicationScreenProps) {
+  const [filter, setFilter] = useState<Filter>('all');
+  const [server, setServer] = useState<DrawSheetCheck | null>(null);
+  const [busy, setBusy] = useState<'' | 'check' | 'download'>('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const event = (collections.events || []).find(row => sameId(row.id, eventId));
+
+  const rows = useMemo(() => applicationEntries(collections, eventId).map(entry => {
+    const athlete = (collections.athletes || []).find(row => sameId(row.id, entry.athleteId ?? entry.athlete_id));
+    const disciplines = entryDisciplines(collections, entry.id);
+    const grade = athlete ? currentGrade(collections, athlete.id) : '';
+    return {
+      entry, name: athlete ? fioOf(athlete) || entityName(athlete) : `Спортсмен № ${asText(entry.athleteId)}`,
+      disciplines, problems: entryProblems(athlete, grade, disciplines),
+      /** Changed on the phone after the server check: its answer may be stale for this row. */
+      pending: entry.pendingSync === true || athlete?.pendingSync === true,
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name, 'ru')), [collections, eventId]);
+
+  type Line = typeof rows[number];
+  /** Server-only problems of a row (e.g. no coach of the group); the shared rules are worded the same and shown once. */
+  const serverProblems = (row: Line) => row.pending ? [] : (server?.rows.find(item => sameId(item.entryId, row.entry.id))?.problems || []).filter(problem => !row.problems.includes(problem));
+  const hasProblems = (row: Line) => row.problems.length > 0 || serverProblems(row).length > 0;
+  const ready = rows.filter(row => !hasProblems(row)).length;
+  const visible = filter === 'problems' ? rows.filter(hasProblems) : rows;
+  const notSynced = isLocalId(eventId);
+
+  async function check() {
+    if (busy) return;
+    setBusy('check'); setError(''); setNotice('');
+    try {
+      const result = normalizeDrawSheetCheck(await withSession((base, token) => drawSheetCheck(base, token, eventId)));
+      setServer(result);
+      setNotice(`Сервер проверил заявку: готово ${result.ok} из ${result.total}.`);
+    } catch (e) { setError(problemText(e)); }
+    finally { setBusy(''); }
+  }
+  async function download() {
+    if (busy) return;
+    setBusy('download'); setError(''); setNotice('');
+    try {
+      await withSession((base, token) => shareXlsx(base, token, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet`, `draw-sheet-${eventId}`));
+    } catch (e) { setError(problemText(e)); }
+    finally { setBusy(''); }
+  }
+
+  if (!event) return <ScrollView style={s.screen} contentContainerStyle={s.content}>
+    <ScreenHeader title="Заявка и лист жеребьёвки" onBack={onBack} />
+    <Empty title="Турнир не найден" detail="Вернитесь назад и обновите данные." />
+  </ScrollView>;
+
+  const deadline = asText(event.registrationDeadline);
+  return <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+    <ScreenHeader title="Заявка и лист жеребьёвки" purpose={[entityName(event), deadline ? `заявки до ${date(deadline)}` : ''].filter(Boolean).join(', ')} onBack={onBack} />
+    {deadlinePassed(event) ? <Notice tone="warning" title="Срок подачи заявок истёк"
+      detail={role === 'federation_admin' ? 'Вы администратор федерации и можете менять заявку.' : 'Заявку можно посмотреть и скачать, но изменить её может только администратор федерации.'} /> : null}
+
+    <Text testID="application-ready" style={s.counter}>Готово {ready} из {rows.length}</Text>
+    <Button testID="application-download" title={busy === 'download' ? 'Готовим файл…' : 'Скачать лист жеребьёвки'} icon="report" large accent={accent}
+      disabled={!!busy || notSynced || !rows.length} onPress={() => void download()} accessibilityHint="Файл Excel для судейской коллегии. Нужен интернет." />
+    {rows.length && ready < rows.length ? <Text style={s.help}>У части спортсменов не всё заполнено: в листе останутся пустые ячейки, судьи могут не принять такую заявку.</Text> : null}
+    <Button testID="application-check" title={busy === 'check' ? 'Проверяем…' : 'Проверить на сервере'} kind="outline" icon="check" accent={accent}
+      disabled={!!busy || notSynced} onPress={() => void check()} />
+    {notSynced ? <Text style={s.help}>Турнир ещё не отправлен на сервер. Проверка и файл станут доступны после отправки.</Text> : null}
+    {notice ? <Notice tone="success" title={notice} /> : null}
+    {server?.eventProblems.length ? <Notice tone="warning" title="Поправьте сведения о турнире" detail={server.eventProblems.join('; ')} /> : null}
+    {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
+
+    <Section title="Спортсмены в заявке" count={rows.length} hint={rows.length ? 'Нажмите на спортсмена, чтобы выбрать дисциплины и весовую категорию.' : undefined}>
+      {rows.length ? <Chips<Filter> value={filter} onChange={setFilter}
+        items={[{ value: 'all', label: `Все (${rows.length})`, testID: 'application-filter-all' }, { value: 'problems', label: `С ошибками (${rows.length - ready})`, testID: 'application-filter-problems' }]} /> : null}
+      {!rows.length ? <Empty title="В заявке пока нет спортсменов" detail="Добавьте спортсменов на вкладке «Турниры» кнопкой «Добавить спортсмена в заявку»." />
+        : !visible.length ? <Text style={s.help}>Ошибок нет: все спортсмены готовы.</Text>
+        : visible.map(row => {
+          const fromServer = serverProblems(row);
+          const ok = !hasProblems(row);
+          const disciplines = row.disciplines.map(d => d.discipline === 'sparring' && d.weightCategory ? `${DISCIPLINE_LABELS[d.discipline]} (${d.weightCategory})` : DISCIPLINE_LABELS[d.discipline]);
+          if (row.entry.judge === true) disciplines.push('судья');
+          return <Pressable key={asText(row.entry.id)} testID={`entry-row-${asText(row.entry.id)}`} accessibilityRole="button" accessibilityHint="Открыть заявку спортсмена"
+            onPress={() => onOpenEntry(row.entry.id)} style={({ pressed }) => [s.row, pressed && { backgroundColor: colors.page }]}>
+            <Text style={s.name}>{row.name}</Text>
+            <Text style={s.help}>{disciplines.length ? disciplines.join(', ') : 'дисциплины не выбраны'}{row.entry.pendingSync === true ? ' · ждёт отправки' : ''}</Text>
+            {ok ? <Text style={s.ok}>Готово</Text> : null}
+            {row.problems.map(problem => <Text key={problem} style={s.problem}>• {problem}</Text>)}
+            {fromServer.map(problem => <Text key={`server:${problem}`} style={s.problem}>• {problem} (проверка сервера)</Text>)}
+          </Pressable>;
+        })}
+    </Section>
+  </ScrollView>;
+}
+
+function problemText(error: unknown): string {
+  if ((error as { status?: unknown } | null)?.status === 404) return 'Сервер пока не умеет формировать лист жеребьёвки. Попробуйте позже или сообщите администратору.';
+  return describeProblem(error, OFFLINE).message;
+}
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.page },
+  content: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 40, gap: space.s },
+  counter: { fontSize: type.title, fontWeight: '800', color: colors.ink, marginTop: space.s },
+  row: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, padding: space.m, marginVertical: 4, backgroundColor: colors.card, minHeight: 48 },
+  name: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
+  ok: { color: colors.success, fontSize: type.small, fontWeight: '700', marginTop: 2 },
+  problem: { color: colors.danger, fontSize: type.small, lineHeight: 20 },
+  help: { fontSize: type.small, color: colors.muted, lineHeight: 20 },
+});

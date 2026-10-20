@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { athleteStatus } from '../athletes/athleteStats';
 import { EventTools } from '../EventTools';
+import { useNavigation } from '../navigation';
 import type { AppData } from '../sync';
 import { asText, Entity, entityName, sameId } from '../types';
 import { blockStyles, Button, Card, colors, date, disciplineLabel, Empty, id, radius, Row, ScreenHeader, Section, space, touch, type, useUiTheme } from '../ui';
@@ -25,6 +26,7 @@ const noop = () => {};
 /** «Турниры»: competitions (entries, performances, results, files) and summer camps. */
 export function EventsScreen({ data, add, openForm, invite, selectedCompetition, onSelectCompetition, selectedCamp, onSelectCamp }: Props) {
   const { accent } = useUiTheme();
+  const nav = useNavigation();
   const collections = data.collections;
   const athletes = collections.athletes || [];
   const applications = collections.eventEntries || [];
@@ -58,6 +60,8 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
     {selectedEventEntity ? <Card style={s.eventCard}>
       <Text accessibilityRole="header" style={s.eventTitle}>{entityName(selectedEventEntity)}</Text>
       <Text style={blockStyles.help}>Путь заявки: родитель подтверждает участие, затем тренер проверяет заявку.</Text>
+      <Button testID={`application-open-${id(selectedEventEntity)}`} title="Заявка и лист жеребьёвки" icon="report" accessibilityHint="Дисциплины, весовые категории, проверка и файл для судей"
+        onPress={() => nav.navigate({ name: 'application', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} />
 
       <Section title="Ждут ответа или проверки" count={waiting.length}>
         {waiting.length ? waiting.map(a => <View key={id(a)} style={s.entry}>
@@ -78,7 +82,7 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
         {relatedPerformances.map(p => <Row key={id(p)} title={asText(p.category) || disciplineLabel(p.discipline) || 'Выступление'} subtitle={[disciplineLabel(p.discipline), p.dojang ? `доянг ${asText(p.dojang)}` : ''].filter(Boolean).join(', ')} right={p.placing ? `${asText(p.placing)} место` : 'Записать итог'} rightIsAction={!p.placing} onPress={() => openForm('result', { performanceId: id(p), placing: asText(p.placing), award: asText(p.award) })} />)}
       </Section> : null}
 
-      <EventTools event={selectedEventEntity} accent={accent} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
+      <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
 
       <AddAthletes title="Добавить спортсмена в заявку" candidates={athletes.filter(a => athleteStatus(a) === 'active' && !eventApplications.some(e => sameId(e.athleteId, a.id)))} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />
     </Card> : null}

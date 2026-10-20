@@ -9,21 +9,28 @@ import { Entity, asText } from './types';
 import { foregroundOn } from './theme';
 import { Button, Chips, Field, Notice, Section, UiThemeProvider, colors, dateInputError, dateInputToIso, fallbackSecondary, isoToDateInput, maskDateInput, radius, touch, type } from './ui';
 
-type EventUpdate = { eventId: string | number; title: string; location: string; organizer: string; description: string; registrationDeadline: string | null; paymentRequired: boolean };
+type EventUpdate = { eventId: string | number; title: string; location: string; organizer: string; description: string; registrationDeadline: string | null; paymentRequired: boolean;
+  /** Draw-sheet header (0.4.0); sent only by federation administrators. */
+  region?: string | null; department?: string | null; drawSheetTitle?: string | null };
 
-async function exportFile(path: string, label: string): Promise<void> {
+/** Runs a REST call with the saved session; on 401 renews the token once and repeats it. */
+export async function withSession<T>(call: (base: string, token: string) => Promise<T>): Promise<T> {
   const session = await getSession();
   if (!session) throw new Error('Войдите в приложение снова');
-  try { await shareXlsx(session.base, session.token, path, label); }
+  try { return await call(session.base, session.token); }
   catch (error) {
     if ((error as Error & { status?: number }).status !== 401 || !session.refreshToken) throw error;
     const renewed = await refreshToken(session.base, session.refreshToken);
     await saveSession(session.base, renewed.token);
-    await shareXlsx(session.base, renewed.token, path, label);
+    return call(session.base, renewed.token);
   }
 }
 
-export function EventTools({ event, accent, onUpdate }: { event: Entity; accent: string; onUpdate: (payload: EventUpdate) => Promise<void> }) {
+function exportFile(path: string, label: string): Promise<void> {
+  return withSession((base, token) => shareXlsx(base, token, path, label));
+}
+
+export function EventTools({ event, accent, onUpdate, isAdmin = false }: { event: Entity; accent: string; onUpdate: (payload: EventUpdate) => Promise<void>; isAdmin?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
@@ -31,9 +38,13 @@ export function EventTools({ event, accent, onUpdate }: { event: Entity; accent:
   const [description, setDescription] = useState('');
   const [deadline, setDeadline] = useState('');
   const [paymentRequired, setPaymentRequired] = useState(false);
+  const [region, setRegion] = useState('');
+  const [department, setDepartment] = useState('');
+  const [drawSheetTitle, setDrawSheetTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
+    setRegion(asText(event.region)); setDepartment(asText(event.department)); setDrawSheetTitle(asText(event.drawSheetTitle));
     setTitle(asText(event.title)); setLocation(asText(event.location)); setOrganizer(asText(event.organizer));
     setDescription(asText(event.description));
     setDeadline(isoToDateInput(event.registrationDeadline));
@@ -46,7 +57,8 @@ export function EventTools({ event, accent, onUpdate }: { event: Entity; accent:
     if (title.trim().length < 2 || deadlineIso === null) { setError('Проверьте название и срок подачи заявок: дата пишется как ДД.ММ.ГГГГ, например 15.11.2026.'); return; }
     setBusy(true); setError('');
     try {
-      await onUpdate({ eventId: event.id, title: title.trim(), location: location.trim(), organizer: organizer.trim(), description: description.trim(), registrationDeadline: deadlineIso || null, paymentRequired });
+      await onUpdate({ eventId: event.id, title: title.trim(), location: location.trim(), organizer: organizer.trim(), description: description.trim(), registrationDeadline: deadlineIso || null, paymentRequired,
+        ...(isAdmin ? { region: region.trim() || null, department: department.trim() || null, drawSheetTitle: drawSheetTitle.trim() || null } : {}) });
       setEditing(false);
     } catch (e) { setError(asText((e as Error).message)); }
     finally { setBusy(false); }
@@ -68,6 +80,11 @@ export function EventTools({ event, accent, onUpdate }: { event: Entity; accent:
       <Field label="Организатор" value={organizer} onChangeText={setOrganizer} />
       <Field label="Принимаем заявки до" value={deadline} onChangeText={text => setDeadline(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="15.11.2026" error={deadline.trim() && dateInputToIso(deadline) === null ? dateInputError : undefined} hint="День.месяц.год, например 15.11.2026. Если срока нет, оставьте пустым." />
       <Field label="Описание" value={description} onChangeText={setDescription} multiline />
+      {isAdmin ? <>
+        <Field testID="event-draw-title" label="Название для листа жеребьёвки" value={drawSheetTitle} onChangeText={setDrawSheetTitle} maxLength={255} hint="Если пусто, в лист попадёт название турнира." />
+        <Field testID="event-region" label="Регион" value={region} onChangeText={setRegion} maxLength={255} placeholder="Республика Мордовия" hint="Пишется в шапке листа жеребьёвки." />
+        <Field testID="event-department" label="Ведомство по умолчанию" value={department} onChangeText={setDepartment} maxLength={255} placeholder="СамФСО" hint="Для спортсменов, у которых ведомство не указано в профиле." />
+      </> : null}
       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: paymentRequired }} onPress={() => setPaymentRequired(!paymentRequired)} style={s.checkbox}>
         <View style={[s.box, paymentRequired && { backgroundColor: accent, borderColor: accent }]}>{paymentRequired ? <Text style={[s.tick, { color: foregroundOn(accent) }]}>✓</Text> : null}</View>
         <Text style={s.checkboxText}>Оплата обязательна: без неё спортсмен не попадёт в рабочий список</Text>

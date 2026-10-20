@@ -112,6 +112,17 @@ export function projectPending(collections: Collections, commands: Command[], lo
       const resolved = resolveReferences(command, lookup);
       const entry: Entity = { ...(resolved || command).payload, id: localIdFor(command.id), status: 'queued', pendingSync: true };
       projected.eventEntries = [...(projected.eventEntries || []), entry];
+    } else if (command.type === 'event.entry.disciplines.set') {
+      // Replaces the entry's discipline set at once (application list, draw-sheet checks); the snapshot replaces it after sync.
+      const entryId = command.payload.entryId ?? command.entityId;
+      if (entryId == null) continue;
+      const list = Array.isArray(command.payload.disciplines) ? command.payload.disciplines as Array<Record<string, unknown>> : [];
+      const others = (projected.entryDisciplines || []).filter(row => !sameId(row.entryId ?? row.entry_id, entryId));
+      projected.entryDisciplines = [...others, ...list.map(item => ({
+        id: `${entryId}:${item.discipline}`, entryId, discipline: item.discipline, weightCategory: item.weightCategory ?? null, categoryId: item.categoryId ?? null, pendingSync: true,
+      }))];
+      const judge = typeof command.payload.judge === 'boolean' ? { judge: command.payload.judge } : {};
+      projected.eventEntries = (projected.eventEntries || []).map(entry => sameId(entry.id, entryId) ? { ...entry, ...judge, pendingSync: true } : entry);
     } else if (command.type === 'monthly.payment' || command.type === 'charge.settle') {
       // Money taken offline counts at once (card, payments tab, outstanding sum); the server's receipt replaces it after sync.
       const amount = Number(command.payload.amountKopecks);

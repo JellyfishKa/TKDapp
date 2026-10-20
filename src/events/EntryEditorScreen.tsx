@@ -1,0 +1,117 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { OnCommand, useCommandRunner } from '../athletes/athleteUi';
+import { completeness, currentGrade, fioOf, missingText, weightOf } from '../register/profileRules';
+import { foregroundOn } from '../theme';
+import { Entity, Role, asText, entityName, sameId } from '../types';
+import { Button, Chips, Empty, Field, Notice, ScreenHeader, Section, colors, date, radius, space, touch, type } from '../ui';
+import {
+  DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode, EntryCollections, EntryForm, buildDisciplinesSet, canEditApplication, deadlinePassed,
+  entryFormOf, entryProblems, isLocalId, suggestForAthlete, weightOptions,
+} from './entryRules';
+
+export type EntryEditorProps = {
+  entryId: string | number; collections: EntryCollections; role: Role; accent: string;
+  onCommand: OnCommand; onBack: () => void;
+  /** «Заполнить профиль»: the athlete's register profile (route athleteProfile). */
+  onOpenProfile: (athleteId: string | number) => void;
+};
+
+/** One athlete in a tournament application: disciplines, weight category for масоги, judging. Saved through the outbox. */
+export function EntryEditorScreen({ entryId, collections, role, accent, onCommand, onBack, onOpenProfile }: EntryEditorProps) {
+  const entry = (collections.eventEntries || []).find(row => sameId(row.id, entryId));
+  const event = (collections.events || []).find(row => sameId(row.id, entry?.eventId ?? entry?.event_id));
+  const athlete = (collections.athletes || []).find(row => sameId(row.id, entry?.athleteId ?? entry?.athlete_id));
+  const [form, setForm] = useState<EntryForm>(() => entry ? entryFormOf(collections, entry) : { disciplines: [], weightCategory: '', judge: false });
+  const [notice, setNotice] = useState('');
+  const { busy, error, setError, run } = useCommandRunner(onCommand);
+  const options = useMemo(() => weightOptions(collections, event?.id), [collections, event?.id]);
+
+  if (!entry) return <ScrollView style={s.screen} contentContainerStyle={s.content}>
+    <ScreenHeader title="Заявка" onBack={onBack} />
+    <Empty title="Заявка не найдена" detail="Возможно, её удалили на сервере. Вернитесь назад и обновите данные." />
+  </ScrollView>;
+
+  const grade = athlete ? currentGrade(collections, athlete.id) : '';
+  const check = athlete ? completeness(athlete, grade) : null;
+  const sparring = form.disciplines.includes('sparring');
+  const problems = entryProblems(athlete, grade, form.disciplines.map(discipline => ({ discipline, weightCategory: discipline === 'sparring' ? form.weightCategory : '', categoryId: null })));
+  const suggestion = suggestForAthlete(athlete, options);
+  const weight = athlete ? weightOf(athlete) : null;
+  const editable = canEditApplication(role, event);
+  const local = isLocalId(entry.id);
+  const name = athlete ? fioOf(athlete) || entityName(athlete) : `Спортсмен № ${asText(entry.athleteId)}`;
+
+  const change = (next: Partial<EntryForm>) => { setNotice(''); setError(''); setForm(prev => ({ ...prev, ...next })); };
+  const toggle = (code: DisciplineCode) => change({ disciplines: form.disciplines.includes(code) ? form.disciplines.filter(item => item !== code) : [...form.disciplines, code] });
+  async function save() {
+    if (await run([buildDisciplinesSet(entry!, form, { role, event, options })])) setNotice('Сохранено на телефоне. Отправится на сервер, когда будет интернет.');
+  }
+
+  return <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+    <ScreenHeader title={name} purpose={event ? `Заявка на «${entityName(event)}»` : 'Заявка на турнир'} onBack={onBack} />
+    {check ? check.complete
+      ? <Notice tone="success" title="Профиль заполнен для листа жеребьёвки" detail={check.warnings.join('; ') || undefined} />
+      : <Notice tone="warning" title={missingText(check.missing)} detail={check.warnings.join('; ') || undefined} />
+      : <Notice tone="warning" title="Спортсмена нет в данных телефона" detail="Обновите данные, потянув экран вниз на главной." />}
+    {athlete ? <Button testID="entry-open-profile" kind="outline" accent={accent} title="Заполнить профиль" accessibilityHint="Паспорт, ФИО, пол, разряд, вес и аттестации" onPress={() => onOpenProfile(athlete.id)} /> : null}
+    {!editable ? <Notice tone="warning" title="Срок подачи заявок истёк" detail={`Заявки принимались до ${date(asText(event?.registrationDeadline))}. Изменить заявку может только администратор федерации.`} />
+      : deadlinePassed(event) ? <Notice tone="info" title="Срок подачи заявок истёк" detail="Вы администратор федерации и можете изменить заявку." /> : null}
+    {local ? <Notice tone="info" title="Заявка ещё не на сервере" detail="Дисциплины можно выбрать, когда заявка отправится. Обновите данные при интернете." /> : null}
+    {entry.pendingSync === true ? <Notice tone="info" title="Изменения ждут отправки на сервер" /> : null}
+
+    <Section title="Дисциплины" hint="Нажмите, чтобы выбрать или снять. Можно выбрать несколько.">
+      <View style={s.wrap}>
+        {DISCIPLINES.map(code => {
+          const chosen = form.disciplines.includes(code);
+          return <Pressable key={code} testID={`entry-discipline-${code}`} accessibilityRole="checkbox" accessibilityState={{ checked: chosen, disabled: !editable }} disabled={!editable}
+            onPress={() => toggle(code)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }, !editable && s.disabled]}>
+            <Text style={[s.chipText, chosen && { color: foregroundOn(accent) }]}>{chosen ? '✓ ' : ''}{DISCIPLINE_LABELS[code]}</Text>
+          </Pressable>;
+        })}
+      </View>
+    </Section>
+
+    {sparring ? <Section title="Весовая категория для масоги" hint={weight !== null ? `Последний вес спортсмена: ${String(weight).replace('.', ',')} кг.` : 'Вес спортсмена не записан. Его можно указать в профиле.'}>
+      {editable && options.length ? <Chips label="Категории турнира" value={options.some(o => o.value === form.weightCategory) ? form.weightCategory : ''} onChange={value => change({ weightCategory: value })}
+        items={options.map(o => ({ value: o.value, label: o.value, testID: `entry-weight-option-${o.value}` }))} /> : null}
+      {editable ? <Field testID="entry-weight-input" label="Весовая категория" value={form.weightCategory} onChangeText={value => change({ weightCategory: value })} maxLength={100}
+        placeholder="например, -42 кг" hint={options.length ? 'Выберите категорию выше или впишите свою.' : 'У турнира нет списка категорий — впишите категорию из положения.'} />
+        : <Text style={s.strong}>{form.weightCategory || 'не указана'}</Text>}
+      {editable && suggestion && suggestion !== form.weightCategory
+        ? <Button testID="entry-weight-suggest" kind="quiet" accent={accent} title={`По весу подходит «${suggestion}». Выбрать`} onPress={() => change({ weightCategory: suggestion })} />
+        : null}
+    </Section> : null}
+
+    <Section title="Судейство">
+      <Pressable testID="entry-judge-toggle" accessibilityRole="checkbox" accessibilityState={{ checked: form.judge, disabled: !editable }} disabled={!editable}
+        onPress={() => change({ judge: !form.judge })} style={[s.checkbox, !editable && s.disabled]}>
+        <View style={[s.box, form.judge && { backgroundColor: accent, borderColor: accent }]}>{form.judge ? <Text style={[s.tick, { color: foregroundOn(accent) }]}>✓</Text> : null}</View>
+        <Text style={s.checkboxText}>Судья: спортсмен участвует в судействе турнира</Text>
+      </Pressable>
+    </Section>
+
+    {problems.length
+      ? <Notice tone="warning" title="Что поправить для листа жеребьёвки" detail={problems.join('; ')} />
+      : <Notice tone="success" title="Готово для листа жеребьёвки" />}
+    {notice ? <Notice tone="success" title={notice} /> : null}
+    {error ? <Notice tone="error" title={error} /> : null}
+    {editable ? <Button testID="entry-save" title={busy ? 'Сохраняем…' : 'Сохранить заявку'} large accent={accent} disabled={busy || local} onPress={() => void save()} /> : null}
+    <Text style={s.help}>Сохранить можно и без интернета: заявка уйдёт на сервер позже.</Text>
+  </ScrollView>;
+}
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.page },
+  content: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 40, gap: space.s },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s, marginTop: space.s },
+  chip: { minHeight: touch, justifyContent: 'center', borderWidth: 1.5, borderColor: colors.lineStrong, backgroundColor: colors.card, borderRadius: radius.pill, paddingHorizontal: 16 },
+  chipText: { color: colors.ink, fontSize: type.body, fontWeight: '600' },
+  disabled: { opacity: 0.5 },
+  checkbox: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: touch, paddingVertical: 8 },
+  box: { width: 28, height: 28, borderRadius: radius.s, borderWidth: 2, borderColor: colors.lineStrong, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  tick: { fontWeight: '800', fontSize: type.body },
+  checkboxText: { flex: 1, color: colors.ink, fontSize: type.body },
+  strong: { fontSize: type.body, color: colors.ink, fontWeight: '700' },
+  help: { fontSize: type.small, color: colors.muted, lineHeight: 20 },
+});

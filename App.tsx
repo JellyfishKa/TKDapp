@@ -30,13 +30,15 @@ import { AcceptPaymentScreen } from './src/screens/AcceptPaymentScreen';
 import { EquipmentSaleScreen } from './src/screens/EquipmentSaleScreen';
 import { AthleteProfileForm } from './src/register/AthleteProfileForm';
 import { RegisterScreen } from './src/register/RegisterScreen';
+import { ApplicationScreen } from './src/events/ApplicationScreen';
+import { EntryEditorScreen } from './src/events/EntryEditorScreen';
 import { AppUpdateBanner } from './src/AppUpdateBanner';
 import { AppVersionAdmin } from './src/AppVersionAdmin';
 import { selectAttendance } from './src/screens/model';
 import type { FormInit, FormKind } from './src/screens/shared';
 
 /** Route screens that bring their own ScrollView and header; the overlay must not wrap them in another one. */
-const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile']);
+const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'entryEditor']);
 /** The silent sync after taps waits this long after the last tap, so a burst of taps is sent in one sync. */
 const SILENT_REFRESH_DELAY_MS = 1800;
 /** Message shown (and thrown to the caller) when a change could not be written to the phone's database. */
@@ -336,6 +338,10 @@ function AppContent() {
         const athlete = (data.collections.athletes || []).find(row => sameId(row.id, route.athleteId));
         return athlete ? <AthleteProfileForm key={String(route.athleteId)} athlete={athlete} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} staffId={data.staff.id} onBack={nav.back} /> : null;
       }
+      case 'application': return <ApplicationScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} role={data.staff.role} accent={accent} onBack={nav.back}
+        onOpenEntry={entryId => nav.navigate({ name: 'entryEditor', entryId })} />;
+      case 'entryEditor': return <EntryEditorScreen key={String(route.entryId)} entryId={route.entryId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
+        onOpenProfile={athleteId => nav.navigate({ name: 'athleteProfile', athleteId })} />;
       case 'appVersionAdmin': return <AppVersionAdmin base={server} onBack={nav.back} />;
       default: return null;
     }
