@@ -101,18 +101,24 @@ export function setCancelled(lessons: Entity[], matches: (lesson: Entity) => boo
     : { ...lesson, cancelled: true, cancelledBy: actor?.id ?? null, cancelledByName: actor?.fullName ?? null, cancelReason: reason, cancelPending: true });
 }
 
-/** A day off cancels this lesson: inside it, not cancelled yet, not conducted, no attendance marks (server: cancelDayOffLessons). */
-function cancelledByDayOff(collections: Collections, dayOff: Entity, lesson: Entity, marked: ReadonlySet<string>): boolean {
-  return !isCancelled(lesson) && !isConducted(lesson) && !marked.has(asText(lesson.id)) && dayOffCovers(collections, dayOff, lesson);
+/**
+ * A day off cancels this lesson: inside it, not started yet (a lesson a coach already held offline is never cancelled),
+ * not cancelled yet, not conducted, no attendance marks (server: cancelDayOffLessons).
+ */
+function cancelledByDayOff(collections: Collections, dayOff: Entity, lesson: Entity, marked: ReadonlySet<string>, now: number): boolean {
+  const start = Date.parse(asText(lesson.startsAt));
+  return Number.isFinite(start) && start > now && !isCancelled(lesson) && !isConducted(lesson) && !marked.has(asText(lesson.id))
+    && dayOffCovers(collections, dayOff, lesson);
 }
 /** Lessons a new (or changed) day off would cancel, for «Будут отменены занятия: N». */
-export function lessonsToCancel(collections: Collections, dayOff: Entity): Entity[] {
+export function lessonsToCancel(collections: Collections, dayOff: Entity, now = Date.now()): Entity[] {
   const marked = markedLessonIds(collections.attendance);
-  return (collections.lessons || []).filter(lesson => cancelledByDayOff(collections, dayOff, lesson, marked));
+  return (collections.lessons || []).filter(lesson => cancelledByDayOff(collections, dayOff, lesson, marked, now));
 }
 function cancelInside(collections: Collections, lessons: Entity[], dayOff: Entity, actor?: Staff, only?: Set<Entity>): Entity[] {
   const marked = markedLessonIds(collections.attendance);
-  return setCancelled(lessons, lesson => (!only || only.has(lesson)) && cancelledByDayOff(collections, dayOff, lesson, marked), asText(dayOff.title), actor);
+  const now = Date.now();
+  return setCancelled(lessons, lesson => (!only || only.has(lesson)) && cancelledByDayOff(collections, dayOff, lesson, marked, now), asText(dayOff.title), actor);
 }
 /** Lessons the day off cancelled come back; those inside another active day off are cancelled by that one (server: restoreDayOffLessons). */
 function restoreInside(collections: Collections, lessons: Entity[], dayOff: Entity, actor?: Staff): Entity[] {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { projectPending } from '../offlineQueue';
 import { lessonTallies } from '../lessonRules';
 import { Collections, Command, Staff } from '../types';
@@ -71,7 +71,10 @@ describe('offline projection of lesson.cancel / lesson.restore', () => {
 });
 
 describe('days off', () => {
-  const wide = { id: 40, clubId: null, dateFrom: '2026-12-31', dateTo: '2027-01-08', title: 'Новогодние каникулы', archivedAt: null, version: 1 };
+  // Day offs cancel only lessons that have not started yet: the fixtures (31.12.2026 – 02.01.2027) are in the future.
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 9, 20, 12)); });
+  afterEach(() => { vi.useRealTimers(); });
+  const wide ={ id: 40, clubId: null, dateFrom: '2026-12-31', dateTo: '2027-01-08', title: 'Новогодние каникулы', archivedAt: null, version: 1 };
   const north = { ...wide, id: 41, clubId: 3, title: 'Каникулы Север' };
 
   it('covers lessons by local date and club; federation-wide covers every club', () => {
@@ -80,6 +83,19 @@ describe('days off', () => {
     expect(c.lessons!.map(lesson => dayOffCovers(c, north, lesson))).toEqual([true, true, false, false, true]);
     // Not conducted, without marks, not cancelled yet.
     expect(lessonsToCancel(c, wide).map(lesson => lesson.id)).toEqual([1, 2, 3]);
+  });
+
+  it('never cancels a lesson that has already started (it may have been held offline), like the server', () => {
+    const c = base();
+    // 31.12 at 19:00: lessons 1 and 3 (31.12, 18:00) have started; lesson 2 (02.01) has not.
+    expect(lessonsToCancel(c, wide, Date.parse(at(12, 31, 19))).map(lesson => lesson.id)).toEqual([2]);
+    expect(lessonsToCancel(c, wide, Date.parse(at(12, 31, 17))).map(lesson => lesson.id)).toEqual([1, 2, 3]);
+  });
+
+  it('dayoff.create offline leaves lessons that have already started alone', () => {
+    vi.setSystemTime(new Date(at(12, 31, 19)));
+    const projected = projectPending(base(), [command('dayoff.create', { clubId: null, dateFrom: '2026-12-31', dateTo: '2027-01-08', title: 'Каникулы' }, 'c2')], () => null, coach);
+    expect(projected.lessons!.filter(isCancelled).map(lesson => lesson.id)).toEqual([2]);
   });
 
   it('validates the form like the server', () => {
