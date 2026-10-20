@@ -17,6 +17,8 @@ import { equipmentPurchases, isEquipmentCharge } from '../equipmentSales';
 import { Btn, Chip, Field, OnCommand, Section, colors, confirmAction, ui, useCommandRunner } from './athleteUi';
 import { currentGrade, field } from '../register/profileRules';
 import { athleteResults } from '../events/resultRules';
+import { AnonymizeBlock, ConsentBlock } from '../consents/ConsentBlock';
+import { isAnonymized } from '../consents/consentRules';
 
 export type AthleteCardProps = {
   athleteId: string | number; collections: Collections; role: Role; accent: string;
@@ -234,6 +236,8 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
           : <Text style={ui.help}>Семья не указана.</Text>}
       </Section>
 
+      <ConsentBlock athlete={athlete} collections={collections} role={role} accent={accent} onCommand={onCommand} former={former} />
+
       {mode === 'details' ? <Section title="Изменить данные">
         <Field label="Фамилия и имя" value={name} onChangeText={setName} autoCapitalize="words" />
         <Field label="Дата рождения (ДД.ММ.ГГГГ)" value={birth} onChangeText={text => setBirth(maskDateInput(text))} keyboardType="numbers-and-punctuation" placeholder="05.03.2015" maxLength={10} />
@@ -246,8 +250,9 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
         <Btn testID="athlete-details-save" kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Сохранить'} disabled={busy} onPress={() => void saveDetails()} />
         <Btn kind="quiet" accent={accent} title="Отмена" onPress={() => { setError(''); setMode('view'); }} />
       </Section> : null}
-      {editor && mode !== 'details' ? <Btn testID="athlete-details-edit" accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
+      {editor && mode !== 'details' && !isAnonymized(athlete) ? <Btn testID="athlete-details-edit" accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
       {editor && pending ? <Text style={ui.help}>Предыдущее изменение ещё не отправлено. Изменить данные или зал снова можно, когда оно уйдёт на сервер.</Text> : null}
       {!editor ? <Text style={ui.help}>Данные спортсмена меняет руководитель клуба или администратор.</Text> : null}
+      {mode === 'view' ? <AnonymizeBlock athlete={athlete} role={role} accent={accent} onCommand={onCommand} /> : null}
     </ScrollView></View>;
 }
