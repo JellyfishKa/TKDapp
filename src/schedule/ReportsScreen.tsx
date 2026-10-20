@@ -4,6 +4,9 @@ import { foregroundOn, readableAccent } from '../theme';
 import { ScreenHeader, dayShort, time } from '../ui';
 import { Collections, Role } from '../types';
 import { GroupReport, LessonLine, buildMonthReport, monthKey, monthLabel, reportMonths, reportText, shiftMonth } from './reports';
+import { XlsxReport, reportClubs, reportGroups, xlsxProblemText, xlsxReportLabel, xlsxReportPath } from './excelReports';
+import { shareXlsx } from '../reports';
+import { withSession } from '../EventTools';
 
 export type ReportsScreenProps = { collections: Collections; role: Role; staffId: string | number; accent: string; onBack: () => void };
 
@@ -29,6 +32,13 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
   const [view, setView] = useState<'groups' | 'coaches'>('groups');
   const [openGroup, setOpenGroup] = useState('');
   const [shareError, setShareError] = useState('');
+  // «Скачать в Excel»: club / group filters ('' = all) and the report being prepared.
+  const [clubId, setClubId] = useState('');
+  const [groupId, setGroupId] = useState('');
+  const [xlsxBusy, setXlsxBusy] = useState<XlsxReport | ''>('');
+  const [xlsxError, setXlsxError] = useState('');
+  const clubs = useMemo(() => reportClubs(collections), [collections]);
+  const groups = useMemo(() => reportGroups(collections, clubId), [collections, clubId]);
   const report = useMemo(() => buildMonthReport(collections, month, { substitutionsKnown: !coach, onlyStaffId: coach ? staffId : undefined }), [collections, month, coach, staffId]);
   const link = readableAccent(accent);
   const onAccent = foregroundOn(accent);
@@ -42,6 +52,19 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
     try { await Share.share({ message: reportText(report) }); }
     catch { setShareError('Не удалось открыть отправку. Попробуйте ещё раз.'); }
   }
+
+  async function downloadExcel(kind: XlsxReport) {
+    if (xlsxBusy) return;
+    setXlsxBusy(kind); setXlsxError('');
+    try { await withSession((base, token) => shareXlsx(base, token, xlsxReportPath(kind, { month, clubId, groupId }), xlsxReportLabel(kind, month))); }
+    catch (error) { setXlsxError(xlsxProblemText(error)); }
+    finally { setXlsxBusy(''); }
+  }
+  const excelButton = (kind: XlsxReport, title: string) => <Pressable key={kind} testID={`report-xlsx-${kind}`} accessibilityRole="button"
+    accessibilityHint="Файл Excel готовит сервер. Нужен интернет." disabled={!!xlsxBusy} onPress={() => void downloadExcel(kind)}
+    style={[s.button, s.outline, { borderColor: accent }, !!xlsxBusy && xlsxBusy !== kind && s.disabled]}>
+    <Text style={[s.buttonText, { color: link }]}>{xlsxBusy === kind ? 'Готовим файл…' : title}</Text>
+  </Pressable>;
 
   function group(item: GroupReport) {
     const open = openGroup === item.groupId;
@@ -117,6 +140,21 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
     <Pressable accessibilityRole="button" onPress={() => void share()} style={[s.button, { backgroundColor: accent }]}><Text style={[s.buttonText, { color: onAccent }]}>Поделиться отчётом</Text></Pressable>
     <Text style={s.help}>Отчёт отправится текстом — например, в мессенджер или на почту.</Text>
     {shareError ? <Text style={s.error}>{shareError}</Text> : null}
+
+    <Text style={s.label}>Скачать в Excel</Text>
+    <Text style={s.help}>Таблицу готовит сервер, нужен интернет. Месяц — {monthLabel(month)}{groups.length > 1 ? '; группа учитывается только в посещаемости' : ''}.</Text>
+    {clubs.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips}>
+      {chip('club-all', 'Все клубы', !clubId, () => { setClubId(''); setGroupId(''); })}
+      {clubs.map(club => chip(`club-${club.id}`, club.name, clubId === club.id, () => { setClubId(club.id); setGroupId(''); }))}
+    </ScrollView> : null}
+    {groups.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips}>
+      {chip('group-all', 'Все группы', !groupId, () => setGroupId(''))}
+      {groups.map(item => chip(`group-${item.id}`, item.name, groupId === item.id, () => setGroupId(item.id)))}
+    </ScrollView> : null}
+    {excelButton('attendance', `Посещаемость за ${monthLabel(month)}`)}
+    {excelButton('payments', `Оплаты и долги за ${monthLabel(month)}`)}
+    {excelButton('year', `Сводка за ${month.slice(0, 4)} год`)}
+    {xlsxError ? <Text style={s.error}>{xlsxError}</Text> : null}
   </ScrollView>;
 }
 
@@ -150,5 +188,6 @@ const s = StyleSheet.create({
   empty: { backgroundColor: '#F4F7F9', borderRadius: 12, padding: 18, marginTop: 12 },
   button: { minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, marginTop: 20, marginBottom: 6 },
   buttonText: { fontSize: 16, fontWeight: '800' },
+  outline: { backgroundColor: '#fff', borderWidth: 2, marginTop: 8 },
   error: { backgroundColor: '#FFF0EE', color: '#9D342A', fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
 });
