@@ -7,7 +7,7 @@ import { resultsOpen } from '../events/resultRules';
 import { useNavigation } from '../navigation';
 import type { AppData } from '../sync';
 import { asText, Entity, entityName, sameId } from '../types';
-import { blockStyles, Button, Card, colors, date, disciplineLabel, Empty, id, radius, Row, ScreenHeader, Section, space, touch, type, useUiTheme } from '../ui';
+import { blockStyles, Button, Card, colors, date, Empty, id, radius, Row, ScreenHeader, Section, space, touch, type, useUiTheme } from '../ui';
 import { entryStatusLabel } from './model';
 import type { AddCommand, OpenForm } from './shared';
 
@@ -32,7 +32,6 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
   const collections = data.collections;
   const athletes = collections.athletes || [];
   const applications = collections.eventEntries || [];
-  const performances = collections.performances || [];
   const charges = collections.charges || [];
   const competitions = (collections.events || []).filter(e => e.type === 'competition');
   const camps = (collections.events || []).filter(e => e.type === 'camp');
@@ -46,7 +45,6 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
     const entryCharges = charges.filter(c => sameId(c.eventEntryId, a.id) && c.status === 'open');
     return entryCharges.length > 0 && entryCharges.every(c => Number(c.paidKopecks || 0) >= Number(c.amountKopecks || 0));
   });
-  const relatedPerformances = performances.filter(p => activeApplications.some(a => sameId(p.entryId, a.id)));
   const waiting = eventApplications.filter(a => a.status !== 'verified');
   const athleteName = (athleteId: unknown) => { const athlete = athletes.find(s => sameId(s.id, athleteId)); return athlete ? entityName(athlete) : `Спортсмен № ${asText(athleteId)}`; };
 
@@ -79,15 +77,11 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
         </View>) : <Text style={blockStyles.help}>Все заявки проверены.</Text>}
       </Section>
 
-      <Section title="Участники" count={activeApplications.length} hint={activeApplications.length ? 'Нажмите на участника, чтобы добавить его выступление.' : undefined}>
-        {activeApplications.length ? activeApplications.map(a => <Row key={id(a)} title={athleteName(a.athleteId)} subtitle={`Выступлений: ${performances.filter(p => sameId(p.entryId, a.id)).length}`} right="Добавить выступление" rightIsAction onPress={() => openForm('performance', { performanceEntry: id(a) })} />)
+      <Section title="Участники" count={activeApplications.length} hint={activeApplications.length ? 'Места на турнире записываются в «Результатах» после его начала.' : undefined}>
+        {activeApplications.length ? activeApplications.map(a => <Row key={id(a)} title={athleteName(a.athleteId)} />)
           : <Empty title="Проверенных заявок нет" detail="Когда родитель подтвердит участие, нажмите «Проверить заявку» выше." />}
         {selectedEventEntity.paymentRequired ? <Text style={blockStyles.help}>Участвуют только проверенные и оплаченные заявки. После обновления данных сервер пересчитает список.</Text> : null}
       </Section>
-
-      {relatedPerformances.length ? <Section title="Выступления и результаты" hint="Нажмите на выступление, чтобы записать занятое место.">
-        {relatedPerformances.map(p => <Row key={id(p)} title={asText(p.category) || disciplineLabel(p.discipline) || 'Выступление'} subtitle={[disciplineLabel(p.discipline), p.dojang ? `доянг ${asText(p.dojang)}` : ''].filter(Boolean).join(', ')} right={p.placing ? `${asText(p.placing)} место` : 'Записать итог'} rightIsAction={!p.placing} onPress={() => openForm('result', { performanceId: id(p), placing: asText(p.placing), award: asText(p.award) })} />)}
-      </Section> : null}
 
       <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} canEditOrganizerEmail={data.staff.role !== 'coach' && canManageEvent(data.staff.role, selectedEventEntity)} canEdit={canManageEvent(data.staff.role, selectedEventEntity)} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
 
