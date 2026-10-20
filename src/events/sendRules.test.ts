@@ -3,8 +3,9 @@ import { projectPending } from '../offlineQueue';
 import { commandLabel } from '../screens/model';
 import type { Collections, Staff } from '../types';
 import {
-  TEMPLATE_MAX_BYTES, XLSX_MIME, applicationClubs, applicationSentCommand, athletesWord, base64Bytes, buildApplicationMail, checkOrganizerEmails, clubApplication,
-  eventSends, formatMappingReport, mailOutcome, normalizeMappingReport, sendHistoryLine, templateFileProblem, templateInfo, templateNote,
+  NO_CLUB, TEMPLATE_MAX_BYTES, XLSX_MIME, applicationClubs, applicationSentCommand, athletesWord, base64Bytes, buildApplicationMail, buildFederationMail, checkOrganizerEmails, clubApplication,
+  clubsWordGenitive, eventSends, federationSummary, federationTotalLine, formatMappingReport, inClubRow, isFederationSend, mailOutcome, normalizeApplicationSummary, normalizeMappingReport,
+  sendHistoryLine, templateFileProblem, templateInfo, templateNote,
 } from './sendRules';
 
 const leader: Staff = { id: 3, fullName: 'Иванов Иван', role: 'club_leader', groupIds: [] };
@@ -154,6 +155,76 @@ describe('mapping report', () => {
     expect(templateInfo({ id: 7 })).toBeNull();
     expect(templateNote(templateInfo(event))).toContain('org.xlsx');
     expect(templateNote(null)).toContain('стандартному');
+  });
+});
+
+describe('combined federation application (0.6.0)', () => {
+  const today = new Date('2026-10-20T12:00:00Z');
+  const ready = { sportsPassportNo: 'P1', sex: 'male', birthDate: '2012-01-01', techGrade: '10 гуп' };
+  const full: Collections = {
+    ...collections,
+    athletes: [
+      { id: 5, lastName: 'Иванов', firstName: 'Иван', middleName: 'Иванович', ...ready }, { id: 6, fullName: 'Б' },
+      { id: 7, fullName: 'В' }, { id: 8, fullName: 'Г' },
+    ],
+    eventEntries: [...collections.eventEntries!, { id: 19, eventId: 7, athleteId: 8, status: 'verified', updatedAt: '2026-10-19T10:00:00Z' }],
+    entryDisciplines: [{ id: 1, entryId: 15, discipline: 'tul' }],
+  };
+
+  it('breaks the application down by club, with a no-club row last', () => {
+    const summary = federationSummary(full, 7, today);
+    expect(summary.total).toBe(4);
+    expect(summary.clubs.map(club => [club.clubId, club.name, club.athletes])).toEqual([['2', 'Барс', 1], ['1', 'Сокол', 2], [NO_CLUB, expect.stringContaining('Без клуба'), 1]]);
+    expect(summary.clubs.find(club => club.clubId === NO_CLUB)?.lastChangeAt).toBe('2026-10-19T10:00:00Z');
+    for (const club of summary.clubs) expect(club.ready + club.problems).toBe(club.athletes);
+    expect(federationTotalLine(summary)).toBe('Всего в заявке: 4 спортсмена из 2 клубов');
+    expect(inClubRow(full, 8, NO_CLUB)).toBe(true);
+    expect(inClubRow(full, 5, '1')).toBe(true);
+    expect(inClubRow(full, 5, '2')).toBe(false);
+  });
+
+  it('declines the clubs word after «из»', () => {
+    expect([1, 2, 5, 11, 21].map(clubsWordGenitive)).toEqual(['клуба', 'клубов', 'клубов', 'клубов', 'клуба']);
+    expect(federationTotalLine({ total: 1, clubs: [{ clubId: '1', name: 'Сокол', athletes: 1, ready: 1, problems: 0, lastChangeAt: '' }] })).toBe('Всего в заявке: 1 спортсмен из 1 клуба');
+  });
+
+  it('reads the server summary (camelCase, snake_case, under data) and rejects junk', () => {
+    expect(normalizeApplicationSummary({ total: 3, clubs: [{ clubId: 1, name: 'Сокол', athletes: 2, ready: 1, problems: 1, lastChangeAt: '2026-10-20' }, { club_id: null, athletes_count: 1, ready: 1 }] }))
+      .toEqual({ total: 3, clubs: [{ clubId: '1', name: 'Сокол', athletes: 2, ready: 1, problems: 1, lastChangeAt: '2026-10-20' }, { clubId: NO_CLUB, name: expect.stringContaining('Без клуба'), athletes: 1, ready: 1, problems: 0, lastChangeAt: '' }] });
+    expect(normalizeApplicationSummary({ data: { clubs: [{ club_id: 2, club_name: 'Барс', athletes: 4 }] } })).toMatchObject({ total: 4, clubs: [{ clubId: '2', name: 'Барс', ready: 0, problems: 4 }] });
+    expect(normalizeApplicationSummary(null)).toBeNull();
+    expect(normalizeApplicationSummary({ error: 'x' })).toBeNull();
+  });
+
+  it('builds the combined letter', () => {
+    const mail = buildFederationMail({
+      eventTitle: 'Кубок Мордовии', eventDate: '15.11.2026', federationName: 'ФТР Мордовии', total: 3,
+      clubs: [{ name: 'Барс', athletes: 1 }, { name: 'Сокол', athletes: 2 }, { name: 'Пусто', athletes: 0 }],
+      sender: { name: 'Админ', email: 'admin@ftr.ru' }, organizerEmail: 'org@mail.ru', organizerEmailCc: 'judge@mail.ru',
+    });
+    expect(mail.subject).toBe('Заявка ФТР Мордовии на Кубок Мордовии');
+    expect(mail.recipients).toEqual(['org@mail.ru']);
+    expect(mail.ccRecipients).toEqual(['judge@mail.ru']);
+    expect(mail.body).toContain('Направляем общую заявку ФТР Мордовии на Кубок Мордовии (15.11.2026).');
+    expect(mail.body).toContain('— Барс: 1 спортсмен\n— Сокол: 2 спортсмена');
+    expect(mail.body).not.toContain('Пусто');
+    expect(mail.body).toContain('Всего в заявке: 3 спортсмена');
+    expect(mail.body).toContain('Контакт: Админ, admin@ftr.ru');
+    expect(mail.body).not.toMatch(/\n\n\n/);
+    expect(buildFederationMail({ eventTitle: 'Кубок', federationName: '', total: 0, clubs: [], sender: { name: '' }, organizerEmail: 'o@m.ru' }).subject).toBe('Заявка на Кубок');
+  });
+
+  it('sends with scope federation and no club, and shows it apart in the history', () => {
+    expect(applicationSentCommand({ eventId: 7, clubId: '1', recipient: 'org@mail.ru', athletesCount: 4, scope: 'federation' }))
+      .toEqual({ type: 'event.application.sent', payload: { eventId: 7, scope: 'federation', recipient: 'org@mail.ru', athletesCount: 4 } });
+    expect(applicationSentCommand({ eventId: 7, clubId: '1', recipient: 'org@mail.ru', athletesCount: 2, scope: 'club' }).payload).toEqual({ eventId: 7, clubId: 1, recipient: 'org@mail.ru', athletesCount: 2 });
+    const synced: Collections = { ...collections, eventApplicationSends: [{ id: 1, event_id: 7, club_id: 1, recipient: 'org@mail.ru', athletes_count: 2, sent_at: '2026-10-20T11:05:00Z' }] };
+    const projected = projectPending(synced, [{ id: 'c2', type: 'event.application.sent', payload: { eventId: 7, scope: 'federation', recipient: 'org@mail.ru', athletesCount: 3 } }], () => null, leader);
+    const rows = eventSends(projected, projected.events![0]);
+    expect(rows.map(row => [row.id, row.scope])).toEqual([['local:c2', 'federation'], [1, 'club']]);
+    expect(rows.filter(isFederationSend)).toHaveLength(1);
+    expect(sendHistoryLine(rows[0])).toBe('Общая заявка отправлена на org@mail.ru, 3 спортсмена (Иванов Иван) — отметка ждёт интернета');
+    expect(sendHistoryLine(rows[1])).toMatch(/^Отправлено /);
   });
 });
 

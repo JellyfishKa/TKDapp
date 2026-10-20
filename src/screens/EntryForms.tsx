@@ -3,7 +3,8 @@ import { KeyboardAvoidingView, Modal, ScrollView, StyleSheet, Text, View } from 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { localIdFor } from '../offlineQueue';
 import { eligibleIndividualAthlete } from '../training';
-import { Collections, Entity, entityName, sameId } from '../types';
+import { Collections, Entity, Role, entityName, sameId } from '../types';
+import { buildEventCreate, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { live } from '../archive';
 import { blockStyles, Button, Chips, chargeLabel, colors, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputToDate, disciplineLabel, Field, id, maskDateInput, maskDateTimeInput, ScreenHeader, space } from '../ui';
 import type { AddCommand, FormInit, FormKind } from './shared';
@@ -18,6 +19,8 @@ type Props = {
   selectedGroupEntity?: Entity;
   groupRoster: Entity[];
   selectedClubId: unknown;
+  /** Signed-in role: an administrator chooses who a competition is for (the whole federation by default). */
+  role?: Role;
   onSelectGroup: (groupId: string) => void;
   add: AddCommand;
   onLessonQueued: (localLessonId: string) => void;
@@ -47,7 +50,7 @@ const disciplines = (['tul', 'sparring', 'power', 'special_technique', 'traditio
 /** add() already tells the person when saving failed; the form has closed by then, so there is nothing more to do. */
 const noop = () => {};
 
-export function EntryForms({ form, openCount, init, onClose, collections, selectedGroupEntity, groupRoster, selectedClubId, onSelectGroup, add, onLessonQueued }: Props) {
+export function EntryForms({ form, openCount, init, onClose, collections, selectedGroupEntity, groupRoster, selectedClubId, onSelectGroup, add, onLessonQueued, role }: Props) {
   const insets = useSafeAreaInsets();
   const groups = live(collections.groups);
   const [error, setError] = useState('');
@@ -59,6 +62,8 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   const [eventEnd, setEventEnd] = useState('');
   const [eventPlace, setEventPlace] = useState('');
   const [eventCapacity, setEventCapacity] = useState('');
+  /** Administrator: 'federation' or a club id; '' = the default for the form (federation for a competition). */
+  const [eventScope, setEventScope] = useState('');
   const [performanceEntry, setPerformanceEntry] = useState('');
   const [performanceId, setPerformanceId] = useState('');
   const [discipline, setDiscipline] = useState('tul');
@@ -76,6 +81,7 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
     setError('');
     if (form === 'individualLesson') setIndividualAthlete('');
     if (form === 'performance') { setPerformanceEntry(init.performanceEntry || ''); setCategory(''); setDojang(''); }
+    if (form === 'competition' || form === 'camp') setEventScope('');
     if (form === 'result') { setPerformanceId(init.performanceId || ''); setPlacing(init.placing || ''); setAward(init.award || ''); }
     if (form === 'settlement') { setSettlementCharge(init.settlementCharge || ''); setSettlementAmount(init.settlementAmount || ''); }
   }, [openCount]);
@@ -102,9 +108,11 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
       add('charge.settle', { chargeId: Number(settlementCharge), amountKopecks: kopecks, method: settlementMethod }).catch(noop);
     } else {
       const startsOn = dateInputToIso(eventStart); const endsOn = dateInputToIso(eventEnd);
-      if (!selectedClubId || !eventName.trim() || !startsOn || (form === 'camp' && Number(eventCapacity) < 1)) { setError(form === 'camp' ? 'Укажите название, дату начала (ДД.ММ.ГГГГ) и количество мест.' : 'Укажите название и дату начала (ДД.ММ.ГГГГ).'); return; }
+      if (!eventName.trim() || !startsOn || (form === 'camp' && Number(eventCapacity) < 1)) { setError(form === 'camp' ? 'Укажите название, дату начала (ДД.ММ.ГГГГ) и количество мест.' : 'Укажите название и дату начала (ДД.ММ.ГГГГ).'); return; }
       if (endsOn === null || (endsOn && endsOn < startsOn)) { setError(endsOn === null ? dateInputError : 'Дата окончания не может быть раньше даты начала.'); return; }
-      add('event.create', { type: form, clubId: selectedClubId, title: eventName.trim(), startsOn, endsOn: endsOn || startsOn, location: eventPlace.trim(), ...(form === 'camp' ? { capacity: Number(eventCapacity) } : {}) }).catch(noop);
+      const built = buildEventCreate({ form: form === 'camp' ? 'camp' : 'competition', role: role || '', scope: eventScope, defaultClubId: selectedClubId, title: eventName.trim(), startsOn, endsOn: endsOn || startsOn, location: eventPlace.trim(), capacity: Number(eventCapacity) });
+      if (!built.ok) { setError(built.error); return; }
+      add('event.create', built.payload).catch(noop);
     }
     setError(''); onClose();
   }
@@ -130,7 +138,10 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
         </> : null}
 
         {(form === 'competition' || form === 'camp') ? <>
-          <Text style={blockStyles.help}>Клуб: {entityName((collections.clubs || []).find(c => sameId(c.id, selectedClubId)) || { id: selectedClubId as string })}</Text>
+          {role === 'federation_admin' ? <Chips<string> label={form === 'camp' ? 'Клуб' : 'Для кого турнир'} value={eventScope || (form === 'competition' ? 'federation' : id((collections.clubs || []).find(c => sameId(c.id, selectedClubId)) || { id: '' }))} onChange={setEventScope}
+            items={[...(form === 'competition' ? [{ value: 'federation', label: 'Для всей федерации', testID: 'event-scope-federation' }] : []), ...live(collections.clubs).map(c => ({ value: id(c), label: entityName(c), testID: `event-scope-club-${id(c)}` }))]} />
+            : <Text style={blockStyles.help}>Клуб: {entityName((collections.clubs || []).find(c => sameId(c.id, selectedClubId)) || { id: selectedClubId as string })}</Text>}
+          {role === 'federation_admin' && form === 'competition' && (eventScope === '' || eventScope === 'federation') ? <Text style={blockStyles.help}>{FEDERATION_EVENT_LABEL}: его видят все тренеры и руководители, каждый клуб добавляет своих спортсменов.</Text> : null}
           <Field label="Название" value={eventName} onChangeText={setEventName} />
           <Field label="Дата начала" value={eventStart} onChangeText={text => setEventStart(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="15.11.2026" hint={dateHint} />
           <Field label="Дата окончания" value={eventEnd} onChangeText={text => setEventEnd(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="16.11.2026" hint="Можно не заполнять, если один день" />

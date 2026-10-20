@@ -33,7 +33,8 @@ function exportFile(path: string, label: string): Promise<void> {
   return withSession((base, token) => shareXlsx(base, token, path, label));
 }
 
-export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOrganizerEmail = isAdmin }: { event: Entity; accent: string; onUpdate: (payload: EventUpdate) => Promise<void>; isAdmin?: boolean; canEditOrganizerEmail?: boolean }) {
+export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOrganizerEmail = isAdmin, canEdit = true }: { event: Entity; accent: string; onUpdate: (payload: EventUpdate) => Promise<void>; isAdmin?: boolean; canEditOrganizerEmail?: boolean;
+  /** false for a federation tournament seen by a non-administrator (the server answers 403). */ canEdit?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
@@ -83,8 +84,9 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   const notSynced = !Number.isSafeInteger(Number(event.id));
   const emailCheck = checkOrganizerEmails(organizerEmail, organizerEmailCc);
   return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><Section title="Турнир: сведения и файлы" hint="Здесь можно поправить название, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
-    <Button title={editing ? 'Скрыть сведения' : 'Изменить сведения о турнире'} kind="outline" disabled={busy} onPress={() => setEditing(!editing)} />
-    {editing ? <>
+    {canEdit ? <Button title={editing ? 'Скрыть сведения' : 'Изменить сведения о турнире'} kind="outline" disabled={busy} onPress={() => setEditing(!editing)} />
+      : <Text style={s.help}>Это турнир федерации: сведения о нём меняет администратор федерации.</Text>}
+    {editing && canEdit ? <>
       <Field label="Название" value={title} onChangeText={setTitle} />
       <Field label="Место проведения" value={location} onChangeText={setLocation} />
       <Field label="Организатор" value={organizer} onChangeText={setOrganizer} />

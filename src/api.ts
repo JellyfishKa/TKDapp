@@ -136,6 +136,10 @@ export async function guardianLinkCode(base: string, token: string, familyId: st
 export async function drawSheetCheck(base: string, token: string, eventId: string | number): Promise<unknown> {
   return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet/check`, token);
 }
+/** «Общая заявка федерации» (0.6.0): per-club breakdown `{ total, clubs: [...] }`; 404 on an older server. */
+export async function applicationSummary(base: string, token: string, eventId: string | number): Promise<unknown> {
+  return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/application-summary`, token);
+}
 /** Organizer's own draw-sheet template (0.5.0): the server answers with the mapping report (found / missing columns). */
 export async function uploadDrawSheetTemplate(base: string, token: string, eventId: string | number, file: { filename: string; base64: string }): Promise<unknown> {
   return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet/template`, token, file, 'POST');

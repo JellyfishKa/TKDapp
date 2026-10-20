@@ -1,0 +1,111 @@
+// Federation tournaments (0.6.0): events with club_id NULL, visible to every staff member. Pure rules, unit-tested.
+import { activeMemberships, athleteStatus } from '../athletes/athleteStats';
+import { live } from '../archive';
+import { Collections, Entity, Role, Staff, asText, entityName, sameId } from '../types';
+import { athleteClubIds } from './entryRules';
+
+export const FEDERATION_EVENT_LABEL = 'Турнир федерации';
+
+/** A federation tournament has no club (clubId / club_id null or absent). */
+export function isFederationEvent(event: Entity | undefined): boolean {
+  if (!event) return false;
+  const clubId = event.clubId ?? event.club_id;
+  return clubId == null || clubId === '';
+}
+
+/** Who may edit the event, its categories and organizer template: everyone as before for club events, only the administrator for federation ones (server 403). */
+export function canManageEvent(role: Role | string, event: Entity | undefined): boolean {
+  return role === 'federation_admin' || !isFederationEvent(event);
+}
+
+/** Clubs of the signed-in leader: `clubIds` when the profile carries them, otherwise the clubs the server sent. */
+export function ownClubIds(collections: Collections, staff: Pick<Staff, 'role'> & { clubIds?: unknown }): string[] {
+  if (Array.isArray(staff.clubIds) && staff.clubIds.length) return staff.clubIds.map(asText).filter(Boolean);
+  return live(collections.clubs).map(club => asText(club.id));
+}
+
+/**
+ * Athletes that can be added to the event's application (active, not entered yet). In a federation tournament:
+ * coach → active members of his groups; leader → athletes of his clubs (active group or home hall); admin → anyone.
+ * Club events keep the old list (every active athlete the phone has).
+ */
+export function entryCandidates(collections: Collections, staff: Pick<Staff, 'role' | 'groupIds'> & { id?: unknown; clubIds?: unknown }, event: Entity | undefined): Entity[] {
+  if (!event) return [];
+  const entered = new Set((collections.eventEntries || []).filter(entry => sameId(entry.eventId ?? entry.event_id, event.id)).map(entry => asText(entry.athleteId ?? entry.athlete_id)));
+  const active = (collections.athletes || []).filter(athlete => athleteStatus(athlete) === 'active' && !entered.has(asText(athlete.id)));
+  if (!isFederationEvent(event) || staff.role === 'federation_admin') return active;
+  if (staff.role === 'coach') {
+    const groups = new Set([
+      ...(staff.groupIds || []).map(asText),
+      ...(collections.staffGrants || []).filter(grant => staff.id != null && sameId(grant.staffId ?? grant.staff_id, staff.id) && (grant.groupId ?? grant.group_id) != null).map(grant => asText(grant.groupId ?? grant.group_id)),
+    ]);
+    return active.filter(athlete => activeMemberships(collections, athlete.id).some(membership => groups.has(asText(membership.groupId))));
+  }
+  const clubs = new Set(ownClubIds(collections, staff));
+  return active.filter(athlete => athleteClubIds(collections, athlete.id).some(clubId => clubs.has(clubId)));
+}
+
+export type EventCreateInput = {
+  form: 'competition' | 'camp'; role: Role | string;
+  /** Admin's choice for a competition: 'federation' (default) or a club id. */
+  scope: string;
+  /** The club the form would use (leaders: their club). */
+  defaultClubId: unknown;
+  title: string; startsOn: string; endsOn: string; location: string; capacity?: number;
+};
+export type EventCreateResult = { ok: true; payload: Record<string, unknown> } | { ok: false; error: string };
+
+/** `event.create` payload: an admin's competition defaults to the whole federation (no clubId); camps always need a club; leaders always send theirs. */
+export function buildEventCreate(input: EventCreateInput): EventCreateResult {
+  const admin = input.role === 'federation_admin';
+  const federation = admin && input.form === 'competition' && (input.scope === 'federation' || input.scope === '');
+  const clubId = admin && input.scope && input.scope !== 'federation' ? input.scope : input.defaultClubId;
+  if (!federation && (clubId == null || clubId === '')) return { ok: false, error: input.form === 'camp' ? 'Сборы проводит клуб: выберите клуб.' : 'Выберите клуб.' };
+  return { ok: true, payload: {
+    type: input.form, ...(federation ? {} : { clubId }), title: input.title, startsOn: input.startsOn, endsOn: input.endsOn, location: input.location,
+    ...(input.form === 'camp' ? { capacity: input.capacity } : {}),
+  } };
+}
+
+/** Line under the event title: «Турнир федерации» or the club's name. */
+export function eventOwnerLine(collections: Collections, event: Entity | undefined): string {
+  if (!event) return '';
+  if (isFederationEvent(event)) return FEDERATION_EVENT_LABEL;
+  const club = (collections.clubs || []).find(row => sameId(row.id, event.clubId ?? event.club_id));
+  return club ? `Клуб: ${entityName(club)}` : '';
+}
+
+export type ClubOption = { id: string; name: string };
+export type SendClubChoice = {
+  /** Club chips to show (empty = nothing to choose). */
+  options: ClubOption[];
+  /** clubId for `event.application.sent`; null = omitted. */
+  clubId: string | null;
+  /** ?clubId= of the draw sheet; null = the whole sheet the server lets this person see. */
+  sheetClubId: string | null;
+  /** Must pick a chip before sending. */
+  needsChoice: boolean;
+};
+
+/**
+ * Which club a club-level «Отправить организатору» is for.
+ * Federation tournament: a leader with one club may omit clubId (his club is used when known); a leader with several
+ * clubs or the administrator must pass one (chips; a single option is picked automatically).
+ * Club event: as in 0.5.0 — chips only when the application has several clubs; a leader's only club otherwise.
+ */
+export function sendClubChoice(input: { role: Role | string; event: Entity | undefined; applicationClubs: ClubOption[]; ownClubs: ClubOption[]; chosen: string }): SendClubChoice {
+  const pick = (options: ClubOption[], required: boolean): SendClubChoice => {
+    const single = options.length === 1 ? options[0].id : null;
+    const chosen = options.find(option => option.id === input.chosen)?.id ?? single;
+    return { options: options.length > 1 ? options : [], clubId: chosen, sheetClubId: chosen, needsChoice: required && !chosen };
+  };
+  if (isFederationEvent(input.event)) {
+    if (input.role === 'federation_admin') return pick(input.applicationClubs, true);
+    if (input.ownClubs.length <= 1) return { options: [], clubId: input.ownClubs[0]?.id ?? null, sheetClubId: null, needsChoice: false };
+    const own = new Set(input.ownClubs.map(club => club.id));
+    const withAthletes = input.applicationClubs.filter(club => own.has(club.id));
+    return pick(withAthletes.length ? withAthletes : input.ownClubs, true);
+  }
+  if (input.applicationClubs.length) return pick(input.applicationClubs, input.applicationClubs.length > 1);
+  return { options: [], clubId: input.ownClubs.length === 1 ? input.ownClubs[0].id : null, sheetClubId: null, needsChoice: false };
+}

@@ -88,6 +88,19 @@ export async function checkForUpdate({ base, storage, installed = installedVersi
   } catch { return { status: 'none', info: null, installed }; }
 }
 
+/** Back in the foreground the app asks again at most this often (0.6.0). */
+export const RECHECK_THROTTLE_MS = 30 * 60 * 1000;
+export type RecheckReason = 'launch' | 'resume' | 'manual';
+
+/**
+ * Whether the banner asks `/app-version` again: on launch and after a manual refresh always, on return to the
+ * foreground only when the last check is 30 min old (or the clock went backwards).
+ */
+export function shouldRecheck(reason: RecheckReason, lastCheckAt: number | null, now = Date.now(), throttleMs = RECHECK_THROTTLE_MS): boolean {
+  if (reason !== 'resume' || lastCheckAt === null) return true;
+  return now - lastCheckAt >= throttleMs || now < lastCheckAt;
+}
+
 // ---- Administrator form («Ещё → Обновление приложения») ----
 
 export type AppVersionForm = { latestVersion: string; latestVersionCode: string; minVersionCode: string; downloadUrl: string; notes: string };

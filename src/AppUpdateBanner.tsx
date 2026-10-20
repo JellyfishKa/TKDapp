@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { checkForUpdate, isSafeDownloadUrl, remindLater, UpdateCheck, UpdateStorage } from './appUpdate';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Linking, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { checkForUpdate, isSafeDownloadUrl, RecheckReason, remindLater, shouldRecheck, UpdateCheck, UpdateStorage } from './appUpdate';
 import { getMeta, putMeta } from './local';
 import { Button, Card, colors, Notice, radius, space, type } from './ui';
 
@@ -12,16 +12,28 @@ const storage: UpdateStorage = { get: getMeta, put: putMeta };
  * - required (installed code below the server minimum): a blocking screen with «Скачать» only.
  * Nothing is shown when offline, when nothing is published or when the app is up to date.
  */
-export function AppUpdateBanner({ base }: { base: string | null }) {
+export function AppUpdateBanner({ base, refreshKey = 0 }: { base: string | null; /** Bumped by App on a manual refresh: asks again at once. */ refreshKey?: number }) {
   const [check, setCheck] = useState<UpdateCheck | null>(null);
   const [failed, setFailed] = useState(false);
+  const lastCheckAt = useRef<number | null>(null);
+  const run = useRef<(reason: RecheckReason) => void>(() => undefined);
+  run.current = reason => {
+    if (!base || !shouldRecheck(reason, lastCheckAt.current)) return;
+    lastCheckAt.current = Date.now();
+    checkForUpdate({ base, storage }).then(result => setCheck(result), () => undefined);
+  };
 
+  // On launch / another server, after a manual refresh, and (throttled) on return to the foreground.
+  useEffect(() => { lastCheckAt.current = null; run.current('launch'); }, [base]);
+  const firstRefresh = useRef(true);
   useEffect(() => {
-    if (!base) return;
-    let alive = true;
-    checkForUpdate({ base, storage }).then(result => { if (alive) setCheck(result); }, () => undefined);
-    return () => { alive = false; };
-  }, [base]);
+    if (firstRefresh.current) { firstRefresh.current = false; return; }
+    run.current('manual');
+  }, [refreshKey]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') run.current('resume'); });
+    return () => subscription.remove();
+  }, []);
 
   const download = useCallback(async () => {
     const url = check?.info?.downloadUrl;

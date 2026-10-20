@@ -1,6 +1,7 @@
 import type { CommandDraft } from '../athletes/athleteForm';
 import { Collections, Entity, Role, asText, sameId } from '../types';
-import { DRAW_SHEET_GRADES, MIN_BIRTH_DATE, RegisterCollections, SEX_LABELS, SPORT_RANKS, drawSheetSex, field, fioOf, sexOf, weightOf } from '../register/profileRules';
+import { athleteGroups } from '../athletes/athleteStats';
+import { DRAW_SHEET_GRADES, MIN_BIRTH_DATE, RegisterCollections, SEX_LABELS, SPORT_RANKS, currentGrade, drawSheetSex, field, fioOf, sexOf, weightOf } from '../register/profileRules';
 
 // Tournament application (0.4.0): disciplines of one entry and the same checks as the official draw sheet
 // («лист для жеребьёвки»: «Проверка заполнения», «Проверка пола», passport, weight category for sparring).
@@ -43,7 +44,8 @@ const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
  * server's check (backend services/drawSheet.js rowProblems) except the coach of the group, which only the server knows.
  * An empty sport rank is not a problem: the sheet gets «НЕТ».
  */
-export function entryProblems(athlete: Entity | undefined, grade: string, disciplines: readonly EntryDiscipline[], today: Date = new Date()): string[] {
+export function entryProblems(athlete: Entity | undefined, grade: string, disciplines: readonly EntryDiscipline[], today: Date = new Date(),
+  /** false = the athlete has no club (no active group, no home hall): the sheet's club column stays empty. */ clubKnown?: boolean): string[] {
   if (!athlete) return ['Спортсмена нет в данных телефона: обновите данные'];
   const problems: string[] = [];
   const name = fioOf(athlete);
@@ -67,7 +69,32 @@ export function entryProblems(athlete: Entity | undefined, grade: string, discip
   else if (!DRAW_SHEET_GRADES.includes(grade)) problems.push(`Техническая квалификация «${grade}» не входит в список листа`);
   if (!disciplines.length) problems.push('Не выбрана ни одна дисциплина');
   if (disciplines.some(d => d.discipline === 'sparring' && !d.weightCategory.trim())) problems.push('Масоги: не указана весовая категория');
+  if (clubKnown === false) problems.push(NO_ATHLETE_CLUB);
   return problems;
+}
+
+export const NO_ATHLETE_CLUB = 'Не указан клуб спортсмена';
+
+/**
+ * Club(s) of an athlete — never the event's club (a federation tournament has none): clubs of the active groups
+ * (group → hall → club), otherwise the club of the home hall; [] when neither is known.
+ */
+export function athleteClubIds(collections: Collections, athleteId: unknown): string[] {
+  const fromGroups = [...new Set(athleteGroups(collections, athleteId).map(place => asText(place.club?.id ?? place.point?.clubId ?? place.group.clubId)).filter(Boolean))];
+  if (fromGroups.length) return fromGroups;
+  const athlete = (collections.athletes || []).find(row => sameId(row.id, athleteId));
+  const homePointId = athlete?.homePointId ?? athlete?.home_point_id;
+  if (homePointId == null || homePointId === '') return [];
+  const point = (collections.points || []).find(row => sameId(row.id, homePointId));
+  const clubId = asText(point?.clubId ?? point?.club_id);
+  return clubId ? [clubId] : [];
+}
+
+/** Problems of one application row from the phone's data (same rules as the server's draw-sheet check, club included). */
+export function entryRowProblems(collections: EntryCollections, entry: Entity, today: Date = new Date()): string[] {
+  const athleteId = entry.athleteId ?? entry.athlete_id;
+  const athlete = (collections.athletes || []).find(row => sameId(row.id, athleteId));
+  return entryProblems(athlete, athlete ? currentGrade(collections, athlete.id) : '', entryDisciplines(collections, entry.id), today, athlete ? athleteClubIds(collections, athleteId).length > 0 : undefined);
 }
 
 // ---- weight categories ----

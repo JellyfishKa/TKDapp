@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildAppVersion, checkForUpdate, compareVersion, fetchAppVersion, installedVersion, isSafeDownloadUrl, parseAppVersion, remindLater, REMIND_LATER_MS, saveAppVersion, UpdateStorage } from './appUpdate';
+import { buildAppVersion, checkForUpdate, RECHECK_THROTTLE_MS, shouldRecheck, compareVersion, fetchAppVersion, installedVersion, isSafeDownloadUrl, parseAppVersion, remindLater, REMIND_LATER_MS, saveAppVersion, UpdateStorage } from './appUpdate';
 
 const release = { latestVersion: '0.3.0', latestVersionCode: 6, minVersionCode: 0, downloadUrl: 'https://drive.google.com/file/d/abc/view', notes: 'Новое' };
 const installed = { versionName: '0.2.0', versionCode: 5 };
@@ -95,5 +95,24 @@ describe('administrator form', () => {
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
     const denied = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ error: 'Недостаточно прав' }) }) as Response) as unknown as typeof fetch;
     await expect(saveAppVersion('https://x.ru', 'tok', release, denied)).rejects.toThrow('Недостаточно прав');
+  });
+});
+
+describe('re-check on resume (0.6.0)', () => {
+  const t0 = 1_800_000_000_000;
+  it('always checks on launch and after a manual refresh', () => {
+    expect(shouldRecheck('launch', t0, t0)).toBe(true);
+    expect(shouldRecheck('manual', t0, t0 + 1000)).toBe(true);
+    expect(shouldRecheck('resume', null, t0)).toBe(true);
+  });
+  it('checks on return to the foreground at most once per 30 minutes', () => {
+    expect(RECHECK_THROTTLE_MS).toBe(30 * 60 * 1000);
+    expect(shouldRecheck('resume', t0, t0 + 60_000)).toBe(false);
+    expect(shouldRecheck('resume', t0, t0 + RECHECK_THROTTLE_MS - 1)).toBe(false);
+    expect(shouldRecheck('resume', t0, t0 + RECHECK_THROTTLE_MS)).toBe(true);
+    expect(shouldRecheck('resume', t0, t0 + 5_000, 1_000)).toBe(true);
+  });
+  it('checks again when the phone clock went backwards', () => {
+    expect(shouldRecheck('resume', t0, t0 - 1)).toBe(true);
   });
 });

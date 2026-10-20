@@ -32,13 +32,14 @@ import { AthleteProfileForm } from './src/register/AthleteProfileForm';
 import { RegisterScreen } from './src/register/RegisterScreen';
 import { ApplicationScreen } from './src/events/ApplicationScreen';
 import { EntryEditorScreen } from './src/events/EntryEditorScreen';
+import { FederationApplicationScreen } from './src/events/FederationApplicationScreen';
 import { AppUpdateBanner } from './src/AppUpdateBanner';
 import { AppVersionAdmin } from './src/AppVersionAdmin';
 import { selectAttendance } from './src/screens/model';
 import type { FormInit, FormKind } from './src/screens/shared';
 
 /** Route screens that bring their own ScrollView and header; the overlay must not wrap them in another one. */
-const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'entryEditor']);
+const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'federationApplication', 'entryEditor']);
 /** The silent sync after taps waits this long after the last tap, so a burst of taps is sent in one sync. */
 const SILENT_REFRESH_DELAY_MS = 1800;
 /** Message shown (and thrown to the caller) when a change could not be written to the phone's database. */
@@ -88,6 +89,8 @@ function AppContent() {
   const [selectedLesson, setSelectedLesson] = useState('');
   const [selectedCompetition, setSelectedCompetition] = useState('');
   const [selectedCamp, setSelectedCamp] = useState('');
+  /** Bumped on every manual refresh: the update banner asks the server for a new version again. */
+  const [updateCheckKey, setUpdateCheckKey] = useState(0);
   const syncLock = useRef(false);
   /** A silent sync was requested while another sync was running: run one more afterwards. */
   const syncAgain = useRef(false);
@@ -132,7 +135,7 @@ function AppContent() {
   const refresh = useCallback(async (current: AppData, silent = false) => {
     if (syncLock.current) { if (silent) syncAgain.current = true; return; }
     // A manual refresh sends everything now; the pending post-tap refresh is not needed any more.
-    if (!silent) silentRefresh.current?.cancel();
+    if (!silent) { silentRefresh.current?.cancel(); setUpdateCheckKey(n => n + 1); }
     syncLock.current = true;
     const session = await getSession();
     if (!session) { syncLock.current = false; return; }
@@ -338,8 +341,10 @@ function AppContent() {
         const athlete = (data.collections.athletes || []).find(row => sameId(row.id, route.athleteId));
         return athlete ? <AthleteProfileForm key={String(route.athleteId)} athlete={athlete} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} staffId={data.staff.id} onBack={nav.back} /> : null;
       }
-      case 'application': return <ApplicationScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} role={data.staff.role} accent={accent} onBack={nav.back}
+      case 'application': return <ApplicationScreen key={`${String(route.eventId)}:${route.clubId || ''}`} eventId={route.eventId} clubId={route.clubId} collections={data.collections} role={data.staff.role} accent={accent} onBack={nav.back}
         onOpenEntry={entryId => nav.navigate({ name: 'entryEditor', entryId })} staff={data.staff} onCommand={add} onChanged={async () => { await refresh(data); }} />;
+      case 'federationApplication': return <FederationApplicationScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} accent={accent} federationName={data.federation.name}
+        staff={data.staff} onCommand={add} onBack={nav.back} onOpenClub={clubId => nav.navigate({ name: 'application', eventId: route.eventId, clubId })} />;
       case 'entryEditor': return <EntryEditorScreen key={String(route.entryId)} entryId={route.entryId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
         onOpenProfile={athleteId => nav.navigate({ name: 'athleteProfile', athleteId })} />;
       case 'appVersionAdmin': return <AppVersionAdmin base={server} onBack={nav.back} />;
@@ -371,7 +376,7 @@ function AppContent() {
           {problemDetail ? <Text selectable style={s.detailText}>{syncProblem.technical}</Text> : null}
         </View> : null}
         {/* Update check: offline or unreachable means «no update», so it never blocks offline work. */}
-        <View style={{ paddingHorizontal: 12 }}><AppUpdateBanner base={server || null} /></View>
+        <View style={{ paddingHorizontal: 12 }}><AppUpdateBanner base={server || null} refreshKey={updateCheckKey} /></View>
         <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={[s.page, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]} refreshControl={<RefreshControl refreshing={syncing} onRefresh={() => void refresh(data)} tintColor={accent} colors={[accent]} />} keyboardShouldPersistTaps="handled">
           {tab === 'today' ? <TodayScreen data={data}
             onMarkAttendance={card => { setSelectedGroup(asText(card.lesson.groupId)); setSelectedLesson(id(card.lesson)); nav.navigate({ name: 'attendance' }); }}
@@ -399,7 +404,7 @@ function AppContent() {
       </KeyboardAvoidingView> : null}
 
       <EntryForms form={form} openCount={formOpenCount} init={formInit} onClose={() => setForm(null)} collections={collections}
-        selectedGroupEntity={attendanceView.selectedGroupEntity} groupRoster={attendanceView.groupRoster} selectedClubId={selectedClubId}
+        selectedGroupEntity={attendanceView.selectedGroupEntity} groupRoster={attendanceView.groupRoster} selectedClubId={selectedClubId} role={data.staff.role}
         onSelectGroup={selectGroup} add={add} onLessonQueued={setSelectedLesson} />
     </View>
   </NavigationProvider></UiThemeProvider>;

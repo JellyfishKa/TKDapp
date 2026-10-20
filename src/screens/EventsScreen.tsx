@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { athleteStatus } from '../athletes/athleteStats';
 import { EventTools } from '../EventTools';
+import { canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { useNavigation } from '../navigation';
 import type { AppData } from '../sync';
 import { asText, Entity, entityName, sameId } from '../types';
@@ -53,15 +54,18 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
     <Button title="Новый турнир" icon="plus" large onPress={() => openForm('competition')} style={{ marginTop: 8 }} />
 
     <Section title="Турниры" count={competitions.length || undefined} hint={competitions.length > 1 ? 'Нажмите на турнир, чтобы открыть его заявки.' : undefined}>
-      {competitions.length ? competitions.map(c => <Row key={id(c)} title={entityName(c)} subtitle={[date(c.startsOn), asText(c.location)].filter(Boolean).join(', ')} selected={sameId(selectedEventEntity?.id, c.id)} onPress={() => onSelectCompetition(id(c))} />)
+      {competitions.length ? competitions.map(c => <Row key={id(c)} title={entityName(c)} subtitle={[isFederationEvent(c) ? FEDERATION_EVENT_LABEL : '', date(c.startsOn), asText(c.location)].filter(Boolean).join(', ')} selected={sameId(selectedEventEntity?.id, c.id)} onPress={() => onSelectCompetition(id(c))} />)
         : <Empty title="Турниров пока нет" detail="Создайте турнир кнопкой «Новый турнир». Без интернета он сохранится на телефоне и отправится позже." />}
     </Section>
 
     {selectedEventEntity ? <Card style={s.eventCard}>
       <Text accessibilityRole="header" style={s.eventTitle}>{entityName(selectedEventEntity)}</Text>
+      {eventOwnerLine(collections, selectedEventEntity) ? <Text testID="event-owner" style={blockStyles.help}>{eventOwnerLine(collections, selectedEventEntity)}</Text> : null}
       <Text style={blockStyles.help}>Путь заявки: родитель подтверждает участие, затем тренер проверяет заявку.</Text>
       <Button testID={`application-open-${id(selectedEventEntity)}`} title="Заявка и лист жеребьёвки" icon="report" accessibilityHint="Дисциплины, весовые категории, проверка и файл для судей"
         onPress={() => nav.navigate({ name: 'application', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} />
+      {data.staff.role === 'federation_admin' ? <Button testID="federation-application-open" title="Общая заявка федерации" icon="send" kind="outline" accessibilityHint="Все клубы, общий лист жеребьёвки и отправка организатору"
+        onPress={() => nav.navigate({ name: 'federationApplication', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} /> : null}
 
       <Section title="Ждут ответа или проверки" count={waiting.length}>
         {waiting.length ? waiting.map(a => <View key={id(a)} style={s.entry}>
@@ -82,9 +86,9 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
         {relatedPerformances.map(p => <Row key={id(p)} title={asText(p.category) || disciplineLabel(p.discipline) || 'Выступление'} subtitle={[disciplineLabel(p.discipline), p.dojang ? `доянг ${asText(p.dojang)}` : ''].filter(Boolean).join(', ')} right={p.placing ? `${asText(p.placing)} место` : 'Записать итог'} rightIsAction={!p.placing} onPress={() => openForm('result', { performanceId: id(p), placing: asText(p.placing), award: asText(p.award) })} />)}
       </Section> : null}
 
-      <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} canEditOrganizerEmail={data.staff.role !== 'coach'} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
+      <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} canEditOrganizerEmail={data.staff.role !== 'coach' && canManageEvent(data.staff.role, selectedEventEntity)} canEdit={canManageEvent(data.staff.role, selectedEventEntity)} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
 
-      <AddAthletes title="Добавить спортсмена в заявку" candidates={athletes.filter(a => athleteStatus(a) === 'active' && !eventApplications.some(e => sameId(e.athleteId, a.id)))} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />
+      <AddAthletes title="Добавить спортсмена в заявку" candidates={entryCandidates(collections, data.staff, selectedEventEntity)} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />
     </Card> : null}
 
     <Section title="Летние сборы" count={camps.length || undefined} action="Новые сборы" onAction={() => openForm('camp')}>

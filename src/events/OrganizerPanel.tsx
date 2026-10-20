@@ -7,12 +7,12 @@ import { deleteDrawSheetTemplate, uploadDrawSheetTemplate } from '../api';
 import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
 import { downloadXlsx, shareXlsx } from '../reports';
-import { Collections, Entity, Role, Staff, asText, entityName } from '../types';
-import { live } from '../archive';
+import { Collections, Entity, Role, Staff, asText, entityName, sameId } from '../types';
+import { canManageEvent, ownClubIds, sendClubChoice } from './federationEvents';
 import { Button, Chips, Notice, Section, colors, confirmAction, date, dateTime, space, type } from '../ui';
 import {
   MappingReport, TEMPLATE_MAX_BYTES, athletesWord, TEMPLATE_MIME_TYPES, applicationClubs, applicationSentCommand, base64Bytes, buildApplicationMail, clubApplication,
-  eventSends, formatMappingReport, mailOutcome, normalizeMappingReport, sendHistoryLine, splitEmails, templateFileProblem, templateInfo,
+  eventSends, formatMappingReport, mailOutcome, normalizeMappingReport, sendHistoryLine, splitEmails, templateFileProblem, templateInfo, templateNote,
 } from './sendRules';
 
 type Props = {
@@ -37,8 +37,11 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
   const [reset, setReset] = useState(false);
 
   const clubs = useMemo(() => applicationClubs(collections, event.id), [collections, event.id]);
-  const chosenClub = clubs.length === 1 ? clubs[0] : clubs.find(club => club.id === clubId);
-  const scope = clubApplication(collections, event.id, chosenClub ? chosenClub.id : null);
+  const ownClubs = ownClubIds(collections, { role, ...(staff as { clubIds?: unknown } | undefined) }).map(id => ({ id, name: entityName((collections.clubs || []).find(club => sameId(club.id, id)) || { id, name: `Клуб № ${id}` }) }));
+  const choice = sendClubChoice({ role, event, applicationClubs: clubs, ownClubs, chosen: clubId });
+  const chosenClub = choice.clubId ? clubs.find(club => club.id === choice.clubId) || ownClubs.find(club => club.id === choice.clubId) : undefined;
+  const scope = clubApplication(collections, event.id, choice.sheetClubId);
+  const manage = canManageEvent(role, event);
   const sends = eventSends(collections, event);
   const organizerEmail = asText(event.organizerEmail ?? event.organizer_email).trim();
   const organizerEmailCc = asText(event.organizerEmailCc ?? event.organizer_email_cc).trim();
@@ -71,11 +74,10 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
       setError('У турнира не указана почта организатора. Укажите её на вкладке «Турниры» → «Изменить сведения о турнире» → «Почта организатора». Если вы только что её сохранили, дождитесь отправки изменений на сервер.');
       return;
     }
-    if (clubs.length > 1 && !chosenClub) { setError('Выберите клуб, чью заявку отправляем.'); return; }
-    // The server journal needs a club: with athletes outside any group, a leader's only club is used.
-    const ownClubs = live(collections.clubs);
-    const sheetClub = chosenClub ? chosenClub.id : null;
-    const club = sheetClub ?? (!clubs.length && ownClubs.length === 1 ? asText(ownClubs[0].id) : null);
+    if (choice.needsChoice) { setError('Выберите клуб, чью заявку отправляем.'); return; }
+    // The server journal wants a club: a leader's only club is used when the sheet itself is not filtered.
+    const sheetClub = choice.sheetClubId;
+    const club = choice.clubId;
     start('send');
     try {
       if (!(await MailComposer.isAvailableAsync())) {
@@ -88,7 +90,7 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
       const uri = await withSession((base, token) => downloadXlsx(base, token, sheetPath(sheetClub), `draw-sheet-${asText(event.id)}`));
       const mail = buildApplicationMail({
         eventTitle: entityName(event), eventDate: event.startsOn ? date(event.startsOn) : undefined,
-        clubName: chosenClub?.name || (ownClubs.length === 1 ? entityName(ownClubs[0]) : ''), coaches: scope.coaches, athletesCount: scope.count,
+        clubName: chosenClub?.name || '', coaches: scope.coaches, athletesCount: scope.count,
         sender: { name: staff?.fullName || '', phone: asText(staff?.phone), email: asText(staff?.email) },
         organizerEmail, organizerEmailCc,
       });
@@ -147,10 +149,11 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
   const ccList = splitEmails(organizerEmailCc);
   return <>
     <Section title="Отправить организатору" hint="Лист жеребьёвки уходит письмом из почтового приложения на этом телефоне.">
-      {clubs.length > 1 ? <Chips<string> label="Чью заявку отправляем" value={chosenClub?.id || ''} onChange={setClubId}
-        items={clubs.map(club => ({ value: club.id, label: club.name, testID: `application-send-club-${club.id}` }))} /> : null}
+      {choice.options.length ? <Chips<string> label="Чью заявку отправляем" value={choice.clubId || ''} onChange={setClubId}
+        items={choice.options.map(club => ({ value: club.id, label: club.name, testID: `application-send-club-${club.id}` }))} /> : null}
       <Text style={s.help}>{organizerEmail ? `Получатель: ${organizerEmail}${ccList.length ? `, копия: ${ccList.join(', ')}` : ''}` : 'Почта организатора не указана: добавьте её в сведениях о турнире.'}</Text>
       <Text style={s.help}>{`В заявке ${chosenClub ? `клуба «${chosenClub.name}» ` : ''}${scope.count} ${athletesWord(scope.count)}.`}</Text>
+      {choice.needsChoice ? <Text style={s.help}>Выберите клуб: в турнире федерации письмо уходит от имени одного клуба.</Text> : null}
       <Button testID="application-send" title={busy === 'send' ? 'Готовим письмо…' : 'Отправить организатору'} icon="send" accent={accent}
         disabled={!!busy || notSynced || !scope.count} onPress={() => void send()} accessibilityHint="Скачивает лист жеребьёвки и открывает почтовое приложение. Нужен интернет." />
       <Text style={s.help}>Письмо уйдёт с почты, подключённой в приложении «Почта» на этом телефоне (например, Gmail или Яндекс Почта). Нужен интернет.</Text>
@@ -159,7 +162,7 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
       </View> : <Text style={s.help}>Заявку ещё не отправляли.</Text>}
     </Section>
 
-    <Section title="Образец организатора" hint="Если организатор прислал свой лист жеребьёвки, загрузите его: приложение заполнит спортсменов в его таблицу.">
+    {manage ? <Section title="Образец организатора" hint="Если организатор прислал свой лист жеребьёвки, загрузите его: приложение заполнит спортсменов в его таблицу.">
       {template || report ? <Text testID="application-template-current" style={s.current}>{template && !report
         ? `Образец: ${template.filename}${template.uploadedAt ? `, загружен ${dateTime(template.uploadedAt) || date(template.uploadedAt)}` : ''}${template.uploadedBy ? ` (${template.uploadedBy})` : ''}`
         : `Образец: ${shownReport?.filename}`}</Text> : <Text style={s.help}>Сейчас используется стандартный лист федерации.</Text>}
@@ -172,7 +175,7 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
         disabled={!!busy || notSynced} onPress={() => void upload()} accessibilityHint="Файл Excel .xlsx до 5 МБ. Нужен интернет." />
       {template || report ? <Button testID="application-template-reset" title={busy === 'reset' ? 'Возвращаем…' : 'Вернуть стандартный лист'} kind="quiet" icon="refresh" accent={accent}
         disabled={!!busy || notSynced} onPress={askReset} /> : null}
-    </Section>
+    </Section> : <Text style={s.help}>{`Образец организатора загружает администратор федерации. ${templateNote(template)}`}</Text>}
     {notice ? <Notice tone="success" title={notice} /> : null}
     {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
   </>;

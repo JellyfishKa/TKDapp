@@ -3,15 +3,15 @@ import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { drawSheetCheck } from '../api';
 import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
-import { currentGrade, fioOf } from '../register/profileRules';
+import { fioOf } from '../register/profileRules';
 import { shareXlsx } from '../reports';
 import { Role, Staff, asText, entityName, sameId } from '../types';
 import { Button, Chips, Empty, Notice, ScreenHeader, Section, colors, date, radius, space, type } from '../ui';
 import {
-  DISCIPLINE_LABELS, DrawSheetCheck, EntryCollections, applicationEntries, deadlinePassed, entryDisciplines, entryProblems, isLocalId, normalizeDrawSheetCheck,
+  DISCIPLINE_LABELS, DrawSheetCheck, EntryCollections, applicationEntries, deadlinePassed, entryDisciplines, entryRowProblems, isLocalId, normalizeDrawSheetCheck,
 } from './entryRules';
 import { OrganizerPanel } from './OrganizerPanel';
-import { templateInfo, templateNote } from './sendRules';
+import { NO_CLUB, applicationClubs, inClubRow, templateInfo, templateNote } from './sendRules';
 
 export type ApplicationScreenProps = {
   eventId: string | number; collections: EntryCollections; role: Role; accent: string;
@@ -24,13 +24,15 @@ export type ApplicationScreenProps = {
   onCommand?: (type: string, payload: Record<string, unknown>) => Promise<void>;
   /** Reloads data from the server (after a template upload). */
   onChanged?: () => Promise<void>;
+  /** Only this club's entries (from «Общая заявка федерации»; NO_CLUB = athletes without a club). */
+  clubId?: string;
 };
 
 const OFFLINE = 'Нет интернета. Проверка на сервере и лист жеребьёвки работают только с интернетом. Заявку можно заполнять и без него.';
 type Filter = 'all' | 'problems';
 
 /** «Заявка и лист жеребьёвки»: every athlete of the event's application with what the judges would reject, and the XLSX download. */
-export function ApplicationScreen({ eventId, collections, role, accent, onBack, onOpenEntry, staff, onCommand, onChanged }: ApplicationScreenProps) {
+export function ApplicationScreen({ eventId, collections, role, accent, onBack, onOpenEntry, staff, onCommand, onChanged, clubId }: ApplicationScreenProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [server, setServer] = useState<DrawSheetCheck | null>(null);
   const [busy, setBusy] = useState<'' | 'check' | 'download'>('');
@@ -38,17 +40,17 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
   const [notice, setNotice] = useState('');
   const event = (collections.events || []).find(row => sameId(row.id, eventId));
 
-  const rows = useMemo(() => applicationEntries(collections, eventId).map(entry => {
+  const clubName = clubId ? applicationClubs(collections, eventId).find(club => club.id === clubId)?.name || (clubId === NO_CLUB ? 'без клуба' : `клуб № ${clubId}`) : '';
+  const rows = useMemo(() => applicationEntries(collections, eventId).filter(entry => !clubId || inClubRow(collections, entry.athleteId ?? entry.athlete_id, clubId)).map(entry => {
     const athlete = (collections.athletes || []).find(row => sameId(row.id, entry.athleteId ?? entry.athlete_id));
     const disciplines = entryDisciplines(collections, entry.id);
-    const grade = athlete ? currentGrade(collections, athlete.id) : '';
     return {
       entry, name: athlete ? fioOf(athlete) || entityName(athlete) : `Спортсмен № ${asText(entry.athleteId)}`,
-      disciplines, problems: entryProblems(athlete, grade, disciplines),
+      disciplines, problems: entryRowProblems(collections, entry),
       /** Changed on the phone after the server check: its answer may be stale for this row. */
       pending: entry.pendingSync === true || athlete?.pendingSync === true,
     };
-  }).sort((a, b) => a.name.localeCompare(b.name, 'ru')), [collections, eventId]);
+  }).sort((a, b) => a.name.localeCompare(b.name, 'ru')), [collections, eventId, clubId]);
 
   type Line = typeof rows[number];
   /** Server-only problems of a row (e.g. no coach of the group); the shared rules are worded the same and shown once. */
@@ -72,7 +74,7 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
     if (busy) return;
     setBusy('download'); setError(''); setNotice('');
     try {
-      await withSession((base, token) => shareXlsx(base, token, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet`, `draw-sheet-${eventId}`));
+      await withSession((base, token) => shareXlsx(base, token, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet${clubId && clubId !== NO_CLUB ? `?clubId=${encodeURIComponent(clubId)}` : ''}`, `draw-sheet-${eventId}`));
     } catch (e) { setError(problemText(e)); }
     finally { setBusy(''); }
   }
@@ -84,7 +86,7 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
 
   const deadline = asText(event.registrationDeadline);
   return <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-    <ScreenHeader title="Заявка и лист жеребьёвки" purpose={[entityName(event), deadline ? `заявки до ${date(deadline)}` : ''].filter(Boolean).join(', ')} onBack={onBack} />
+    <ScreenHeader title="Заявка и лист жеребьёвки" purpose={[entityName(event), clubName, deadline ? `заявки до ${date(deadline)}` : ''].filter(Boolean).join(', ')} onBack={onBack} />
     {deadlinePassed(event) ? <Notice tone="warning" title="Срок подачи заявок истёк"
       detail={role === 'federation_admin' ? 'Вы администратор федерации и можете менять заявку.' : 'Заявку можно посмотреть и скачать, но изменить её может только администратор федерации.'} /> : null}
 
@@ -100,7 +102,7 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
     {server?.eventProblems.length ? <Notice tone="warning" title="Поправьте сведения о турнире" detail={server.eventProblems.join('; ')} /> : null}
     {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
 
-    {role !== 'coach' ? <OrganizerPanel event={event} collections={collections} role={role} accent={accent} notSynced={notSynced} staff={staff} onCommand={onCommand} onChanged={onChanged} /> : null}
+    {role !== 'coach' && !clubId ? <OrganizerPanel event={event} collections={collections} role={role} accent={accent} notSynced={notSynced} staff={staff} onCommand={onCommand} onChanged={onChanged} /> : null}
 
     <Section title="Спортсмены в заявке" count={rows.length} hint={rows.length ? 'Нажмите на спортсмена, чтобы выбрать дисциплины и весовую категорию.' : undefined}>
       {rows.length ? <Chips<Filter> value={filter} onChange={setFilter}

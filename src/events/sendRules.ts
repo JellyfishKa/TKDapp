@@ -1,7 +1,9 @@
 // «Отправить организатору» and «Образец организатора» (0.5.0): pure rules, unit-tested (no React Native imports).
 import { athleteGroups, groupCoaches } from '../athletes/athleteStats';
 import { Collections, Command, Entity, asText, entityName, sameId } from '../types';
-import { applicationEntries } from './entryRules';
+import { EntryCollections, athleteClubIds, applicationEntries, entryRowProblems } from './entryRules';
+
+export { athleteClubIds };
 
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 /** Some Android file managers report an .xlsx as a generic binary or zip; the extension decides then. */
@@ -35,11 +37,6 @@ export function checkOrganizerEmails(email: string, cc: string): OrganizerEmailC
 // ---------- Which club's application is sent ----------
 
 export type ClubChoice = { id: string; name: string };
-
-/** Club of every athlete in the application (by active groups, the same scope as the server's clubId filter). */
-export function athleteClubIds(collections: Collections, athleteId: unknown): string[] {
-  return [...new Set(athleteGroups(collections, athleteId).map(place => asText(place.club?.id ?? place.point?.clubId ?? place.group.clubId)).filter(Boolean))];
-}
 
 /** Clubs that have athletes in this event's application; more than one means the sender picks a club. */
 export function applicationClubs(collections: Collections, eventId: unknown): ClubChoice[] {
@@ -121,10 +118,16 @@ export function mailOutcome(status: unknown, platform: string): MailOutcome {
   return 'ask';
 }
 
-/** `event.application.sent` for the outbox (no entity: a journal record never conflicts with event edits). */
-export function applicationSentCommand(input: { eventId: string | number; clubId: string | null; recipient: string; athletesCount: number; templateId?: unknown }): { type: 'event.application.sent'; payload: Record<string, unknown> } {
+export type SendScope = 'club' | 'federation';
+
+/**
+ * `event.application.sent` for the outbox (no entity: a journal record never conflicts with event edits).
+ * scope 'federation' (0.6.0, administrator) = the combined application of all clubs: no clubId.
+ */
+export function applicationSentCommand(input: { eventId: string | number; clubId: string | null; recipient: string; athletesCount: number; templateId?: unknown; scope?: SendScope }): { type: 'event.application.sent'; payload: Record<string, unknown> } {
   const payload: Record<string, unknown> = { eventId: input.eventId, recipient: input.recipient.trim(), athletesCount: input.athletesCount };
-  if (input.clubId !== null) payload.clubId = Number.isSafeInteger(Number(input.clubId)) ? Number(input.clubId) : input.clubId;
+  if (input.scope === 'federation') payload.scope = 'federation';
+  else if (input.clubId !== null) payload.clubId = Number.isSafeInteger(Number(input.clubId)) ? Number(input.clubId) : input.clubId;
   if (input.templateId != null && input.templateId !== '') payload.templateId = input.templateId;
   return { type: 'event.application.sent', payload };
 }
@@ -132,20 +135,138 @@ export function applicationSentCommand(input: { eventId: string | number; clubId
 /** Projection of a queued `event.application.sent`: shown in the send history at once, marked «ждёт отправки». */
 export function projectedSend(command: Command, localId: string, staffName: string | null): Entity {
   const { eventId, clubId, recipient, athletesCount, templateId } = command.payload;
-  return { id: localId, eventId, clubId: clubId ?? null, recipient, athletesCount, templateId: templateId ?? null, staffName, sentAt: null, pendingSync: true };
+  const scope: SendScope = command.payload.scope === 'federation' ? 'federation' : 'club';
+  return { id: localId, eventId, clubId: clubId ?? null, scope, recipient, athletesCount, templateId: templateId ?? null, staffName, sentAt: null, pendingSync: true };
+}
+
+// ---------- Combined federation application (0.6.0) ----------
+
+/** Row key for athletes without a club (no active group, no home hall; testID federation-club-row-none). */
+export const NO_CLUB = 'none';
+const NO_CLUB_NAME = 'Без клуба (нет группы и домашнего зала)';
+
+export type ClubSummary = { clubId: string; name: string; athletes: number; ready: number; problems: number; lastChangeAt: string };
+export type ApplicationSummary = { total: number; clubs: ClubSummary[] };
+
+const changedAt = (row: Entity) => asText(row.updatedAt ?? row.updated_at ?? row.createdAt ?? row.created_at);
+const sortClubs = (clubs: ClubSummary[]) => clubs.sort((a, b) => Number(a.clubId === NO_CLUB) - Number(b.clubId === NO_CLUB) || a.name.localeCompare(b.name, 'ru'));
+const counted = (value: unknown) => { const n = Number(value); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0; };
+
+/**
+ * Per-club breakdown of the event's application from the phone's data: club by the athlete's active groups (the
+ * server's clubId filter), «готово» = no problem by the draw-sheet rules. `total` counts each entry once, even when
+ * the athlete trains in two clubs.
+ */
+export function federationSummary(collections: EntryCollections, eventId: unknown, today: Date = new Date()): ApplicationSummary {
+  const byClub = new Map<string, ClubSummary>();
+  const entries = applicationEntries(collections, eventId);
+  for (const entry of entries) {
+    const athleteId = entry.athleteId ?? entry.athlete_id;
+    const problems = entryRowProblems(collections, entry, today);
+    const clubIds = athleteClubIds(collections, athleteId);
+    for (const clubId of clubIds.length ? clubIds : [NO_CLUB]) {
+      const club = clubId === NO_CLUB ? undefined : (collections.clubs || []).find(row => sameId(row.id, clubId));
+      const line = byClub.get(clubId) || { clubId, name: clubId === NO_CLUB ? NO_CLUB_NAME : club ? entityName(club) : `Клуб № ${clubId}`, athletes: 0, ready: 0, problems: 0, lastChangeAt: '' };
+      line.athletes += 1;
+      if (problems.length) line.problems += 1; else line.ready += 1;
+      const at = changedAt(entry);
+      if (at > line.lastChangeAt) line.lastChangeAt = at;
+      byClub.set(clubId, line);
+    }
+  }
+  return { total: entries.length, clubs: sortClubs([...byClub.values()]) };
+}
+
+/** GET /events/:id/application-summary → ApplicationSummary (camelCase or snake_case, bare or under `data`); null when unusable. */
+export function normalizeApplicationSummary(raw: unknown): ApplicationSummary | null {
+  const body = (raw && typeof raw === 'object' ? raw : null) as Record<string, unknown> | null;
+  const source = (body?.data && typeof body.data === 'object' ? body.data : body) as Record<string, unknown> | null;
+  if (!source || !Array.isArray(source.clubs)) return null;
+  const clubs = (source.clubs as unknown[]).map(item => {
+    const row = (item || {}) as Record<string, unknown>;
+    const clubId = asText(row.clubId ?? row.club_id) || NO_CLUB;
+    const athletes = counted(row.athletes ?? row.athletesCount ?? row.athletes_count);
+    const ready = Math.min(athletes, counted(row.ready));
+    const problems = row.problems == null ? athletes - ready : counted(row.problems);
+    const name = asText(row.name ?? row.clubName ?? row.club_name) || (clubId === NO_CLUB ? NO_CLUB_NAME : `Клуб № ${clubId}`);
+    return { clubId, name, athletes, ready, problems, lastChangeAt: asText(row.lastChangeAt ?? row.last_change_at) };
+  });
+  const total = source.total == null ? clubs.reduce((sum, club) => sum + club.athletes, 0) : counted(source.total);
+  return { total, clubs: sortClubs(clubs) };
+}
+
+/** Genitive after «из»: из 1 клуба, из 2 клубов, из 21 клуба. */
+export function clubsWordGenitive(value: number): string {
+  const n = Math.abs(value) % 100, d = n % 10;
+  return d === 1 && n !== 11 ? 'клуба' : 'клубов';
+}
+
+/** «Всего в заявке: N спортсменов из K клубов» (the no-club row is not a club). */
+export function federationTotalLine(summary: ApplicationSummary): string {
+  const clubs = summary.clubs.filter(club => club.clubId !== NO_CLUB && club.athletes > 0).length;
+  return `Всего в заявке: ${summary.total} ${athletesWord(summary.total)} из ${clubs} ${clubsWordGenitive(clubs)}`;
+}
+
+export type FederationMailInput = {
+  eventTitle: string; eventDate?: string; federationName: string; clubs: Array<{ name: string; athletes: number }>; total: number;
+  sender: { name: string; phone?: string; email?: string };
+  organizerEmail: string; organizerEmailCc?: string | null;
+};
+
+/** Combined letter (without the attachment): subject «Заявка <федерация> на <турнир>», body lists clubs and counts. */
+export function buildFederationMail(input: FederationMailInput): MailPayload {
+  const title = input.eventTitle.trim() || 'турнир';
+  const federation = input.federationName.trim();
+  const contact = [input.sender.name.trim(), input.sender.phone?.trim() ? `тел. ${input.sender.phone.trim()}` : '', input.sender.email?.trim() || ''].filter(Boolean).join(', ');
+  const clubs = input.clubs.filter(club => club.athletes > 0);
+  const lines: Array<string | null> = [
+    'Здравствуйте!',
+    '',
+    `Направляем общую заявку${federation ? ` ${federation}` : ''} на ${title}${input.eventDate ? ` (${input.eventDate})` : ''}.`,
+    clubs.length ? '' : null,
+    clubs.length ? 'Клубы:' : null,
+    ...clubs.map(club => `— ${club.name.trim()}: ${club.athletes} ${athletesWord(club.athletes)}`),
+    '',
+    `Всего в заявке: ${input.total} ${athletesWord(input.total)}`,
+    '',
+    'Лист жеребьёвки — во вложении (файл Excel).',
+    contact ? '' : null,
+    contact ? `Контакт: ${contact}` : null,
+  ];
+  return {
+    recipients: [input.organizerEmail.trim()],
+    ccRecipients: splitEmails(input.organizerEmailCc).filter(item => item.toLowerCase() !== input.organizerEmail.trim().toLowerCase()),
+    subject: federation ? `Заявка ${federation} на ${title}` : `Заявка на ${title}`,
+    body: lines.filter((line): line is string => line !== null).join('\n'),
+  };
+}
+
+/** Entries of one row of the federation breakdown (ApplicationScreen's club filter); NO_CLUB = athletes outside any active group. */
+export function inClubRow(collections: Collections, athleteId: unknown, clubId: string): boolean {
+  const clubs = athleteClubIds(collections, athleteId);
+  return clubId === NO_CLUB ? clubs.length === 0 : clubs.includes(clubId);
 }
 
 // ---------- Send history ----------
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** «Отправлено 20.10 в 14:05 на org@mail.ru (Иванов)»; a queued record says it waits for the internet. */
+/** Federation-level (combined) send record: scope 'federation' from the server or the queued command. */
+export const isFederationSend = (row: Entity) => asText(row.scope) === 'federation';
+
+/**
+ * «Отправлено 20.10 в 14:05 на org@mail.ru (Иванов)»; a queued record says it waits for the internet.
+ * A federation-level send reads «Общая заявка отправлена … , N спортсменов».
+ */
 export function sendHistoryLine(row: Entity, clubName?: string): string {
   const at = new Date(asText(row.sentAt));
   const when = row.sentAt != null && row.sentAt !== '' && !Number.isNaN(at.getTime()) ? ` ${pad(at.getDate())}.${pad(at.getMonth() + 1)} в ${pad(at.getHours())}:${pad(at.getMinutes())}` : '';
   const who = asText(row.staffName).trim();
   const tail = [clubName ? `клуб ${clubName}` : '', who].filter(Boolean).join(', ');
-  return `Отправлено${when} на ${asText(row.recipient) || 'почту организатора'}${tail ? ` (${tail})` : ''}${row.pendingSync === true ? ' — отметка ждёт интернета' : ''}`;
+  const federation = isFederationSend(row);
+  const athletes = Number(row.athletesCount);
+  const count = federation && row.athletesCount != null && row.athletesCount !== '' && Number.isFinite(athletes) ? `, ${athletes} ${athletesWord(athletes)}` : '';
+  return `${federation ? 'Общая заявка отправлена' : 'Отправлено'}${when} на ${asText(row.recipient) || 'почту организатора'}${count}${tail ? ` (${tail})` : ''}${row.pendingSync === true ? ' — отметка ждёт интернета' : ''}`;
 }
 
 /** Send records of one event, newest first (queued ones on top); from the `eventApplicationSends` collection or the event row. */
@@ -155,7 +276,7 @@ export function eventSends(collections: Collections, event: Entity | undefined):
   const rows = [...(collections.eventApplicationSends || []).filter(row => sameId(row.eventId ?? row.event_id, event.id)), ...own];
   const seen = new Set<string>();
   return rows.filter(row => { const key = asText(row.id); if (seen.has(key)) return false; seen.add(key); return true; })
-    .map((row): Entity => ({ ...row, sentAt: row.sentAt ?? row.sent_at ?? null, staffName: row.staffName ?? row.staff_name ?? null, clubId: row.clubId ?? row.club_id ?? null, athletesCount: row.athletesCount ?? row.athletes_count }))
+    .map((row): Entity => ({ ...row, sentAt: row.sentAt ?? row.sent_at ?? null, staffName: row.staffName ?? row.staff_name ?? null, clubId: row.clubId ?? row.club_id ?? null, athletesCount: row.athletesCount ?? row.athletes_count, scope: asText(row.scope) === 'federation' ? 'federation' : 'club' }))
     .sort((a, b) => Number(b.pendingSync === true) - Number(a.pendingSync === true) || asText(b.sentAt).localeCompare(asText(a.sentAt)));
 }
 

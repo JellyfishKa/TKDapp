@@ -7,7 +7,7 @@ import { Entity, Role, asText, entityName, sameId } from '../types';
 import { Button, Chips, Empty, Field, Notice, ScreenHeader, Section, colors, date, radius, space, touch, type } from '../ui';
 import {
   DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode, EntryCollections, EntryForm, buildDisciplinesSet, canEditApplication, deadlinePassed,
-  entryFormOf, entryProblems, isLocalId, suggestForAthlete, weightOptions,
+  athleteClubIds, entryFormOf, entryProblems, isLocalId, suggestForAthlete, weightOptions,
 } from './entryRules';
 
 export type EntryEditorProps = {
@@ -35,7 +35,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   const grade = athlete ? currentGrade(collections, athlete.id) : '';
   const check = athlete ? completeness(athlete, grade) : null;
   const sparring = form.disciplines.includes('sparring');
-  const problems = entryProblems(athlete, grade, form.disciplines.map(discipline => ({ discipline, weightCategory: discipline === 'sparring' ? form.weightCategory : '', categoryId: null })));
+  const problems = entryProblems(athlete, grade, form.disciplines.map(discipline => ({ discipline, weightCategory: discipline === 'sparring' ? form.weightCategory : '', categoryId: null })), undefined, athlete ? athleteClubIds(collections, athlete.id).length > 0 : undefined);
   const suggestion = suggestForAthlete(athlete, options);
   const weight = athlete ? weightOf(athlete) : null;
   const editable = canEditApplication(role, event);

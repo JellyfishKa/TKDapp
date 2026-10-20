@@ -14,6 +14,8 @@ import { BackHandler } from 'react-native';
  *   navigate({ name: 'register' });                 // «Ведомость спортсменов»
  *   navigate({ name: 'athleteProfile', athleteId: 42 }); // «Профиль и аттестация»
  *   navigate({ name: 'application', eventId: 7 });  // «Заявка и лист жеребьёвки»
+ *   navigate({ name: 'application', eventId: 7, clubId: '3' }); // one club's part (from the federation view)
+ *   navigate({ name: 'federationApplication', eventId: 7 }); // «Общая заявка федерации» (admin)
  *   navigate({ name: 'entryEditor', entryId: 15 }); // disciplines of one athlete's entry
  *   navigate({ name: 'appVersionAdmin' });         // «Обновление приложения» (admin)
  *   back();                                         // pop; no-op on an empty stack
@@ -39,7 +41,9 @@ export type Route =
   /** Register profile and attestations of one athlete (from the athlete card). */
   | { name: 'athleteProfile'; athleteId: string | number }
   /** «Заявка и лист жеребьёвки» of one tournament (0.4.0). */
-  | { name: 'application'; eventId: string | number }
+  | { name: 'application'; eventId: string | number; clubId?: string }
+  /** «Общая заявка федерации» (0.6.0, administrator): all clubs, combined draw sheet and letter. */
+  | { name: 'federationApplication'; eventId: string | number }
   /** One athlete's tournament application: disciplines, weight category, judging. */
   | { name: 'entryEditor'; entryId: string | number }
   /** «Обновление приложения» (federation administrator). */
