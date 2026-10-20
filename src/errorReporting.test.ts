@@ -34,6 +34,16 @@ describe('PII scrubbing', () => {
     expect(known[0]).toBe('Смирнова Алиса Петровна');
   });
 
+  it('knows guest names of attendance marks (server and waiting rows) and who gave a consent', () => {
+    const known = knownPersonalValues({
+      attendance: [{ id: '1:9', guest: true, athlete_name: 'Гостев Пётр', athlete_club_name: 'Клуб Гостей' },
+        { id: 'local:2', guest: true, athleteName: 'Гостева Ольга', athleteClubName: 'Клуб Гостей' }],
+      pdConsents: [{ id: 4, athlete_id: 1, given_by: 'Иванова Мария Петровна' }, { id: 'local:5', athleteId: 1, givenBy: 'Сидоров Олег' }],
+    });
+    expect(known).toEqual(expect.arrayContaining(['Гостев Пётр', 'Гостева Ольга', 'Иванова Мария Петровна', 'Сидоров Олег']));
+    expect(known).not.toContain('Клуб Гостей');
+  });
+
   it('removes athlete and parent names, passports, phones and e-mails from message and stack', () => {
     const error = new TypeError('Cannot save Смирнова Алиса Петровна (passport АБ-777, born 2015-04-03): parent Kuznetsov Oleg, +7 999 123-45-67, oleg.k@mail.ru');
     error.stack = 'TypeError: Cannot save Смирнова\n    at AthleteCard (index.android.bundle:1:23456)\n    at kuznetsov oleg';

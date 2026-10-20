@@ -84,6 +84,8 @@ describe('offline pre-check', () => {
     expect(licenseRefusal(pilot, 'athlete.create', {}, collections, [])).toBeNull();
     expect(licenseRefusal(null, 'athlete.create', {}, collections, [])).toBeNull();
     expect(licenseRefusal(base({ athletes: 500 }), 'attendance.upsert', { lessonId: 1, athleteId: 30, present: true }, collections, [])).toBeNull();
+    // 0.8.0 guest visits: a guest of another club takes no place in any limit.
+    expect(licenseRefusal(base({ athletes: 80 }), 'attendance.upsert', { lessonId: 1, athleteId: 99, present: true, guest: true, guestName: 'Гостев Пётр' }, collections, [])).toBeNull();
   });
 });
 

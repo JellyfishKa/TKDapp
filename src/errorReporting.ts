@@ -40,8 +40,9 @@ const HIDDEN = '[скрыто]';
 let context: Context = {};
 export function configureErrorReporting(next: Context): void { context = { ...context, ...next }; }
 
-/** Fields whose values are personal data (names, contacts, documents), in snake_case or camelCase. */
-const PERSONAL_FIELD = /^(full_?name|first_?name|last_?name|patronymic|representative_?name|guardian_?name|parent_?name|phone|email|passport\w*|sports_?passport_?no|birth_?date|staff_?name|recorded_?by_?name|voided_?by_?name|conducted_?by_?name|cancelled_?by_?name|given_?by|examiner)$/i;
+/** Fields whose values are personal data (names, contacts, documents), in snake_case or camelCase.
+ *  athlete_name: 0.8.0 guest marks carry the guest's name (the guest is not in the host coach's athletes). */
+const PERSONAL_FIELD = /^(full_?name|first_?name|last_?name|patronymic|representative_?name|guardian_?name|parent_?name|athlete_?name|phone|email|passport\w*|sports_?passport_?no|birth_?date|staff_?name|recorded_?by_?name|voided_?by_?name|conducted_?by_?name|cancelled_?by_?name|given_?by|examiner)$/i;
 
 /** Names, phones, e-mails and document numbers present in the phone's data (longest first). */
 export function knownPersonalValues(collections: Collections | undefined, limit = 20000): string[] {
