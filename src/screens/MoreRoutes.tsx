@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { PeriodReports } from '../EventTools';
 import { FederationThemeSettings } from '../FederationTheme';
 import { OrganizationSetup } from '../OrganizationSetup';
+import { isLicenseConflict } from '../license';
 import type { AppData } from '../sync';
 import { Conflict, Federation } from '../types';
 import { blockStyles, Button, Card, colors, confirmAction, Empty, Notice, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
@@ -23,7 +24,8 @@ export function SyncScreen({ data, syncing, onSync, onRetry, onDiscard, onBack }
     <Section title="Требуют решения" count={data.conflicts.length} hint="Сервер не принял эти изменения: например, запись уже изменил другой сотрудник.">
       {data.conflicts.length ? data.conflicts.map(c => <Card key={c.id}>
         <Text style={s.conflictTitle}>{commandLabel(c.command.type)}</Text>
-        <Text style={s.conflictReason}>{c.result.error || (c.result.status === 'conflict' ? 'Эту запись уже изменили на сервере.' : 'Сервер отклонил это действие.')}</Text>
+        <Text testID={isLicenseConflict(c) ? 'license-limit-message' : undefined} style={s.conflictReason}>{c.result.error || (c.result.status === 'conflict' ? 'Эту запись уже изменили на сервере.' : 'Сервер отклонил это действие.')}</Text>
+        {isLicenseConflict(c) ? <Text style={s.conflictReason}>Это ограничение тарифа: «Отправить ещё раз» сработает, когда освободится место. Тариф — в разделе «Ещё» → «Тариф».</Text> : null}
         <Button title="Отправить ещё раз" kind="outline" onPress={() => confirmAction('Отправить ещё раз?', 'Ваше изменение заменит то, что сейчас записано на сервере.', 'Отправить', () => onRetry(c), false)} />
         <Button title="Отменить моё изменение" kind="danger" onPress={() => confirmAction('Отменить изменение?', 'Ваше изменение будет удалено с телефона. На сервере останется текущая запись.', 'Отменить изменение', () => onDiscard(c))} />
       </Card>) : <Empty title="Всё в порядке" detail="Если сервер не примет какое-то изменение, оно появится здесь вместе с причиной." />}

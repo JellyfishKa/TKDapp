@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { EventBilling } from '../EventBilling';
 import { equipmentTotals, isEquipmentCharge } from '../equipmentSales';
+import { featureOn } from '../license';
 import { useNavigation } from '../navigation';
 import type { AppData } from '../sync';
 import { asText, entityName, sameId } from '../types';
@@ -60,7 +61,8 @@ export function PaymentsScreen({ data, openForm, onChanged }: { data: AppData; o
     </Section>
 
     <View style={s.block}><EventBilling collections={collections} accent={accent} onChanged={onChanged} /></View>
-    <View style={s.block}><WebsitePayments collections={collections} role={data.staff.role} accent={accent} /></View>
+    {/* 0.8.0: website payments and their reconciliation are a feature of the individual tariff. */}
+    {featureOn(data.license, 'onlinePayments') ? <View style={s.block}><WebsitePayments collections={collections} role={data.staff.role} accent={accent} /></View> : null}
   </View>;
 }
 

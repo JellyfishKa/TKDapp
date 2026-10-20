@@ -118,7 +118,7 @@ export async function refreshToken(base: string, refresh: string): Promise<{ tok
 export async function bootstrap(base: string, token: string): Promise<Bootstrap> {
   return request(base, '/api/mobile/bootstrap', token);
 }
-export async function changes(base: string, token: string, cursor: string): Promise<{ collections: Collections; deleted?: Array<{ collection: string; id: string | number }>; cursor: number | string; federation?: Federation; staff?: Staff }> {
+export async function changes(base: string, token: string, cursor: string): Promise<{ collections: Collections; deleted?: Array<{ collection: string; id: string | number }>; cursor: number | string; federation?: Federation; staff?: Staff; license?: unknown }> {
   return request(base, `/api/mobile/changes?cursor=${encodeURIComponent(cursor)}`, token);
 }
 export async function sendCommands(base: string, token: string, commands: Command[]): Promise<SyncResponse> {

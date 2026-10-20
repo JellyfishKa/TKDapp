@@ -37,6 +37,9 @@ import { ResultsScreen } from './src/events/ResultsScreen';
 import { AppUpdateBanner } from './src/AppUpdateBanner';
 import { AppVersionAdmin } from './src/AppVersionAdmin';
 import { DaysOffScreen } from './src/schedule/DaysOffScreen';
+import { LicenseScreen } from './src/screens/LicenseScreen';
+import { licenseRefusal, newLicenseConflicts } from './src/license';
+import { LicenseContext } from './src/licenseContext';
 import { selectAttendance } from './src/screens/model';
 import type { FormInit, FormKind } from './src/screens/shared';
 
@@ -147,10 +150,16 @@ function AppContent() {
       console.warn('Sync failed:', problem.technical);
       setSyncProblem(problem); setProblemDetail(false);
     };
-    try { const next = await synchronize(session.base, session.token, current, { manual: !silent }); setData(next); setSyncProblem(null); }
+    // 0.8.0: a change the server refused because of the tariff is told at once (it also stays in «Требуют решения»).
+    const accept = (next: AppData) => {
+      setData(next); setSyncProblem(null);
+      const refused = newLicenseConflicts(current.conflicts, next.conflicts);
+      if (refused.length) Alert.alert('Лимит тарифа', [...new Set(refused.map(c => c.result.error || 'Сервер не принял изменение из-за ограничений тарифа.'))].join('\n\n'));
+    };
+    try { accept(await synchronize(session.base, session.token, current, { manual: !silent })); }
     catch (error) {
       if ((error as Error & { status?: number }).status === 401 && session.refreshToken) {
-        try { const renewed = await refreshToken(session.base, session.refreshToken); await saveSession(session.base, renewed.token); setData(await synchronize(session.base, renewed.token, current, { manual: !silent })); setSyncProblem(null); } catch (refreshError) { report(refreshError); }
+        try { const renewed = await refreshToken(session.base, session.refreshToken); await saveSession(session.base, renewed.token); accept(await synchronize(session.base, renewed.token, current, { manual: !silent })); } catch (refreshError) { report(refreshError); }
       } else if (!silent) report(error);
     }
     finally {
@@ -208,6 +217,9 @@ function AppContent() {
   }
   async function add(type: string, payload: Record<string, unknown>, entity?: Entity, onQueued?: (commandId: string) => void) {
     if (!data) return;
+    // 0.8.0 offline pre-check against the cached tariff (the server stays authoritative and checks again).
+    const refusal = licenseRefusal(data.license, type, payload, data.collections, data.outbox);
+    if (refusal) { Alert.alert('Лимит тарифа', refusal); throw new Error(refusal); }
     const command = newCommand(type, payload, entity?.id, entity?.version);
     // Show the change at once (e.g. the attendance tick) while the phone writes it; undone below if the write fails.
     setData(current => current ? { ...current, outbox: [...current.outbox, command] } : current);
@@ -352,13 +364,14 @@ function AppContent() {
       case 'results': return <ResultsScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back} />;
       case 'appVersionAdmin': return <AppVersionAdmin base={server} onBack={nav.back} />;
       case 'daysOff': return <DaysOffScreen collections={data.collections} role={data.staff.role} onCommand={add} onBack={nav.back} />;
+      case 'license': return <LicenseScreen license={data.license || null} onBack={nav.back} />;
       default: return null;
     }
   }
 
   const status = syncing ? { text: 'Отправляем…', dot: colors.info } : data.conflicts.length ? { text: `Требуют решения: ${data.conflicts.length}`, dot: colors.danger } : data.outbox.length ? { text: `Не отправлено: ${data.outbox.length}`, dot: '#C98A12' } : { text: 'Всё отправлено', dot: colors.success };
 
-  return <UiThemeProvider accent={accent} secondary={secondary}><NavigationProvider value={nav}>
+  return <UiThemeProvider accent={accent} secondary={secondary}><NavigationProvider value={nav}><LicenseContext.Provider value={{ license: data.license || null, outbox: data.outbox }}>
     <View style={s.app}>
       <ExpoStatusBar style="dark" />
       <View style={{ flex: 1 }} importantForAccessibility={nav.current ? 'no-hide-descendants' : 'auto'}>
@@ -411,7 +424,7 @@ function AppContent() {
         selectedGroupEntity={attendanceView.selectedGroupEntity} groupRoster={attendanceView.groupRoster} selectedClubId={selectedClubId} role={data.staff.role}
         onSelectGroup={selectGroup} add={add} onLessonQueued={setSelectedLesson} />
     </View>
-  </NavigationProvider></UiThemeProvider>;
+  </LicenseContext.Provider></NavigationProvider></UiThemeProvider>;
 }
 
 const s = StyleSheet.create({

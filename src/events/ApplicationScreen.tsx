@@ -11,6 +11,7 @@ import {
   DISCIPLINE_LABELS, DrawSheetCheck, EntryCollections, applicationEntries, deadlinePassed, entryDisciplines, entryRowProblems, isLocalId, normalizeDrawSheetCheck,
 } from './entryRules';
 import { OrganizerPanel } from './OrganizerPanel';
+import { ApplicationSize } from '../screens/LicenseScreen';
 import { NO_CLUB, applicationClubs, inClubRow, templateInfo, templateNote } from './sendRules';
 
 export type ApplicationScreenProps = {
@@ -91,6 +92,7 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
       detail={role === 'federation_admin' ? 'Вы администратор федерации и можете менять заявку.' : 'Заявку можно посмотреть и скачать, но изменить её может только администратор федерации.'} /> : null}
 
     <Text testID="application-ready" style={s.counter}>Готово {ready} из {rows.length}</Text>
+    <ApplicationSize eventId={eventId} />
     <Button testID="application-download" title={busy === 'download' ? 'Готовим файл…' : 'Скачать лист жеребьёвки'} icon="report" large accent={accent}
       disabled={!!busy || notSynced || !rows.length} onPress={() => void download()} accessibilityHint="Файл Excel для судейской коллегии. Нужен интернет." />
     <Text testID="application-template-note" style={s.help}>{templateNote(templateInfo(event, collections))}</Text>

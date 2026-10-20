@@ -2,6 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import type { Route } from '../navigation';
 import type { AppData } from '../sync';
+import { usageRows } from '../license';
 import { Row, ScreenHeader, Section } from '../ui';
 import { roleLabel } from './model';
 
@@ -26,6 +27,11 @@ export function MoreScreen({ data, navigate }: { data: AppData; navigate: (route
       {editor ? <Row icon="settings" title="Настройка клубов и залов" subtitle="Клубы, залы, группы и расписание" onPress={() => navigate({ name: 'setup' })} /> : null}
       {admin ? <Row icon="palette" title="Оформление федерации" subtitle="Название, логотип и цвета приложения" onPress={() => navigate({ name: 'theme' })} /> : null}
       {admin ? <Row testID="more-app-version" icon="settings" title="Обновление приложения" subtitle="Ссылка на новую версию для всех телефонов" onPress={() => navigate({ name: 'appVersionAdmin' })} /> : null}
+    </Section>
+
+    <Section title="Федерация">
+      <Row testID="license-open" icon="list" title="Тариф" subtitle={data.license ? `${data.license.planLabel}: ${usageRows(data.license).map(row => row.text.toLocaleLowerCase('ru')).join(', ')}` : 'Тарифный план и лимиты'}
+        onPress={() => navigate({ name: 'license' })} />
     </Section>
 
     <Section title="Аккаунт">
