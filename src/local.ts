@@ -91,11 +91,31 @@ export async function deleteMeta(key: string): Promise<void> {
   const db = await openLocal();
   await writeLocked(() => db.runAsync('DELETE FROM meta WHERE key = ?', key));
 }
-export async function storeCollections(collections: Collections, replace = false): Promise<void> {
-  await openLocal();
-  await writeLocked(() => writeCollections(collections, replace));
+/**
+ * 0.8.0 faster sync: per-collection fingerprints of the server's snapshot (meta 'fingerprints'). A fingerprint is kept
+ * only while the stored collection is exactly the server's copy it describes: a full replace with the server's
+ * fingerprint sets it; any other write to that collection (merged command results, deleted rows, a replace without a
+ * fingerprint) drops it, so the next sync asks for the whole collection again. The sync sends the kept ones and the
+ * server leaves those collections out while they are unchanged.
+ */
+const FINGERPRINTS_KEY = 'fingerprints';
+const FINGERPRINT = /^[0-9a-f]{16}$/;
+export type Fingerprints = Partial<Record<CollectionName, string>>;
+function parseFingerprints(value: string | null | undefined): Fingerprints {
+  if (!value) return {};
+  try {
+    const raw = JSON.parse(value) as Record<string, unknown> | null;
+    const result: Fingerprints = {};
+    for (const name of COLLECTION_NAMES) { const hash = raw?.[name]; if (typeof hash === 'string' && FINGERPRINT.test(hash)) result[name] = hash; }
+    return result;
+  } catch { return {}; }
 }
-async function writeCollections(collections: Collections, replace: boolean): Promise<void> {
+export async function readFingerprints(): Promise<Fingerprints> { return parseFingerprints(await getMeta(FINGERPRINTS_KEY)); }
+export async function storeCollections(collections: Collections, replace = false, fingerprints?: Record<string, string>): Promise<void> {
+  await openLocal();
+  await writeLocked(() => writeCollections(collections, replace, fingerprints));
+}
+async function writeCollections(collections: Collections, replace: boolean, fingerprints?: Record<string, string>): Promise<void> {
   const key = await SecureStore.getItemAsync(KEY);
   if (!key) throw new Error('Ключ локальной базы недоступен');
   // Expo's exclusive transaction opens another connection, which has no SQLCipher key.
@@ -113,6 +133,15 @@ async function writeCollections(collections: Collections, replace: boolean): Pro
           await tx.runAsync('INSERT OR REPLACE INTO records(collection,id,data) VALUES(?,?,?)', name, String(row.id), JSON.stringify(row));
         }
       }
+      // Same transaction as the rows: a fingerprint never outlives the copy it describes.
+      const current = parseFingerprints((await tx.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', FINGERPRINTS_KEY))?.value);
+      const next: Fingerprints = { ...current };
+      for (const name of COLLECTION_NAMES) {
+        if (!collections[name]) continue;
+        const hash = replace ? fingerprints?.[name] : undefined;
+        if (typeof hash === 'string' && FINGERPRINT.test(hash)) next[name] = hash; else delete next[name];
+      }
+      if (JSON.stringify(next) !== JSON.stringify(current)) await tx.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', FINGERPRINTS_KEY, JSON.stringify(next));
       await tx.execAsync('COMMIT');
     } catch (error) {
       try { await tx.execAsync('ROLLBACK'); } catch { /* Preserve the failing write. */ }
@@ -136,6 +165,11 @@ export function normalizeRow(name: CollectionName, raw: Entity): Entity {
 export async function deleteRecords(deleted: Array<{ collection: string; id: string | number }>): Promise<void> {
   const db = await openLocal();
   await writeLocked(async () => {
+    // Fingerprints first: if the app stops halfway, the next sync fetches these collections in full.
+    const current = parseFingerprints((await db.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', FINGERPRINTS_KEY))?.value);
+    const next: Fingerprints = { ...current };
+    for (const row of deleted) delete next[row.collection as CollectionName];
+    if (JSON.stringify(next) !== JSON.stringify(current)) await db.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', FINGERPRINTS_KEY, JSON.stringify(next));
     for (const row of deleted) await db.runAsync('DELETE FROM records WHERE collection = ? AND id = ?', row.collection, String(row.id));
   });
 }

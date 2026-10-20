@@ -1,6 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { bootstrap, changes, sendCommands } from './api';
-import { addConflict, deleteRecords, enqueue, getMeta, putMeta, readCollections, readConflicts, readOutbox, removeConflict, removeOutbox, saveProfile, storeCollections } from './local';
+import { addConflict, deleteRecords, enqueue, getMeta, putMeta, readCollections, readConflicts, readFingerprints, readOutbox, removeConflict, removeOutbox, saveProfile, storeCollections } from './local';
+import { describeProblem } from './errors';
 import { attendanceKey, localIdFor, projectPending, resolveReferences, supersededAttendanceIds } from './offlineQueue';
 import { ensureScheduledLessons } from './schedule/scheduleSync';
 import { Bootstrap, Collections, Command, Conflict, Federation, Staff } from './types';
@@ -32,7 +33,7 @@ export async function loadData(federation: Federation, staff: Staff): Promise<Ap
   return { federation, staff, collections: projectPending(collections, outbox, local => mappings.get(local) || null, staff), outbox, conflicts, cursor: cursor || '0', idMappings: Object.fromEntries([...mappings].filter((entry): entry is [string, string] => entry[1] !== null)), ...(license ? { license } : {}) };
 }
 export async function acceptBootstrap(data: Bootstrap): Promise<AppData> {
-  await storeCollections(data.collections, true);
+  await storeCollections(data.collections, true, data.fingerprints);
   await storeLicense(data.license);
   await saveProfile(data.federation, data.staff, data.cursor);
   return loadData(data.federation, data.staff);
@@ -66,9 +67,34 @@ async function ensureScheduleThrottled(base: string, token: string, options: Syn
   }
 }
 
+/** 0.8.0 «О приложении»: when the last sync succeeded, how long it took, and the last sync error. */
+export const SYNC_STATS_KEY = 'sync-stats';
+export type SyncStats = { lastSuccessAt?: string; durationMs?: number; lastErrorAt?: string; lastError?: string };
+export async function readSyncStats(): Promise<SyncStats> {
+  try { const value = await getMeta(SYNC_STATS_KEY); return value ? JSON.parse(value) as SyncStats : {}; } catch { return {}; }
+}
+/** Never throws: statistics must not fail a sync. */
+async function recordSyncStats(update: SyncStats): Promise<void> {
+  try { await putMeta(SYNC_STATS_KEY, JSON.stringify({ ...(await readSyncStats()), ...update })); } catch { /* ignore */ }
+}
+
 let syncTail: Promise<unknown> = Promise.resolve();
 export function synchronize(base: string, token: string, previous: AppData, options: SyncOptions = {}): Promise<AppData> {
-  const next = syncTail.then(() => runSynchronization(base, token, previous, options));
+  const next = syncTail.then(async () => {
+    const started = Date.now();
+    try {
+      const result = await runSynchronization(base, token, previous, options);
+      const durationMs = Date.now() - started;
+      console.info(`Sync finished in ${durationMs} ms`);
+      await recordSyncStats({ lastSuccessAt: new Date().toISOString(), durationMs });
+      return result;
+    } catch (error) {
+      // An expired token is renewed and retried by the caller; it is not a sync problem.
+      if ((error as { status?: unknown } | null)?.status !== 401)
+        await recordSyncStats({ lastErrorAt: new Date().toISOString(), lastError: describeProblem(error).message });
+      throw error;
+    }
+  });
   syncTail = next.catch(() => {});
   return next;
 }
@@ -153,9 +179,10 @@ async function runSynchronization(base: string, token: string, previous: AppData
   // Best effort: older servers, auth or network problems must never block the sync itself (changes() reports those).
   await ensureScheduleThrottled(base, token, options);
   const cursor = (await getMeta('cursor')) || '0';
-  const delta = await changes(base, token, cursor);
-  // The current server returns a full scoped snapshot. Replace collections it includes.
-  await storeCollections(delta.collections, true);
+  // 0.8.0: the server leaves out collections whose fingerprint matches the phone's copy (those stay as stored);
+  // every collection it does send is complete and replaces the stored one, as before. Older servers send everything.
+  const delta = await changes(base, token, cursor, await readFingerprints());
+  await storeCollections(delta.collections, true, delta.fingerprints);
   if (delta.deleted?.length) await deleteRecords(delta.deleted);
   await storeLicense(delta.license);
   const federation = delta.federation || previous.federation;

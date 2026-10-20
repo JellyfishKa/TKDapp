@@ -17,6 +17,7 @@ vi.mock('./local', () => ({
   readCollections: async () => ({}),
   readConflicts: async () => [...state.conflicts],
   storeCollections: async () => {},
+  readFingerprints: async () => ({}),
   saveProfile: async () => {},
   addConflict: async (conflict: unknown) => { state.conflicts.push(conflict); },
   deleteRecords: async () => {},

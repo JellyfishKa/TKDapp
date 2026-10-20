@@ -58,6 +58,10 @@ export type Route =
   | { name: 'license' }
   | { name: 'staff' }
   | { name: 'reports' }
+  /** «О приложении» (0.8.0): version, last sync and its duration, waiting changes, last error. */
+  | { name: 'about' }
+  /** «Ошибки приложения» (0.8.0, federation administrator): error reports from all phones, grouped. */
+  | { name: 'clientErrors' }
   | { name: 'federationReports' }
   | { name: 'attendance' }
   | { name: 'sync' }

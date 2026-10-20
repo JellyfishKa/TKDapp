@@ -26,6 +26,7 @@ vi.mock('./local', () => ({
   putMeta: async (key: string, value: string) => { state.meta.set(key, value); },
   readCollections: async () => ({}),
   readConflicts: async () => [...state.conflicts],
+  readFingerprints: async () => ({}),
   storeCollections: async (collections: unknown) => { state.stored.push(collections); },
   saveProfile: async () => {},
   addConflict: async (conflict: { id: string; command: Command; result: { status: string; error?: string } }) => { state.conflicts.push(conflict); },

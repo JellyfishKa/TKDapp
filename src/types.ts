@@ -4,8 +4,9 @@ export type CollectionName = 'clubs' | 'points' | 'groups' | 'schedules' | 'athl
 export type Collections = Partial<Record<CollectionName, Entity[]>>;
 export type Staff = { id: string | number; fullName: string; role: Role; groupIds: Array<string | number> };
 export type Federation = { name: string; logoUrl?: string | null; primaryColor?: string; secondaryColor?: string };
-/** `license` (0.8.0): the tariff of the server as sent; read through normalizeLicense (src/license.ts). */
-export type Bootstrap = { federation: Federation; staff: Staff; collections: Collections; cursor: number | string; license?: unknown };
+/** `license` (0.8.0): the tariff of the server as sent; read through normalizeLicense (src/license.ts).
+ *  `fingerprints` (0.8.0 servers): per-collection hash of the server's copy, sent back as `have` on the next sync. */
+export type Bootstrap = { federation: Federation; staff: Staff; collections: Collections; cursor: number | string; license?: unknown; fingerprints?: Record<string, string> };
 export type Command = { id: string; type: string; entityId?: string | number; baseVersion?: number; payload: Record<string, unknown> };
 /** A tariff refusal (0.8.0) carries code LICENSE_LIMIT / LICENSE_FEATURE with the limit, its max and the places used. */
 export type CommandResult = { id: string; status: 'applied' | 'conflict' | 'rejected'; entity?: Entity; serverVersion?: number; error?: string;
