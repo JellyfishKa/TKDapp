@@ -82,7 +82,7 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
         {relatedPerformances.map(p => <Row key={id(p)} title={asText(p.category) || disciplineLabel(p.discipline) || 'Выступление'} subtitle={[disciplineLabel(p.discipline), p.dojang ? `доянг ${asText(p.dojang)}` : ''].filter(Boolean).join(', ')} right={p.placing ? `${asText(p.placing)} место` : 'Записать итог'} rightIsAction={!p.placing} onPress={() => openForm('result', { performanceId: id(p), placing: asText(p.placing), award: asText(p.award) })} />)}
       </Section> : null}
 
-      <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
+      <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} canEditOrganizerEmail={data.staff.role !== 'coach'} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
 
       <AddAthletes title="Добавить спортсмена в заявку" candidates={athletes.filter(a => athleteStatus(a) === 'active' && !eventApplications.some(e => sameId(e.athleteId, a.id)))} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />
     </Card> : null}

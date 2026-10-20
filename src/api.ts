@@ -16,7 +16,7 @@ export function normalizeServerUrl(input: string): string {
   return url.origin + url.pathname.replace(/\/$/, '');
 }
 
-async function request<T>(base: string, path: string, token?: string, body?: unknown, method?: 'GET' | 'POST' | 'PATCH'): Promise<T> {
+async function request<T>(base: string, path: string, token?: string, body?: unknown, method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'): Promise<T> {
   const response = await fetch(base + path, {
     method: method || (body === undefined ? 'GET' : 'POST'),
     headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -89,4 +89,12 @@ export async function guardianLinkCode(base: string, token: string, familyId: st
 /** «Проверка заявки» on the server (0.4.0): the draw sheet's rules for the entries the signed-in staff member may see. */
 export async function drawSheetCheck(base: string, token: string, eventId: string | number): Promise<unknown> {
   return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet/check`, token);
+}
+/** Organizer's own draw-sheet template (0.5.0): the server answers with the mapping report (found / missing columns). */
+export async function uploadDrawSheetTemplate(base: string, token: string, eventId: string | number, file: { filename: string; base64: string }): Promise<unknown> {
+  return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet/template`, token, file, 'POST');
+}
+/** Back to the federation's built-in draw sheet (the uploaded template stays on the server for audit). */
+export async function deleteDrawSheetTemplate(base: string, token: string, eventId: string | number): Promise<unknown> {
+  return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet/template`, token, undefined, 'DELETE');
 }

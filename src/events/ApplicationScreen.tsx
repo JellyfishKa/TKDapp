@@ -5,24 +5,32 @@ import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
 import { currentGrade, fioOf } from '../register/profileRules';
 import { shareXlsx } from '../reports';
-import { Role, asText, entityName, sameId } from '../types';
+import { Role, Staff, asText, entityName, sameId } from '../types';
 import { Button, Chips, Empty, Notice, ScreenHeader, Section, colors, date, radius, space, type } from '../ui';
 import {
   DISCIPLINE_LABELS, DrawSheetCheck, EntryCollections, applicationEntries, deadlinePassed, entryDisciplines, entryProblems, isLocalId, normalizeDrawSheetCheck,
 } from './entryRules';
+import { OrganizerPanel } from './OrganizerPanel';
+import { templateInfo, templateNote } from './sendRules';
 
 export type ApplicationScreenProps = {
   eventId: string | number; collections: EntryCollections; role: Role; accent: string;
   onBack: () => void;
   /** Opens one athlete's application (route entryEditor). */
   onOpenEntry: (entryId: string | number) => void;
+  /** Signed-in staff member (sender of «Отправить организатору»). */
+  staff?: Staff;
+  /** Queues an outbox command (`event.application.sent`). */
+  onCommand?: (type: string, payload: Record<string, unknown>) => Promise<void>;
+  /** Reloads data from the server (after a template upload). */
+  onChanged?: () => Promise<void>;
 };
 
 const OFFLINE = 'Нет интернета. Проверка на сервере и лист жеребьёвки работают только с интернетом. Заявку можно заполнять и без него.';
 type Filter = 'all' | 'problems';
 
 /** «Заявка и лист жеребьёвки»: every athlete of the event's application with what the judges would reject, and the XLSX download. */
-export function ApplicationScreen({ eventId, collections, role, accent, onBack, onOpenEntry }: ApplicationScreenProps) {
+export function ApplicationScreen({ eventId, collections, role, accent, onBack, onOpenEntry, staff, onCommand, onChanged }: ApplicationScreenProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [server, setServer] = useState<DrawSheetCheck | null>(null);
   const [busy, setBusy] = useState<'' | 'check' | 'download'>('');
@@ -83,6 +91,7 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
     <Text testID="application-ready" style={s.counter}>Готово {ready} из {rows.length}</Text>
     <Button testID="application-download" title={busy === 'download' ? 'Готовим файл…' : 'Скачать лист жеребьёвки'} icon="report" large accent={accent}
       disabled={!!busy || notSynced || !rows.length} onPress={() => void download()} accessibilityHint="Файл Excel для судейской коллегии. Нужен интернет." />
+    <Text testID="application-template-note" style={s.help}>{templateNote(templateInfo(event, collections))}</Text>
     {rows.length && ready < rows.length ? <Text style={s.help}>У части спортсменов не всё заполнено: в листе останутся пустые ячейки, судьи могут не принять такую заявку.</Text> : null}
     <Button testID="application-check" title={busy === 'check' ? 'Проверяем…' : 'Проверить на сервере'} kind="outline" icon="check" accent={accent}
       disabled={!!busy || notSynced} onPress={() => void check()} />
@@ -90,6 +99,8 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
     {notice ? <Notice tone="success" title={notice} /> : null}
     {server?.eventProblems.length ? <Notice tone="warning" title="Поправьте сведения о турнире" detail={server.eventProblems.join('; ')} /> : null}
     {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
+
+    {role !== 'coach' ? <OrganizerPanel event={event} collections={collections} role={role} accent={accent} notSynced={notSynced} staff={staff} onCommand={onCommand} onChanged={onChanged} /> : null}
 
     <Section title="Спортсмены в заявке" count={rows.length} hint={rows.length ? 'Нажмите на спортсмена, чтобы выбрать дисциплины и весовую категорию.' : undefined}>
       {rows.length ? <Chips<Filter> value={filter} onChange={setFilter}

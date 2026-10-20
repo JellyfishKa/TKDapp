@@ -40,6 +40,7 @@ export function commandLabel(type: string): string {
     'athlete.profile.update': 'Данные спортсмена для ведомости',
     'athlete.grade.record': 'Запись об аттестации',
     'athlete.grade.void': 'Отмена записи об аттестации',
+    'event.application.sent': 'Отметка «Заявка отправлена организатору»',
   };
   return labels[type] || type;
 }

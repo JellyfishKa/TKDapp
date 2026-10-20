@@ -339,7 +339,7 @@ function AppContent() {
         return athlete ? <AthleteProfileForm key={String(route.athleteId)} athlete={athlete} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} staffId={data.staff.id} onBack={nav.back} /> : null;
       }
       case 'application': return <ApplicationScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} role={data.staff.role} accent={accent} onBack={nav.back}
-        onOpenEntry={entryId => nav.navigate({ name: 'entryEditor', entryId })} />;
+        onOpenEntry={entryId => nav.navigate({ name: 'entryEditor', entryId })} staff={data.staff} onCommand={add} onChanged={async () => { await refresh(data); }} />;
       case 'entryEditor': return <EntryEditorScreen key={String(route.entryId)} entryId={route.entryId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
         onOpenProfile={athleteId => nav.navigate({ name: 'athleteProfile', athleteId })} />;
       case 'appVersionAdmin': return <AppVersionAdmin base={server} onBack={nav.back} />;

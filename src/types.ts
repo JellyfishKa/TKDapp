@@ -1,6 +1,6 @@
 export type Role = 'coach' | 'club_leader' | 'federation_admin';
 export type Entity = { id: string | number; version?: number; [key: string]: unknown };
-export type CollectionName = 'clubs' | 'points' | 'groups' | 'schedules' | 'athletes' | 'families' | 'prices' | 'memberships' | 'lessons' | 'attendance' | 'charges' | 'settlements' | 'events' | 'eventEntries' | 'eventCategories' | 'performances' | 'paymentReceipts' | 'membershipPeriods' | 'staffGrants' | 'athleteGrades' | 'entryDisciplines';
+export type CollectionName = 'clubs' | 'points' | 'groups' | 'schedules' | 'athletes' | 'families' | 'prices' | 'memberships' | 'lessons' | 'attendance' | 'charges' | 'settlements' | 'events' | 'eventEntries' | 'eventCategories' | 'performances' | 'paymentReceipts' | 'membershipPeriods' | 'staffGrants' | 'athleteGrades' | 'entryDisciplines' | 'eventApplicationSends' | 'eventDrawTemplates';
 export type Collections = Partial<Record<CollectionName, Entity[]>>;
 export type Staff = { id: string | number; fullName: string; role: Role; groupIds: Array<string | number> };
 export type Federation = { name: string; logoUrl?: string | null; primaryColor?: string; secondaryColor?: string };
@@ -11,7 +11,7 @@ export type SyncResponse = { results: CommandResult[]; cursor: number | string }
 export type Conflict = { id: string; command: Command; result: CommandResult };
 export type Tab = 'today' | 'athletes' | 'events' | 'payments' | 'more';
 
-export const COLLECTION_NAMES: CollectionName[] = ['clubs', 'points', 'groups', 'schedules', 'athletes', 'families', 'prices', 'memberships', 'lessons', 'attendance', 'charges', 'settlements', 'events', 'eventEntries', 'eventCategories', 'performances', 'paymentReceipts', 'membershipPeriods', 'staffGrants', 'athleteGrades', 'entryDisciplines'];
+export const COLLECTION_NAMES: CollectionName[] = ['clubs', 'points', 'groups', 'schedules', 'athletes', 'families', 'prices', 'memberships', 'lessons', 'attendance', 'charges', 'settlements', 'events', 'eventEntries', 'eventCategories', 'performances', 'paymentReceipts', 'membershipPeriods', 'staffGrants', 'athleteGrades', 'entryDisciplines', 'eventApplicationSends', 'eventDrawTemplates'];
 
 export function asText(value: unknown): string { return value === null || value === undefined ? '' : String(value); }
 export function entityName(entity: Entity): string { return asText(entity.fullName || entity.full_name || entity.name || entity.title || `№ ${entity.id}`); }

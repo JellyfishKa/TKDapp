@@ -7,11 +7,14 @@ import { shareXlsx } from './reports';
 import { defaultReportYear, PeriodKind } from './reportYears';
 import { Entity, asText } from './types';
 import { foregroundOn } from './theme';
+import { checkOrganizerEmails } from './events/sendRules';
 import { Button, Chips, Field, Notice, Section, UiThemeProvider, colors, dateInputError, dateInputToIso, fallbackSecondary, isoToDateInput, maskDateInput, radius, touch, type } from './ui';
 
 type EventUpdate = { eventId: string | number; title: string; location: string; organizer: string; description: string; registrationDeadline: string | null; paymentRequired: boolean;
   /** Draw-sheet header (0.4.0); sent only by federation administrators. */
-  region?: string | null; department?: string | null; drawSheetTitle?: string | null };
+  region?: string | null; department?: string | null; drawSheetTitle?: string | null;
+  /** «Отправить организатору» (0.5.0); sent by club leaders and federation administrators. */
+  organizerEmail?: string | null; organizerEmailCc?: string | null };
 
 /** Runs a REST call with the saved session; on 401 renews the token once and repeats it. */
 export async function withSession<T>(call: (base: string, token: string) => Promise<T>): Promise<T> {
@@ -30,7 +33,7 @@ function exportFile(path: string, label: string): Promise<void> {
   return withSession((base, token) => shareXlsx(base, token, path, label));
 }
 
-export function EventTools({ event, accent, onUpdate, isAdmin = false }: { event: Entity; accent: string; onUpdate: (payload: EventUpdate) => Promise<void>; isAdmin?: boolean }) {
+export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOrganizerEmail = isAdmin }: { event: Entity; accent: string; onUpdate: (payload: EventUpdate) => Promise<void>; isAdmin?: boolean; canEditOrganizerEmail?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
@@ -41,12 +44,15 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false }: { event
   const [region, setRegion] = useState('');
   const [department, setDepartment] = useState('');
   const [drawSheetTitle, setDrawSheetTitle] = useState('');
+  const [organizerEmail, setOrganizerEmail] = useState('');
+  const [organizerEmailCc, setOrganizerEmailCc] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     setRegion(asText(event.region)); setDepartment(asText(event.department)); setDrawSheetTitle(asText(event.drawSheetTitle));
     setTitle(asText(event.title)); setLocation(asText(event.location)); setOrganizer(asText(event.organizer));
     setDescription(asText(event.description));
+    setOrganizerEmail(asText(event.organizerEmail ?? event.organizer_email)); setOrganizerEmailCc(asText(event.organizerEmailCc ?? event.organizer_email_cc));
     setDeadline(isoToDateInput(event.registrationDeadline));
     setPaymentRequired(event.paymentRequired === true);
   }, [event.id, event.version]);
@@ -55,10 +61,13 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false }: { event
     const deadlineDay = dateInputToIso(deadline);
     const deadlineIso = deadlineDay === null ? null : dueDateEndIso(deadlineDay);
     if (title.trim().length < 2 || deadlineIso === null) { setError('Проверьте название и срок подачи заявок: дата пишется как ДД.ММ.ГГГГ, например 15.11.2026.'); return; }
+    const emails = checkOrganizerEmails(organizerEmail, organizerEmailCc);
+    if (canEditOrganizerEmail && !emails.ok) { setError('Проверьте почту организатора.'); return; }
     setBusy(true); setError('');
     try {
       await onUpdate({ eventId: event.id, title: title.trim(), location: location.trim(), organizer: organizer.trim(), description: description.trim(), registrationDeadline: deadlineIso || null, paymentRequired,
-        ...(isAdmin ? { region: region.trim() || null, department: department.trim() || null, drawSheetTitle: drawSheetTitle.trim() || null } : {}) });
+        ...(isAdmin ? { region: region.trim() || null, department: department.trim() || null, drawSheetTitle: drawSheetTitle.trim() || null } : {}),
+        ...(canEditOrganizerEmail && emails.ok ? { organizerEmail: emails.organizerEmail, organizerEmailCc: emails.organizerEmailCc } : {}) });
       setEditing(false);
     } catch (e) { setError(asText((e as Error).message)); }
     finally { setBusy(false); }
@@ -72,6 +81,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false }: { event
     finally { setBusy(false); }
   }
   const notSynced = !Number.isSafeInteger(Number(event.id));
+  const emailCheck = checkOrganizerEmails(organizerEmail, organizerEmailCc);
   return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><Section title="Турнир: сведения и файлы" hint="Здесь можно поправить название, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
     <Button title={editing ? 'Скрыть сведения' : 'Изменить сведения о турнире'} kind="outline" disabled={busy} onPress={() => setEditing(!editing)} />
     {editing ? <>
@@ -80,6 +90,12 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false }: { event
       <Field label="Организатор" value={organizer} onChangeText={setOrganizer} />
       <Field label="Принимаем заявки до" value={deadline} onChangeText={text => setDeadline(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="15.11.2026" error={deadline.trim() && dateInputToIso(deadline) === null ? dateInputError : undefined} hint="День.месяц.год, например 15.11.2026. Если срока нет, оставьте пустым." />
       <Field label="Описание" value={description} onChangeText={setDescription} multiline />
+      {canEditOrganizerEmail ? <>
+        <Field testID="event-organizer-email" label="Почта организатора" value={organizerEmail} onChangeText={setOrganizerEmail} keyboardType="email-address" maxLength={255} placeholder="org@example.ru"
+          error={emailCheck.ok ? undefined : emailCheck.emailError} hint="Сюда уйдёт заявка кнопкой «Отправить организатору» на экране «Заявка и лист жеребьёвки»." />
+        <Field testID="event-organizer-cc" label="Копия" value={organizerEmailCc} onChangeText={setOrganizerEmailCc} keyboardType="email-address" maxLength={500} placeholder="Необязательно"
+          error={emailCheck.ok ? undefined : emailCheck.ccError} hint="Ещё адреса через запятую, например судейская коллегия. Можно оставить пустым." />
+      </> : null}
       {isAdmin ? <>
         <Field testID="event-draw-title" label="Название для листа жеребьёвки" value={drawSheetTitle} onChangeText={setDrawSheetTitle} maxLength={255} hint="Если пусто, в лист попадёт название турнира." />
         <Field testID="event-region" label="Регион" value={region} onChangeText={setRegion} maxLength={255} placeholder="Республика Мордовия" hint="Пишется в шапке листа жеребьёвки." />

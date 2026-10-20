@@ -3,12 +3,12 @@
     "name": "TKDapp",
     "slug": "tkdapp",
     "scheme": "tkdapp",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "android": {
       "package": "ru.tkdapp.staff",
-      "versionCode": 8,
+      "versionCode": 9,
       "permissions": [
         "CAMERA"
       ],
@@ -41,7 +41,8 @@
           "configureAndroidBackup": true
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-mail-composer"
     ],
     "icon": "./assets/icon-legacy.png"
   }
