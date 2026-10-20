@@ -48,6 +48,8 @@ export function commandLabel(type: string): string {
     'athlete.grade.record': 'Запись об аттестации',
     'athlete.grade.void': 'Отмена записи об аттестации',
     'event.application.sent': 'Отметка «Заявка отправлена организатору»',
+    'event.result.set': 'Результат турнира',
+    'event.result.clear': 'Отмена результата турнира',
   };
   return labels[type] || type;
 }

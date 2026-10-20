@@ -1,5 +1,6 @@
 import { projectedSend } from './events/sendRules';
 import { projectDayOff, setCancelled } from './schedule/daysOff';
+import { projectResult } from './events/resultRules';
 import { sameId, type Collections, type Command, type Entity, type Staff } from './types';
 
 export function localIdFor(commandId: string): string { return `local:${commandId}`; }
@@ -166,6 +167,9 @@ export function projectPending(collections: Collections, commands: Command[], lo
       // «Отправлено … на …» shows at once; the server's journal row replaces it after sync.
       if (command.payload.eventId == null || lookup(localIdFor(command.id)) !== null) continue;
       projected.eventApplicationSends = [...(projected.eventApplicationSends || []), projectedSend(command, localIdFor(command.id), actor?.fullName ?? null)];
+    } else if (command.type === 'event.result.set' || command.type === 'event.result.clear') {
+      // 0.7.0: the place shows at once on «Результаты» and in the athlete card; the server's row replaces it after sync.
+      projected.performances = projectResult(projected, command).performances;
     } else if (command.type === 'settlement.void') {
       const target = (projected.settlements || []).find(s => sameId(s.id, command.payload.settlementId));
       if (!target || target.voided === true) continue;

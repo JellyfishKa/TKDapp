@@ -16,6 +16,7 @@ import { athleteSettlements, methodLabel } from '../monthlyPayments';
 import { equipmentPurchases, isEquipmentCharge } from '../equipmentSales';
 import { Btn, Chip, Field, OnCommand, Section, colors, confirmAction, ui, useCommandRunner } from './athleteUi';
 import { currentGrade, field } from '../register/profileRules';
+import { athleteResults } from '../events/resultRules';
 
 export type AthleteCardProps = {
   athleteId: string | number; collections: Collections; role: Role; accent: string;
@@ -65,7 +66,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   // Equipment sales are paid on the spot and listed on their own, never as a month or a debt.
   const billing: Collections = { ...collections, charges: (collections.charges || []).filter(c => !isEquipmentCharge(c)) };
   const payments = paymentsByMonth(billing, athlete.id); const balance = athleteBalance(billing, athlete.id);
-  const events = athleteEvents(collections, athlete.id); const family = familyOf(collections, athlete);
+  const events = athleteEvents(collections, athlete.id); const results = athleteResults(collections, athlete.id); const family = familyOf(collections, athlete);
   const settlements = athleteSettlements(billing, athlete.id);
   const purchases = equipmentPurchases(collections, athlete.id);
   const phone = asText(family?.phone).trim(); const tel = phoneHref(phone);
@@ -213,6 +214,12 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
             </View>;
           })}</> : null}
       </Section>
+
+      <View testID="athlete-results"><Section title="Результаты турниров">
+        {results.length ? results.map(r => <View key={r.key} style={ui.row}><Text style={ui.text}>{r.discipline} — {r.place}</Text>
+          <Text style={ui.help}>{[r.eventTitle, formatRuDate(r.startsOn), r.note, r.pending ? 'ждёт отправки' : ''].filter(Boolean).join(' · ')}</Text></View>)
+          : <Text style={ui.help}>Результатов турниров пока нет.</Text>}
+      </Section></View>
 
       <Section title="Турниры и сборы">
         {events.length ? events.map(e => <View key={asText(e.entry.id)} style={ui.row}><Text style={ui.text}>{e.title}</Text>
