@@ -1,4 +1,5 @@
 import { Collections, Entity, asText, entityName, sameId } from '../types';
+import { nameWithArchive } from '../archive';
 import { localDateKey } from './scheduleSync';
 import { isConducted as isHeld, lessonTallies } from '../lessonRules';
 
@@ -120,7 +121,7 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
     const expected = lessons.reduce((sum, line) => sum + line.expected, 0);
     const present = lessons.reduce((sum, line) => sum + line.present, 0);
     return {
-      groupId, groupName: entityName(group), hallName: entityName(points.find(point => sameId(point.id, group.pointId)) || { id: '', name: '' }),
+      groupId, groupName: nameWithArchive(group), hallName: nameWithArchive(points.find(point => sameId(point.id, group.pointId)) || { id: '', name: '' }),
       coachNames: [...new Set(grants.filter(grant => sameId(grant.groupId, group.id)).map(grant => asText(grant.staffName)).filter(Boolean))],
       planned: lessons.length, held: lessons.filter(line => line.held).length,
       unmarked: lessons.filter(line => line.past && !line.held).length,

@@ -3,6 +3,7 @@ import { pendingAttendanceFor } from '../offlineQueue';
 import { unassignedAthletes } from '../athletes/athleteStats';
 import { activeRoster, lessonRoster } from '../training';
 import { asText, Collections, Command, Entity, Role, sameId, Staff } from '../types';
+import { live } from '../archive';
 
 const id = (e: Entity) => asText(e.id);
 
@@ -62,7 +63,7 @@ export function entryStatusLabel(status: unknown): string {
 
 /** Groups considered "mine" on the home screen: granted groups if the staff member has any, otherwise every visible group. */
 export function myGroups(collections: Collections, staff: Staff): Entity[] {
-  const groups = collections.groups || [];
+  const groups = live(collections.groups);
   const granted = (staff.groupIds || []).map(asText);
   const mine = granted.length ? groups.filter(g => granted.includes(id(g))) : [];
   return mine.length ? mine : groups;
@@ -109,7 +110,7 @@ export function orderLessonsForPicker(lessons: Entity[], now = new Date()): Enti
 
 /** Attendance screen state. Athletes marked «не занимается» are left out of group rosters unless already marked present. */
 export function selectAttendance(collections: Collections, outbox: Command[], idMappings: Record<string, string> | undefined, selectedGroup: string, selectedLesson: string, now = new Date()): Attendance {
-  const groups = collections.groups || [];
+  const groups = live(collections.groups);
   const athletes = collections.athletes || [];
   const lessons = collections.lessons || [];
   const attendance = collections.attendance || [];

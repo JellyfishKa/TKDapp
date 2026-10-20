@@ -1,5 +1,6 @@
 import { lessonTallies } from '../lessonRules';
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
+import { live, nameWithArchive } from '../archive';
 import { chargeAmountText, chargeDiscount } from '../ui/format';
 import { localPaymentMonth, monthlyReceipts, receiptPeriod, reviewReceipts, sumReceiptAmounts } from '../websitePayments';
 
@@ -122,7 +123,7 @@ function clubOf(collections: Collections, clubId: unknown): Entity | undefined {
 }
 export function groupName(collections: Collections, groupId: unknown): string {
   const group = (collections.groups || []).find(g => sameId(g.id, groupId));
-  return group ? entityName(group) : `Группа № ${asText(groupId)}`;
+  return group ? nameWithArchive(group) : `Группа № ${asText(groupId)}`;
 }
 export function activeMemberships(collections: Collections, athleteId: unknown): Entity[] {
   return (collections.memberships || []).filter(m => sameId(m.athleteId, athleteId) && m.active !== false);
@@ -368,7 +369,7 @@ export function phoneHref(phone: unknown): string | null {
 /** Halls grouped for pickers (club name, halls sorted by name). */
 export function pointsByClub(collections: Collections): Array<{ club?: Entity; clubName: string; points: Entity[] }> {
   const groups = new Map<string, { club?: Entity; clubName: string; points: Entity[] }>();
-  for (const point of collections.points || []) {
+  for (const point of live(collections.points)) {
     const club = clubOf(collections, point.clubId); const key = asText(point.clubId);
     const row = groups.get(key) || { club, clubName: club ? entityName(club) : 'Клуб не указан', points: [] };
     row.points.push(point); groups.set(key, row);
@@ -377,8 +378,8 @@ export function pointsByClub(collections: Collections): Array<{ club?: Entity; c
     .sort((a, b) => a.clubName.localeCompare(b.clubName, 'ru'));
 }
 export function groupsOfPoint(collections: Collections, pointId: unknown): Entity[] {
-  return (collections.groups || []).filter(g => sameId(g.pointId, pointId)).sort((a, b) => entityName(a).localeCompare(entityName(b), 'ru'));
+  return live(collections.groups).filter(g => sameId(g.pointId, pointId)).sort((a, b) => entityName(a).localeCompare(entityName(b), 'ru'));
 }
 export function pointsOfClub(collections: Collections, clubId: unknown): Entity[] {
-  return (collections.points || []).filter(p => sameId(p.clubId, clubId)).sort((a, b) => entityName(a).localeCompare(entityName(b), 'ru'));
+  return live(collections.points).filter(p => sameId(p.clubId, clubId)).sort((a, b) => entityName(a).localeCompare(entityName(b), 'ru'));
 }

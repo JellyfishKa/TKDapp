@@ -23,7 +23,7 @@ async function request<T>(base: string, path: string, token?: string, body?: unk
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(json.error || json.message || `Ошибка сервера (${response.status})`) as Error & { status?: number }; error.status = response.status; throw error; }
+  if (!response.ok) { const error = new Error(json.error || json.message || `Ошибка сервера (${response.status})`) as Error & { status?: number; body?: unknown }; error.status = response.status; error.body = json; throw error; }
   return json as T;
 }
 export async function updateFederationTheme(base: string, token: string, name: string, logoUrl: string, primaryColor: string, secondaryColor: string): Promise<Federation> {
@@ -49,6 +49,52 @@ export async function createGroup(base: string, token: string, pointId: string |
 export async function createSchedule(base: string, token: string, groupId: string | number, weekday: number, startsTime: string, durationMinutes: number): Promise<void> {
   return request(base, '/api/mobile/schedules', token, { groupId, weekday, startsTime, durationMinutes });
 }
+export type OrgKind = 'club' | 'point' | 'group' | 'schedule';
+const ORG_PATHS: Record<OrgKind, string> = { club: 'clubs', point: 'points', group: 'groups', schedule: 'schedules' };
+const orgPath = (kind: OrgKind, id: string | number, tail = '') => `/api/mobile/${ORG_PATHS[kind]}/${encodeURIComponent(String(id))}${tail}`;
+/** Edits (0.5.1) carry the row's `version`; a stale one is answered with 409 and the current row. */
+export async function updateClub(base: string, token: string, id: string | number, patch: { name: string; version: number }): Promise<Entity> {
+  return request(base, orgPath('club', id), token, patch, 'PATCH');
+}
+export async function updatePoint(base: string, token: string, id: string | number, patch: { name: string; address: string; version: number }): Promise<Entity> {
+  return request(base, orgPath('point', id), token, patch, 'PATCH');
+}
+export async function updateGroup(base: string, token: string, id: string | number, patch: { name: string; pointId?: string | number; version: number }): Promise<Entity> {
+  return request(base, orgPath('group', id), token, patch, 'PATCH');
+}
+export async function updateSchedule(base: string, token: string, id: string | number, patch: { weekday: number; startsTime: string; durationMinutes: number; version: number }): Promise<Entity> {
+  return request(base, orgPath('schedule', id), token, patch, 'PATCH');
+}
+export type ArchiveResult = { archived?: { clubs?: number; points?: number; groups?: number; schedules?: number }; removedLessons?: number };
+/** «В архив»: without `cascade` the server refuses (409) while the object still has active children. */
+export async function archiveEntity(base: string, token: string, kind: OrgKind, id: string | number, options: { cascade?: boolean; reason?: string } = {}): Promise<ArchiveResult> {
+  return request(base, orgPath(kind, id, '/archive'), token, { ...(options.cascade ? { cascade: true } : {}), ...(options.reason ? { reason: options.reason } : {}) });
+}
+/** «Вернуть из архива»: restores only the object itself, never its children. */
+export async function restoreEntity(base: string, token: string, kind: OrgKind, id: string | number): Promise<Entity> {
+  return request(base, orgPath(kind, id, '/restore'), token, {});
+}
+
+export const STALE_VERSION_MESSAGE = 'Кто-то изменил это раньше вас — обновите данные';
+export type OrgConflict = { kind: 'stale'; message: string; current?: Entity } | { kind: 'cascade'; message: string };
+/**
+ * Reads a 409 from the organisation endpoints: a stale `version` or «нужно архивировать вместе с …» (archive without
+ * cascade, server message shown as is). Body markers win, then the wording, then the attempted action decides.
+ */
+export function parseOrgConflict(error: unknown, action: 'update' | 'archive'): OrgConflict | null {
+  const e = error as { status?: number; message?: string; body?: unknown } | null;
+  if (!e || e.status !== 409) return null;
+  const body = (e.body && typeof e.body === 'object' ? e.body : {}) as Record<string, unknown>;
+  const message = String(body.error || body.message || e.message || '').trim();
+  const code = String(body.code || '').toLowerCase();
+  const current = [body.current, body.row].find(value => !!value && typeof value === 'object' && 'id' in (value as object)) as Entity | undefined;
+  const stale = code.includes('version') || code.includes('stale') || !!current || /верси/i.test(message);
+  const cascade = code.includes('cascade') || body.cascadeRequired === true || body.needsCascade === true || body.activeChildren != null || /вместе с/i.test(message);
+  if (cascade && !(code.includes('version') || code.includes('stale'))) return { kind: 'cascade', message: message || 'Сначала уберите в архив то, что внутри' };
+  if (stale || action === 'update') return { kind: 'stale', message: STALE_VERSION_MESSAGE, ...(current ? { current } : {}) };
+  return { kind: 'cascade', message: message || 'Сначала уберите в архив то, что внутри' };
+}
+
 export type StaffSummary = { id: number; full_name: string; email: string; role: 'coach' | 'club_leader' | 'federation_admin'; active: boolean };
 export async function listStaff(base: string, token: string): Promise<StaffSummary[]> {
   return request(base, '/api/mobile/staff', token);

@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { AppData } from '../sync';
 import { foregroundOn } from '../theme';
 import { entityName } from '../types';
+import { live } from '../archive';
 import { Button, colors, CounterTile, date, Empty, longDay, radius, Row, Section, space, time, type, useUiTheme } from '../ui';
 import { greeting, homeLessons, LessonCard, roleLabel, unassignedCount } from './model';
 
@@ -22,7 +23,7 @@ type Props = {
 export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAttendance, onOpenUnassigned, onOpenSync, onNewAthlete, onOpenPayments, onOpenEvents }: Props) {
   const { today, upcoming } = homeLessons(data.collections, data.staff, data.outbox, data.idMappings, now);
   const editor = data.staff.role !== 'coach';
-  const hasGroups = (data.collections.groups || []).length > 0;
+  const hasGroups = live(data.collections.groups).length > 0;
   const heroIndex = today.findIndex(c => c.state !== 'past');
   const unassigned = editor ? unassignedCount(data.collections) : 0;
 

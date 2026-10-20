@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Entity, Role, asText, entityName, sameId } from '../types';
+import { live } from '../archive';
 import { Chips, CounterTile, Empty, Field, ScreenHeader, colors, radius, space, type } from '../ui';
 import { OnCommand } from '../athletes/athleteUi';
 import { GRADES, REQUIRED, REQUIRED_LABELS, RegisterCollections, SEX_LABELS, SPORT_RANKS, field, missingText, sexOf } from './profileRules';
@@ -40,9 +41,9 @@ export function RegisterScreen({ collections, role, accent, onCommand, onBack, s
   const [showFilters, setShowFilters] = useState(false);
 
   const entries = useMemo(() => registerEntries(collections), [collections]);
-  const clubs = collections.clubs || [];
-  const points = (collections.points || []).filter(point => clubId === ALL || sameId(point.clubId, clubId));
-  const groups = (collections.groups || []).filter(group => pointId === ALL ? points.some(point => sameId(point.id, group.pointId)) : sameId(group.pointId, pointId));
+  const clubs = live(collections.clubs);
+  const points = live(collections.points).filter(point => clubId === ALL || sameId(point.clubId, clubId));
+  const groups = live(collections.groups).filter(group => pointId === ALL ? points.some(point => sameId(point.id, group.pointId)) : sameId(group.pointId, pointId));
   const filters: RegisterFilters = {
     search, missing, grade, rank, sex, includeInactive, ageFrom: parseAge(ageFrom), ageTo: parseAge(ageTo),
     clubId: clubId === ALL ? undefined : clubId, pointId: pointId === ALL ? undefined : pointId, groupId: groupId === ALL ? undefined : groupId,

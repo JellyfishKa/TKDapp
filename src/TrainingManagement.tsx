@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Collections, Entity, Staff, asText, entityName, sameId } from './types';
 import { athleteStatus, isFormerForCoach } from './athletes/athleteStats';
-import { StaffOption, SubstituteCandidate, formerAthletes, substituteCandidates, trainingAthletes } from './training';
+import { StaffOption, SubstituteCandidate, formerAthletes, substituteCandidates, trainingAthletes, trainingPlaces } from './training';
 import { Button, Card, Chips, Empty, Icon, Notice, Section, UiThemeProvider, colors, confirmAction, dateTime, fallbackSecondary, radius, touch, type } from './ui';
 
 type Add = (type: string, payload: Record<string, unknown>, entity?: Entity) => Promise<void>;
@@ -14,8 +14,7 @@ export function TrainingManagement({ collections, staff, accent, onCommand, onAt
   const [search, setSearch] = useState(''); const [unassigned, setUnassigned] = useState(false); const [rosterOnly, setRosterOnly] = useState(false); const [showInactive, setShowInactive] = useState(false);
   const [error, setError] = useState(''); const [busy, setBusy] = useState<string[]>([]); const locks = useRef(new Set<string>());
   const canEdit = staff.role !== 'coach';
-  const clubs = collections.clubs || []; const points = (collections.points || []).filter(p => !clubId || sameId(p.clubId, clubId));
-  const groups = (collections.groups || []).filter(g => (!clubId || sameId(g.clubId, clubId) || points.some(p => sameId(p.id, g.pointId))) && (!pointId || sameId(g.pointId, pointId)));
+  const { clubs, points, groups } = trainingPlaces(collections, clubId, pointId);
   const selectedGroup = groups.find(g => sameId(g.id, groupId));
   const memberships = collections.memberships || [];
   const visible = trainingAthletes(collections, search, rosterOnly && selectedGroup ? asText(selectedGroup.id) : '', canEdit && unassigned, showInactive, staff.role);

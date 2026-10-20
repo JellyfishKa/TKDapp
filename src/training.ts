@@ -1,5 +1,13 @@
 import { athleteStatus, isFormerForCoach } from './athletes/athleteStats';
 import { Collections, Entity, Role, asText, sameId } from './types';
+import { live } from './archive';
+
+/** Club / hall / group chips of «Кто в какой группе»: archived ones are left out, halls and groups narrowed by the choice above. */
+export function trainingPlaces(collections: Collections, clubId: string, pointId: string): { clubs: Entity[]; points: Entity[]; groups: Entity[] } {
+  const clubs = live(collections.clubs); const points = live(collections.points).filter(p => !clubId || sameId(p.clubId, clubId));
+  const groups = live(collections.groups).filter(g => (!clubId || sameId(g.clubId, clubId) || points.some(p => sameId(p.id, g.pointId))) && (!pointId || sameId(g.pointId, pointId)));
+  return { clubs, points, groups };
+}
 
 /**
  * Athletes for group distribution. Athletes marked «не занимается» are hidden unless `includeInactive`

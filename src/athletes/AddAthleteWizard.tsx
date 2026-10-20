@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 import { Collections, Role, asText, entityName, sameId } from '../types';
+import { live } from '../archive';
 import { FamilyChoice, buildIntakeCommand, nameError, parseBirthDate, phoneError } from './athleteForm';
 import { canEditAthletes, familyTitle, groupCoaches, groupsOfPoint, pointsOfClub, searchFamilies } from './athleteStats';
 import { ScreenHeader, maskDateInput } from '../ui';
@@ -18,7 +19,7 @@ const titles: Record<Step, string> = { club: 'Клуб', point: 'Зал', group:
 
 /** Club → Hall → Group (optional) → athlete → family; emits athlete.create or family.create. */
 export function AddAthleteWizard({ collections, role, accent, onCommand, onDone, onCancel, initialPointId, initialGroupId }: AddAthleteWizardProps) {
-  const clubs = collections.clubs || []; const points = collections.points || [];
+  const clubs = live(collections.clubs); const points = live(collections.points);
   const initialPoint = points.find(p => sameId(p.id, initialPointId));
   const singleClub = clubs.length <= 1;
   const [clubId, setClub] = useState(() => asText(initialPoint?.clubId ?? (clubs.length === 1 ? clubs[0].id : '')));

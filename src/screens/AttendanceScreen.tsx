@@ -8,6 +8,7 @@ import { getSession, saveSession } from '../local';
 import { fetchStaff } from '../staff/staffApi';
 import { TrainerMark } from '../TrainingManagement';
 import { Entity, entityName, sameId } from '../types';
+import { live } from '../archive';
 import { Button, colors, date, Empty, Icon, id, radius, ScreenHeader, Section, time, tint, touch, type, useUiTheme } from '../ui';
 import type { Attendance } from './model';
 import type { AddCommand, OpenForm } from './shared';
@@ -64,7 +65,7 @@ function useScrollToSelected(selected: string, scope: string) {
 /** Attendance flow (group → lesson → tap names). Same commands as before: attendance.upsert and lesson.conducted. */
 export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, add, openForm, onBack }: Props) {
   const { accent } = useUiTheme();
-  const groups = data.collections.groups || [];
+  const groups = live(data.collections.groups);
   const { selectedGroupEntity, visibleLessons, activeLesson, roster, presentFor, attendanceVersionFor } = view;
   const presentCount = roster.filter(presentFor).length;
   const groupId = selectedGroupEntity ? id(selectedGroupEntity) : '';

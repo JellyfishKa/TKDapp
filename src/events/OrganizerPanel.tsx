@@ -8,6 +8,7 @@ import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
 import { downloadXlsx, shareXlsx } from '../reports';
 import { Collections, Entity, Role, Staff, asText, entityName } from '../types';
+import { live } from '../archive';
 import { Button, Chips, Notice, Section, colors, confirmAction, date, dateTime, space, type } from '../ui';
 import {
   MappingReport, TEMPLATE_MAX_BYTES, athletesWord, TEMPLATE_MIME_TYPES, applicationClubs, applicationSentCommand, base64Bytes, buildApplicationMail, clubApplication,
@@ -72,7 +73,7 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
     }
     if (clubs.length > 1 && !chosenClub) { setError('Выберите клуб, чью заявку отправляем.'); return; }
     // The server journal needs a club: with athletes outside any group, a leader's only club is used.
-    const ownClubs = collections.clubs || [];
+    const ownClubs = live(collections.clubs);
     const sheetClub = chosenClub ? chosenClub.id : null;
     const club = sheetClub ?? (!clubs.length && ownClubs.length === 1 ? asText(ownClubs[0].id) : null);
     start('send');

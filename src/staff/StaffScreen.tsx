@@ -3,6 +3,7 @@ import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextIn
 import { getSession as getStoredSession } from '../local';
 import { foregroundOn, readableAccent } from '../theme';
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
+import { live } from '../archive';
 import { StaffMember, createInvite, fetchStaff, grantClub, grantStaffGroup, grantStaffPoint, revokeStaffGroup, setStaffActive } from './staffApi';
 import { EMAIL_PATTERN, canReceiveGrants, groupCoaches, inviteShareMessage, leaderClubNames, roleLabel, staffHalls } from './staffLogic';
 import { ScreenHeader } from '../ui';
@@ -50,9 +51,9 @@ export function GroupCoaches({ groupId, collections, staff }: { groupId: string 
 }
 
 export function StaffScreen({ base, role, collections, accent, staffId, onChanged, onBack, getSession = getStoredSession }: StaffScreenProps) {
-  const points = collections.points || [];
-  const groups = collections.groups || [];
-  const clubs = collections.clubs || [];
+  const points = live(collections.points);
+  const groups = live(collections.groups);
+  const clubs = live(collections.clubs);
   const manager = role !== 'coach';
   const [staff, setStaff] = useState<StaffMember[] | null>(null);
   const [mode, setMode] = useState<'people' | 'groups'>('people');

@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { localIdFor } from '../offlineQueue';
 import { eligibleIndividualAthlete } from '../training';
 import { Collections, Entity, entityName, sameId } from '../types';
+import { live } from '../archive';
 import { blockStyles, Button, Chips, chargeLabel, colors, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputToDate, disciplineLabel, Field, id, maskDateInput, maskDateTimeInput, ScreenHeader, space } from '../ui';
 import type { AddCommand, FormInit, FormKind } from './shared';
 
@@ -48,7 +49,7 @@ const noop = () => {};
 
 export function EntryForms({ form, openCount, init, onClose, collections, selectedGroupEntity, groupRoster, selectedClubId, onSelectGroup, add, onLessonQueued }: Props) {
   const insets = useSafeAreaInsets();
-  const groups = collections.groups || [];
+  const groups = live(collections.groups);
   const [error, setError] = useState('');
   const [lessonStart, setLessonStart] = useState('');
   const [lessonEnd, setLessonEnd] = useState('');

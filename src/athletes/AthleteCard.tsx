@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BackHandler, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
+import { live, nameWithArchive } from '../archive';
 import { formatReceiptAmount, receiptAmount } from '../websitePayments';
 import { ScreenHeader, dateTime, maskDateInput } from '../ui';
 import { buildAssignPoint, buildAthleteUpdate, buildMembershipToggle, toDateInput } from './athleteForm';
@@ -117,7 +118,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   </View>;
   const shownPayments = allPayments ? payments : payments.slice(0, 4);
   const shownAttendance = allAttendance ? attendance : attendance.slice(0, 6);
-  const groupChoices = place.point ? groupsOfPoint(collections, place.point.id) : (collections.groups || []);
+  const groupChoices = place.point ? groupsOfPoint(collections, place.point.id) : live(collections.groups);
 
   return <View style={ui.screen}>
     <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
@@ -137,7 +138,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
       <Section title="Зал и группы">
         <Text style={ui.strong}>{place.point ? entityName(place.point) : 'Зал не назначен'}</Text>
         {place.club ? <Text style={ui.help}>{entityName(place.club)}</Text> : null}
-        {groups.length ? groups.map(g => <View key={asText(g.group.id)} style={ui.row}><Text style={ui.text}>{entityName(g.group)}</Text>
+        {groups.length ? groups.map(g => <View key={asText(g.group.id)} style={ui.row}><Text style={ui.text}>{nameWithArchive(g.group)}</Text>
           {g.pointName && !sameId(g.point?.id, place.point?.id) ? <Text style={ui.help}>{g.pointName}</Text> : null}</View>)
           : <Text style={ui.help}>{former ? 'Больше не занимается в ваших группах. Его посещения ваших занятий сохранены.' : 'Не состоит ни в одной группе.'}</Text>}
         {history.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: historyOpen }} onPress={() => setHistoryOpen(!historyOpen)} style={ui.link}>
