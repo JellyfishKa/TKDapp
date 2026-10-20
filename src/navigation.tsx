@@ -54,6 +54,8 @@ export type Route =
   | { name: 'appVersionAdmin' }
   /** «Выходные и праздники» (0.7.0, club leaders and the federation administrator). */
   | { name: 'daysOff' }
+  /** «Тариф» (0.8.0): plan, usage against the limits, features. */
+  | { name: 'license' }
   | { name: 'staff' }
   | { name: 'reports' }
   | { name: 'federationReports' }

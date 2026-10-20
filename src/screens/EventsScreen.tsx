@@ -5,6 +5,7 @@ import { EventTools } from '../EventTools';
 import { canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { resultsOpen } from '../events/resultRules';
 import { useNavigation } from '../navigation';
+import { ApplicationSize } from './LicenseScreen';
 import type { AppData } from '../sync';
 import { asText, Entity, entityName, sameId } from '../types';
 import { blockStyles, Button, Card, colors, date, Empty, id, radius, Row, ScreenHeader, Section, space, touch, type, useUiTheme } from '../ui';
@@ -60,6 +61,7 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
     {selectedEventEntity ? <Card style={s.eventCard}>
       <Text accessibilityRole="header" style={s.eventTitle}>{entityName(selectedEventEntity)}</Text>
       {eventOwnerLine(collections, selectedEventEntity) ? <Text testID="event-owner" style={blockStyles.help}>{eventOwnerLine(collections, selectedEventEntity)}</Text> : null}
+      <ApplicationSize eventId={selectedEventEntity.id} />
       <Text style={blockStyles.help}>Путь заявки: родитель подтверждает участие, затем тренер проверяет заявку.</Text>
       <Button testID={`application-open-${id(selectedEventEntity)}`} title="Заявка и лист жеребьёвки" icon="report" accessibilityHint="Дисциплины, весовые категории, проверка и файл для судей"
         onPress={() => nav.navigate({ name: 'application', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} />

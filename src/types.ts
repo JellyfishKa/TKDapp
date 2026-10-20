@@ -4,9 +4,12 @@ export type CollectionName = 'clubs' | 'points' | 'groups' | 'schedules' | 'athl
 export type Collections = Partial<Record<CollectionName, Entity[]>>;
 export type Staff = { id: string | number; fullName: string; role: Role; groupIds: Array<string | number> };
 export type Federation = { name: string; logoUrl?: string | null; primaryColor?: string; secondaryColor?: string };
-export type Bootstrap = { federation: Federation; staff: Staff; collections: Collections; cursor: number | string };
+/** `license` (0.8.0): the tariff of the server as sent; read through normalizeLicense (src/license.ts). */
+export type Bootstrap = { federation: Federation; staff: Staff; collections: Collections; cursor: number | string; license?: unknown };
 export type Command = { id: string; type: string; entityId?: string | number; baseVersion?: number; payload: Record<string, unknown> };
-export type CommandResult = { id: string; status: 'applied' | 'conflict' | 'rejected'; entity?: Entity; serverVersion?: number; error?: string };
+/** A tariff refusal (0.8.0) carries code LICENSE_LIMIT / LICENSE_FEATURE with the limit, its max and the places used. */
+export type CommandResult = { id: string; status: 'applied' | 'conflict' | 'rejected'; entity?: Entity; serverVersion?: number; error?: string;
+  code?: string; limit?: string; max?: number; used?: number };
 export type SyncResponse = { results: CommandResult[]; cursor: number | string };
 export type Conflict = { id: string; command: Command; result: CommandResult };
 export type Tab = 'today' | 'athletes' | 'events' | 'payments' | 'more';

@@ -8,6 +8,8 @@ import { defaultReportYear, PeriodKind } from './reportYears';
 import { Entity, asText } from './types';
 import { foregroundOn } from './theme';
 import { checkOrganizerEmails } from './events/sendRules';
+import { FEATURE_OFF_TEXT, featureOn } from './license';
+import { useLicense } from './licenseContext';
 import { Button, Chips, Field, Notice, Section, UiThemeProvider, colors, dateInputError, dateInputToIso, fallbackSecondary, isoToDateInput, maskDateInput, radius, touch, type } from './ui';
 
 type EventUpdate = { eventId: string | number; title: string; location: string; organizer: string; description: string; registrationDeadline: string | null; paymentRequired: boolean;
@@ -83,6 +85,8 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   }
   const notSynced = !Number.isSafeInteger(Number(event.id));
   const emailCheck = checkOrganizerEmails(organizerEmail, organizerEmailCc);
+  // 0.8.0: Excel files are a feature of the individual tariff.
+  const excelOn = featureOn(useLicense().license, 'excelReports');
   return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><Section title="Турнир: сведения и файлы" hint="Здесь можно поправить название, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
     {canEdit ? <Button title={editing ? 'Скрыть сведения' : 'Изменить сведения о турнире'} kind="outline" disabled={busy} onPress={() => setEditing(!editing)} />
       : <Text style={s.help}>Это турнир федерации: сведения о нём меняет администратор федерации.</Text>}
@@ -110,8 +114,9 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
       <Button title="Сохранить изменения" large disabled={busy} onPress={() => void save()} />
       <Text style={s.help}>Сохранить можно и без интернета: изменения уйдут на сервер позже. Если турнир успели изменить в другом месте, вы увидите обе версии в разделе «Ещё».</Text>
     </> : null}
-    <Button title="Список заявок в Excel" kind="outline" icon="report" disabled={busy || notSynced} onPress={() => void exportXlsx('application')} />
-    <Button title="Итоги турнира в Excel" kind="outline" icon="report" disabled={busy || notSynced} onPress={() => void exportXlsx('results')} />
+    <Button title="Список заявок в Excel" kind="outline" icon="report" disabled={busy || notSynced || !excelOn} onPress={() => void exportXlsx('application')} />
+    <Button title="Итоги турнира в Excel" kind="outline" icon="report" disabled={busy || notSynced || !excelOn} onPress={() => void exportXlsx('results')} />
+    {!excelOn ? <Text style={s.help}>{FEATURE_OFF_TEXT}</Text> : null}
     {notSynced ? <Text style={s.help}>Файлы станут доступны, когда турнир отправится на сервер.</Text> : null}
     {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
   </Section></UiThemeProvider>;
@@ -123,6 +128,7 @@ export function PeriodReports({ accent }: { accent: string }) {
   const [month, setMonth] = useState(String(new Date().getMonth() + 1));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const excelOn = featureOn(useLicense().license, 'excelReports');
   async function exportPeriod() {
     setBusy(true); setError('');
     try {
@@ -136,7 +142,8 @@ export function PeriodReports({ accent }: { accent: string }) {
     <Chips<PeriodKind> label="За какой период" items={[{ value: 'month', label: 'Месяц' }, { value: 'autumn', label: 'Сен–дек' }, { value: 'spring', label: 'Янв–май' }, { value: 'season', label: 'Сезон' }]} value={kind} onChange={value => { setKind(value); setYear(String(defaultReportYear(value, new Date()))); }} />
     <Field label="Год" value={year} onChangeText={setYear} keyboardType="numeric" hint="Сезон идёт с сентября по май, его год — год сентября: сезон 2025/26 это 2025. Для периода «Янв–май» укажите год января, например 2026." />
     {kind === 'month' ? <Field label="Номер месяца" value={month} onChangeText={setMonth} keyboardType="numeric" hint="От 1 (январь) до 12 (декабрь)." /> : null}
-    <Button title={busy ? 'Формируем…' : 'Скачать отчёт в Excel'} large icon="report" disabled={busy} onPress={() => void exportPeriod()} />
+    <Button title={busy ? 'Формируем…' : 'Скачать отчёт в Excel'} large icon="report" disabled={busy || !excelOn} onPress={() => void exportPeriod()} />
+    {!excelOn ? <Notice tone="info" title={FEATURE_OFF_TEXT} detail="Отчёты в Excel входят в индивидуальный тариф. Отчёты на телефоне («Ещё» → «Отчёты») доступны всегда." /> : null}
     {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
   </View></UiThemeProvider>;
 }

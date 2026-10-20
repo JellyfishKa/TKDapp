@@ -4,13 +4,24 @@ import { addConflict, deleteRecords, enqueue, getMeta, putMeta, readCollections,
 import { attendanceKey, localIdFor, projectPending, resolveReferences, supersededAttendanceIds } from './offlineQueue';
 import { ensureScheduledLessons } from './schedule/scheduleSync';
 import { Bootstrap, Collections, Command, Conflict, Federation, Staff } from './types';
+import { License, normalizeLicense } from './license';
 
-export type AppData = { federation: Federation; staff: Staff; collections: Collections; outbox: Command[]; conflicts: Conflict[]; cursor: string; idMappings?: Record<string, string> };
+/** `license` (0.8.0): the tariff of the last snapshot (absent for an older server: nothing limited). */
+export type AppData = { federation: Federation; staff: Staff; collections: Collections; outbox: Command[]; conflicts: Conflict[]; cursor: string; idMappings?: Record<string, string>; license?: License };
+/** Meta key of the cached license; written on every bootstrap / changes answer that carries one. */
+export const LICENSE_META_KEY = 'license';
+async function storeLicense(raw: unknown): Promise<void> {
+  const license = normalizeLicense(raw);
+  if (license) await putMeta(LICENSE_META_KEY, JSON.stringify(license));
+}
+async function readLicense(): Promise<License | null> {
+  try { return normalizeLicense(JSON.parse((await getMeta(LICENSE_META_KEY)) || 'null')); } catch { return null; }
+}
 export function newCommand(type: string, payload: Record<string, unknown>, entityId?: string | number, baseVersion?: number): Command {
   return { id: Crypto.randomUUID(), type, payload, ...(entityId === undefined ? {} : { entityId }), ...(baseVersion === undefined ? {} : { baseVersion }) };
 }
 export async function loadData(federation: Federation, staff: Staff): Promise<AppData> {
-  const [collections, outbox, conflicts, cursor] = await Promise.all([readCollections(), readOutbox(), readConflicts(), getMeta('cursor')]);
+  const [collections, outbox, conflicts, cursor, license] = await Promise.all([readCollections(), readOutbox(), readConflicts(), getMeta('cursor'), readLicense()]);
   const locals = new Set<string>();
   for (const command of outbox) {
     if (command.type === 'event.create' || command.type === 'lesson.create') locals.add(localIdFor(command.id));
@@ -18,10 +29,11 @@ export async function loadData(federation: Federation, staff: Staff): Promise<Ap
       if (typeof reference === 'string' && reference.startsWith('local:')) locals.add(reference);
   }
   const mappings = new Map(await Promise.all([...locals].map(async local => [local, await getMeta(`idmap:${local}`)] as const)));
-  return { federation, staff, collections: projectPending(collections, outbox, local => mappings.get(local) || null, staff), outbox, conflicts, cursor: cursor || '0', idMappings: Object.fromEntries([...mappings].filter((entry): entry is [string, string] => entry[1] !== null)) };
+  return { federation, staff, collections: projectPending(collections, outbox, local => mappings.get(local) || null, staff), outbox, conflicts, cursor: cursor || '0', idMappings: Object.fromEntries([...mappings].filter((entry): entry is [string, string] => entry[1] !== null)), ...(license ? { license } : {}) };
 }
 export async function acceptBootstrap(data: Bootstrap): Promise<AppData> {
   await storeCollections(data.collections, true);
+  await storeLicense(data.license);
   await saveProfile(data.federation, data.staff, data.cursor);
   return loadData(data.federation, data.staff);
 }
@@ -145,6 +157,7 @@ async function runSynchronization(base: string, token: string, previous: AppData
   // The current server returns a full scoped snapshot. Replace collections it includes.
   await storeCollections(delta.collections, true);
   if (delta.deleted?.length) await deleteRecords(delta.deleted);
+  await storeLicense(delta.license);
   const federation = delta.federation || previous.federation;
   const staff = delta.staff || previous.staff;
   await saveProfile(federation, staff, delta.cursor);

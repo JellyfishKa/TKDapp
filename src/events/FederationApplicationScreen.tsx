@@ -4,6 +4,7 @@ import * as MailComposer from 'expo-mail-composer';
 import { applicationSummary } from '../api';
 import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
+import { ApplicationSize } from '../screens/LicenseScreen';
 import { downloadXlsx, shareXlsx } from '../reports';
 import { Staff, asText, entityName, sameId } from '../types';
 import { Button, Empty, Notice, ScreenHeader, Section, colors, date, dateTime, radius, space, type } from '../ui';
@@ -128,6 +129,7 @@ export function FederationApplicationScreen({ eventId, collections, accent, fede
     {deadlinePassed(event) ? <Notice tone="warning" title="Срок подачи заявок истёк" detail="Вы администратор федерации и можете менять заявку." /> : null}
 
     <Text testID="federation-application-total" style={s.counter}>{federationTotalLine(summary)}</Text>
+    <ApplicationSize eventId={eventId} />
     <Text style={s.help}>{server ? 'По данным сервера.' : 'По данным телефона. Изменения, которые ещё не отправлены, уже учтены.'}</Text>
     <Button testID="federation-application-refresh" title={busy === 'refresh' ? 'Обновляем…' : 'Обновить с сервера'} kind="outline" icon="refresh" accent={accent}
       disabled={!!busy || notSynced} onPress={() => void refresh()} accessibilityHint="Сводка по клубам с сервера. Нужен интернет." />

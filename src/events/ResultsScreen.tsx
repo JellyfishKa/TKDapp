@@ -3,6 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
 import { shareXlsx } from '../reports';
+import { FEATURE_OFF_TEXT, featureOn } from '../license';
+import { useLicense } from '../licenseContext';
 import { foregroundOn } from '../theme';
 import { Role, asText, entityName, sameId } from '../types';
 import { Button, CounterTile, Empty, Notice, ScreenHeader, Section, colors, date, radius, space, touch, type } from '../ui';
@@ -23,6 +25,8 @@ export function ResultsScreen({ eventId, collections, role, accent, onBack, onCo
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // 0.8.0: results.xlsx is a feature of the individual tariff; the results themselves are always shown.
+  const excelOn = featureOn(useLicense().license, 'excelReports');
   const event = (collections.events || []).find(row => sameId(row.id, eventId));
   const rows = useMemo(() => resultRows(collections, eventId), [collections, eventId]);
   const medals = totalMedals(rows);
@@ -64,7 +68,8 @@ export function ResultsScreen({ eventId, collections, role, accent, onBack, onCo
     </View>
 
     <Button testID="results-download" title={busy ? 'Готовим файл…' : 'Скачать результаты (Excel)'} icon="report" kind="outline" accent={accent}
-      disabled={busy || isLocalId(eventId)} onPress={() => void download()} accessibilityHint="Места по дисциплинам и медали по клубам. Нужен интернет." />
+      disabled={busy || isLocalId(eventId) || !excelOn} onPress={() => void download()} accessibilityHint={excelOn ? 'Места по дисциплинам и медали по клубам. Нужен интернет.' : FEATURE_OFF_TEXT} />
+    {!excelOn ? <Text testID="results-download-license" style={s.help}>{FEATURE_OFF_TEXT}</Text> : null}
 
     {role === 'federation_admin' ? <Section title="Медали по клубам" count={clubs.length} hint={clubs.length ? 'Золото / Серебро / Бронза / Участие' : undefined}>
       {clubs.length ? clubs.map(club => <View key={club.clubId} testID={`results-club-${club.clubId}`} style={s.row}>

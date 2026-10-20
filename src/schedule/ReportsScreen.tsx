@@ -7,6 +7,8 @@ import { GroupReport, LessonLine, buildMonthReport, monthKey, monthLabel, report
 import { XlsxReport, reportClubs, reportGroups, xlsxProblemText, xlsxReportLabel, xlsxReportPath } from './excelReports';
 import { shareXlsx } from '../reports';
 import { withSession } from '../EventTools';
+import { FEATURE_OFF_TEXT, featureOn } from '../license';
+import { useLicense } from '../licenseContext';
 
 export type ReportsScreenProps = { collections: Collections; role: Role; staffId: string | number; accent: string; onBack: () => void };
 
@@ -60,9 +62,12 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
     catch (error) { setXlsxError(xlsxProblemText(error)); }
     finally { setXlsxBusy(''); }
   }
+  // 0.8.0: Excel reports are a feature of the individual tariff; the buttons stay visible but disabled when it is off.
+  const excelOn = featureOn(useLicense().license, 'excelReports');
   const excelButton = (kind: XlsxReport, title: string) => <Pressable key={kind} testID={`report-xlsx-${kind}`} accessibilityRole="button"
-    accessibilityHint="Файл Excel готовит сервер. Нужен интернет." disabled={!!xlsxBusy} onPress={() => void downloadExcel(kind)}
-    style={[s.button, s.outline, { borderColor: accent }, !!xlsxBusy && xlsxBusy !== kind && s.disabled]}>
+    accessibilityState={{ disabled: !excelOn || !!xlsxBusy }}
+    accessibilityHint={excelOn ? 'Файл Excel готовит сервер. Нужен интернет.' : FEATURE_OFF_TEXT} disabled={!excelOn || !!xlsxBusy} onPress={() => void downloadExcel(kind)}
+    style={[s.button, s.outline, { borderColor: accent }, ((!!xlsxBusy && xlsxBusy !== kind) || !excelOn) && s.disabled]}>
     <Text style={[s.buttonText, { color: link }]}>{xlsxBusy === kind ? 'Готовим файл…' : title}</Text>
   </Pressable>;
 
@@ -158,6 +163,7 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
     {excelButton('attendance', `Посещаемость за ${monthLabel(month)}`)}
     {excelButton('payments', `Оплаты и долги за ${monthLabel(month)}`)}
     {excelButton('year', `Сводка за ${month.slice(0, 4)} год`)}
+    {!excelOn ? <Text testID="report-xlsx-license" style={s.help}>{FEATURE_OFF_TEXT}. Отчёт на телефоне выше доступен всегда.</Text> : null}
     {xlsxError ? <Text style={s.error}>{xlsxError}</Text> : null}
   </ScrollView>;
 }
