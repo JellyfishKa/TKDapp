@@ -34,7 +34,7 @@ The judges' committee rejects sheets that are filled incorrectly — so the app 
 ## 0.3.0 — athlete register + update check
 
 1. **Athlete profile fields** (server + app, versioned, audited): patronymic split or full ФИО, sex, sports passport №, sport rank (разряд/звание) with date, technical grade (gup/dan) with date, «ведомство», weight (last measured) and weight-category helper, medical certificate / insurance expiry (optional), notes.
-2. **Attestation history** (гып/дан exams): date, from → to grade, examiner; current grade derived.
+2. **Attestation history** (гуп/дан exams): date, from → to grade, examiner; current grade derived.
 3. **Register screen («Ведомость»)**: table of athletes per club/hall/group with filters (grade, rank, age, sex, missing data), «что не заполнено» highlighting (same rules as the draw sheet), bulk edit, XLSX export.
 4. **Bulk distribution** of website athletes to hall/group (mass select).
 5. **App update check**: server-side config `{ latestVersion, minVersion, downloadUrl }` (admin sets the Google Drive link in the app or on the site); app checks on start/sync → «Доступна версия X. Скачать» opens the Drive link; below `minVersion` → blocking screen. Server answers old clients with a clear «обновите приложение» instead of generic rejections.
