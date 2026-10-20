@@ -3,6 +3,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { athleteStatus } from '../athletes/athleteStats';
 import { EventTools } from '../EventTools';
 import { canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
+import { resultsOpen } from '../events/resultRules';
 import { useNavigation } from '../navigation';
 import type { AppData } from '../sync';
 import { asText, Entity, entityName, sameId } from '../types';
@@ -66,6 +67,8 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
         onPress={() => nav.navigate({ name: 'application', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} />
       {data.staff.role === 'federation_admin' ? <Button testID="federation-application-open" title="Общая заявка федерации" icon="send" kind="outline" accessibilityHint="Все клубы, общий лист жеребьёвки и отправка организатору"
         onPress={() => nav.navigate({ name: 'federationApplication', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} /> : null}
+      {resultsOpen(selectedEventEntity) ? <Button testID="results-open" title="Результаты" icon="check" kind="outline" accessibilityHint="Места спортсменов по дисциплинам, медали и файл с результатами"
+        onPress={() => nav.navigate({ name: 'results', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} /> : null}
 
       <Section title="Ждут ответа или проверки" count={waiting.length}>
         {waiting.length ? waiting.map(a => <View key={id(a)} style={s.entry}>

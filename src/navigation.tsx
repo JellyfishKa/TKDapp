@@ -17,6 +17,7 @@ import { BackHandler } from 'react-native';
  *   navigate({ name: 'application', eventId: 7, clubId: '3' }); // one club's part (from the federation view)
  *   navigate({ name: 'federationApplication', eventId: 7 }); // «Общая заявка федерации» (admin)
  *   navigate({ name: 'entryEditor', entryId: 15 }); // disciplines of one athlete's entry
+ *   navigate({ name: 'results', eventId: 7 });      // «Результаты» of a tournament (0.7.0)
  *   navigate({ name: 'appVersionAdmin' });         // «Обновление приложения» (admin)
  *   back();                                         // pop; no-op on an empty stack
  *   reset();                                        // drop every pushed screen (e.g. on sign-out)
@@ -46,6 +47,8 @@ export type Route =
   | { name: 'federationApplication'; eventId: string | number }
   /** One athlete's tournament application: disciplines, weight category, judging. */
   | { name: 'entryEditor'; entryId: string | number }
+  /** «Результаты» of one tournament (0.7.0): places by discipline, medals, per-club table, results.xlsx. */
+  | { name: 'results'; eventId: string | number }
   /** «Обновление приложения» (federation administrator). */
   | { name: 'appVersionAdmin' }
   | { name: 'staff' }

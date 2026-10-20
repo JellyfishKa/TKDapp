@@ -33,13 +33,14 @@ import { RegisterScreen } from './src/register/RegisterScreen';
 import { ApplicationScreen } from './src/events/ApplicationScreen';
 import { EntryEditorScreen } from './src/events/EntryEditorScreen';
 import { FederationApplicationScreen } from './src/events/FederationApplicationScreen';
+import { ResultsScreen } from './src/events/ResultsScreen';
 import { AppUpdateBanner } from './src/AppUpdateBanner';
 import { AppVersionAdmin } from './src/AppVersionAdmin';
 import { selectAttendance } from './src/screens/model';
 import type { FormInit, FormKind } from './src/screens/shared';
 
 /** Route screens that bring their own ScrollView and header; the overlay must not wrap them in another one. */
-const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'federationApplication', 'entryEditor']);
+const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'federationApplication', 'entryEditor', 'results']);
 /** The silent sync after taps waits this long after the last tap, so a burst of taps is sent in one sync. */
 const SILENT_REFRESH_DELAY_MS = 1800;
 /** Message shown (and thrown to the caller) when a change could not be written to the phone's database. */
@@ -347,6 +348,7 @@ function AppContent() {
         staff={data.staff} onCommand={add} onBack={nav.back} onOpenClub={clubId => nav.navigate({ name: 'application', eventId: route.eventId, clubId })} />;
       case 'entryEditor': return <EntryEditorScreen key={String(route.entryId)} entryId={route.entryId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
         onOpenProfile={athleteId => nav.navigate({ name: 'athleteProfile', athleteId })} />;
+      case 'results': return <ResultsScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back} />;
       case 'appVersionAdmin': return <AppVersionAdmin base={server} onBack={nav.back} />;
       default: return null;
     }
