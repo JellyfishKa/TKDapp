@@ -63,7 +63,7 @@ export function entryProblems(athlete: Entity | undefined, grade: string, discip
   else if (birth > fourYearsAgo) problems.push('Дата рождения: спортсмену меньше 4 лет');
   const rank = field(athlete, 'sportRank');
   if (rank && !(SPORT_RANKS as readonly string[]).includes(rank)) problems.push('Спортивная квалификация не из списка');
-  if (!grade) problems.push('Нет технической квалификации (гып/дан)');
+  if (!grade) problems.push('Нет технической квалификации (гуп/дан)');
   else if (!DRAW_SHEET_GRADES.includes(grade)) problems.push(`Техническая квалификация «${grade}» не входит в список листа`);
   if (!disciplines.length) problems.push('Не выбрана ни одна дисциплина');
   if (disciplines.some(d => d.discipline === 'sparring' && !d.weightCategory.trim())) problems.push('Масоги: не указана весовая категория');

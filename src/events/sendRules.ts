@@ -188,7 +188,7 @@ export type TemplateInfo = { id: unknown; filename: string; uploadedAt: string; 
 const COLUMN_LABELS: Record<string, string> = {
   number: '№', index: '№', passport: '№ паспорта', passportNumber: '№ паспорта', fio: 'ФИО', fullName: 'ФИО', name: 'ФИО',
   sex: 'пол', gender: 'пол', birthDate: 'дата рождения', birthdate: 'дата рождения', dateOfBirth: 'дата рождения',
-  sportRank: 'спорт. квалификация', rank: 'спорт. квалификация', techGrade: 'техн. квалификация (гып)', grade: 'техн. квалификация (гып)', gup: 'техн. квалификация (гып)',
+  sportRank: 'спорт. квалификация', rank: 'спорт. квалификация', techGrade: 'техн. квалификация (гуп)', grade: 'техн. квалификация (гуп)', gup: 'техн. квалификация (гуп)',
   weightCategory: 'весовая категория', weight: 'весовая категория', sparring: 'масоги', masogi: 'масоги', tul: 'туль', pattern: 'туль',
   power: 'сила', powerBreaking: 'сила', special: 'спец. техника', specialTechnique: 'спец. техника',
   department: 'ведомство', club: 'клуб', coach: 'тренер', region: 'регион', competition: 'название соревнований', venue: 'место проведения', date: 'дата проведения',

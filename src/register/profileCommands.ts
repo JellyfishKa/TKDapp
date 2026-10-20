@@ -72,7 +72,7 @@ export function buildProfileUpdate(athlete: Entity, form: ProfileForm, role: Rol
 
 export type GradeForm = { grade: string; examDate: string; examiner: string; note: string };
 export function buildGradeRecord(athleteId: string | number, form: GradeForm, today = new Date()): Draft {
-  if (!GRADES.includes(form.grade)) return { ok: false, error: 'Выберите гып или дан' };
+  if (!GRADES.includes(form.grade)) return { ok: false, error: 'Выберите гуп или дан' };
   const iso = dateInputToIso(form.examDate);
   if (iso === '') return { ok: false, error: 'Укажите дату аттестации' };
   if (!iso) return { ok: false, error: dateInputError };
