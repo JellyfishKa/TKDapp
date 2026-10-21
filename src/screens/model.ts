@@ -54,6 +54,8 @@ export function commandLabel(type: string): string {
     'consent.record': 'Согласие на обработку данных',
     'consent.revoke': 'Отзыв согласия на обработку данных',
     'athlete.anonymize': 'Удаление персональных данных спортсмена',
+    'coach.group.set': 'Назначение тренера группы',
+    'coach.club.set': 'Назначение тренера клуба',
   };
   return labels[type] || type;
 }

@@ -1,4 +1,5 @@
-import { athleteStatus, isFormerForCoach } from './athletes/athleteStats';
+import { athleteStatus } from './athletes/athleteStats';
+import { PlaceFilter, inPlace, liveMemberships, nameMatches, placeState } from './athletes/placement';
 import { Collections, Entity, Role, asText, sameId } from './types';
 import { live } from './archive';
 
@@ -10,33 +11,32 @@ export function trainingPlaces(collections: Collections, clubId: string, pointId
 }
 
 /**
- * Athletes for group distribution. Athletes marked «не занимается» are hidden unless `includeInactive`
- * (their card stays reachable through that toggle). «Без группы» follows `unassignedAthletes`: no active membership.
+ * Athletes for group distribution (rules: ./athletes/placement). Athletes marked «не занимается» are hidden unless
+ * `includeInactive`. `groupId` («Только эта группа») lists the group's members; otherwise the club / hall filter
+ * keeps athletes of that place plus athletes with no hall yet (candidates). «Без группы» = isWithoutGroup.
+ * Athletes who left a coach's groups or train in another club are never here (see formerAthletes).
  */
-export function trainingAthletes(collections: Collections, search: string, groupId: string, unassigned: boolean, includeInactive = false, role?: Role): Entity[] {
-  const memberships = collections.memberships || [];
-  const query = search.trim().toLocaleLowerCase('ru');
+export function trainingAthletes(collections: Collections, search: string, groupId: string, unassigned: boolean, includeInactive = false, role?: Role, place: PlaceFilter = {}): Entity[] {
   return (collections.athletes || []).filter(athlete => {
-    const active = memberships.filter(m => sameId(m.athleteId, athlete.id) && m.active !== false);
-    // Coaches: athletes who left their groups are listed separately (formerAthletes), never as «без группы».
-    if (role === 'coach' && active.length === 0) return false;
-    return (includeInactive || athleteStatus(athlete) === 'active')
-      && matchesName(athlete, query)
-      && (!unassigned || active.length === 0) && (!groupId || active.some(m => sameId(m.groupId, groupId)));
+    const state = placeState(collections, athlete, role);
+    if (state === 'former' || state === 'elsewhere') return false;
+    if (!includeInactive && athleteStatus(athlete) !== 'active') return false;
+    if (!nameMatches(athlete, search)) return false;
+    if (unassigned && state !== 'unassigned') return false;
+    if (groupId) return liveMemberships(collections, athlete.id).some(m => sameId(m.groupId, groupId));
+    return inPlace(collections, athlete, place);
   });
 }
-function matchesName(athlete: Entity, query: string): boolean {
-  return !query || asText(athlete.fullName || athlete.full_name || athlete.name).toLocaleLowerCase('ru').includes(query);
-}
 /**
- * Coach view: athletes who are no longer in any of the coach's groups (the server keeps their names for the
- * attendance history). Shown in a collapsed «Ушли из ваших групп» list. Empty for other roles.
+ * Athletes kept on the phone only for history, listed apart in a collapsed block: for a coach those who left the
+ * coach's groups (attendance history of the coach's lessons); for a club leader (0.8.1 servers) those who now train
+ * in a group of another club.
  */
 export function formerAthletes(collections: Collections, role: Role | undefined, search = ''): Entity[] {
-  if (role !== 'coach') return [];
-  const query = search.trim().toLocaleLowerCase('ru');
-  return (collections.athletes || []).filter(athlete => isFormerForCoach(collections, athlete, role) && matchesName(athlete, query))
-    .sort((a, b) => asText(a.fullName || a.name).localeCompare(asText(b.fullName || b.name), 'ru'));
+  return (collections.athletes || []).filter(athlete => {
+    const state = placeState(collections, athlete, role);
+    return (state === 'former' || state === 'elsewhere') && nameMatches(athlete, search);
+  }).sort((a, b) => asText(a.fullName || a.name).localeCompare(asText(b.fullName || b.name), 'ru'));
 }
 /** Group roster without athletes marked «не занимается», except those marked on the lesson (history stays visible). */
 export function activeRoster(groupRoster: Entity[], keep: (athlete: Entity) => boolean = () => false): Entity[] {
@@ -56,7 +56,7 @@ const coachRoles = ['coach', 'club_leader'];
 
 /**
  * Who may be marked as the coach who conducted `lesson` instead of the current user: active coaches and club leaders
- * linked to the lesson's club. Uses synced `staffGrants` and, when given, a staff list loaded online.
+ * linked to the lesson's club, and (0.8.1) administrators assigned as coaches in that club. Uses synced `staffGrants` and, when given, a staff list loaded online.
  * Staff rows without any club/group links are kept (older servers do not send them); the server checks the link.
  */
 export function substituteCandidates(collections: Collections, lesson: Entity, selfId: unknown, loaded: StaffOption[] = []): SubstituteCandidate[] {
@@ -70,15 +70,18 @@ export function substituteCandidates(collections: Collections, lesson: Entity, s
     if (!key || sameId(id, selfId) || byId.has(key)) return;
     byId.set(key, { id: key, name: asText(name).trim() || `Тренер № ${key}` });
   };
+  // 0.8.1: a federation administrator assigned as a coach (a grant in the club) may conduct lessons as well.
   for (const grant of collections.staffGrants || []) {
     if (grant.staffId == null || !clubGroupIds.includes(asText(grant.groupId))) continue;
-    if (grant.staffRole != null && !coachRoles.includes(asText(grant.staffRole))) continue;
+    if (grant.staffRole != null && !coachRoles.includes(asText(grant.staffRole)) && grant.staffRole !== 'federation_admin') continue;
     add(grant.staffId, grant.staffName);
   }
   for (const member of loaded) {
-    if (member.active === false || (member.role != null && !coachRoles.includes(member.role))) continue;
+    const admin = member.role === 'federation_admin';
+    if (member.active === false || (member.role != null && !coachRoles.includes(member.role) && !admin)) continue;
     const clubs = member.clubIds || []; const memberGroups = member.groupIds || [];
-    const linked = (!clubs.length && !memberGroups.length) || (clubId != null && clubs.some(id => sameId(id, clubId))) || memberGroups.some(id => clubGroupIds.includes(asText(id)));
+    // An administrator counts only with a link to the club (as a coach); older servers send no links for anyone.
+    const linked = (!admin && !clubs.length && !memberGroups.length) || (clubId != null && clubs.some(id => sameId(id, clubId))) || memberGroups.some(id => clubGroupIds.includes(asText(id)));
     if (linked) add(member.id, member.fullName);
   }
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));

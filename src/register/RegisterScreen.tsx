@@ -32,7 +32,7 @@ const parseAge = (text: string) => { const value = Number(text.trim()); return t
 export function RegisterScreen({ collections, role, accent, onCommand, onBack, staffId }: RegisterScreenProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [clubId, setClubId] = useState(ALL); const [pointId, setPointId] = useState(ALL); const [groupId, setGroupId] = useState(ALL);
+  const [clubPick, setClubId] = useState(ALL); const [pointPick, setPointId] = useState(ALL); const [groupPick, setGroupId] = useState(ALL);
   const [missing, setMissing] = useState<MissingFilter>('all');
   const [grade, setGrade] = useState(ALL); const [rank, setRank] = useState(ALL);
   const [sex, setSex] = useState<NonNullable<RegisterFilters['sex']>>('all');
@@ -41,10 +41,16 @@ export function RegisterScreen({ collections, role, accent, onCommand, onBack, s
   const [noConsent, setNoConsent] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
 
-  const entries = useMemo(() => registerEntries(collections), [collections]);
+  const entries = useMemo(() => registerEntries(collections, new Date(), role), [collections, role]);
+  // 0.8.1: a choice whose chips are no longer shown (archived after a sync, one item left) counts as «Все»:
+  // before, the hidden filter kept narrowing the list and could not be switched off.
+  const shownChoice = (items: Entity[], value: string) => items.length > 1 && items.some(item => sameId(item.id, value)) ? value : ALL;
   const clubs = live(collections.clubs);
+  const clubId = shownChoice(clubs, clubPick);
   const points = live(collections.points).filter(point => clubId === ALL || sameId(point.clubId, clubId));
+  const pointId = shownChoice(points, pointPick);
   const groups = live(collections.groups).filter(group => pointId === ALL ? points.some(point => sameId(point.id, group.pointId)) : sameId(group.pointId, pointId));
+  const groupId = shownChoice(groups, groupPick);
   const filters: RegisterFilters = {
     search, missing, grade, rank, sex, includeInactive, noConsent, ageFrom: parseAge(ageFrom), ageTo: parseAge(ageTo),
     clubId: clubId === ALL ? undefined : clubId, pointId: pointId === ALL ? undefined : pointId, groupId: groupId === ALL ? undefined : groupId,

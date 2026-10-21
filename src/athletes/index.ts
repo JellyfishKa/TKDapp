@@ -8,3 +8,4 @@ export { AssignPicker } from './AssignPicker';
 export type { OnCommand } from './athleteUi';
 export * from './athleteStats';
 export * from './athleteForm';
+export * from './placement';

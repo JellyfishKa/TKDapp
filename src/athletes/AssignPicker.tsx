@@ -13,10 +13,13 @@ type Props = {
 };
 /** Full-screen hall → group picker (group optional, coach names shown). */
 export function AssignPicker({ collections, accent, title, athleteName, initialPointId = '', busy, error, onCancel, onConfirm }: Props) {
-  const [pointId, setPoint] = useState(initialPointId); const [groupId, setGroup] = useState('');
+  const [choice, setPoint] = useState(initialPointId); const [groupId, setGroup] = useState('');
   // Shown inside a full-screen Modal (edge-to-edge): keep the bar and buttons clear of the status and navigation bars.
   const insets = useSafeAreaInsets();
   const clubs = pointsByClub(collections);
+  // 0.8.1: an archived home hall is not offered (no chip), so it is not preselected either: saving it would put
+  // the athlete back into an archived hall.
+  const pointId = clubs.some(club => club.points.some(p => sameId(p.id, choice))) ? choice : '';
   const groups = pointId ? groupsOfPoint(collections, pointId) : [];
   const point = (collections.points || []).find(p => sameId(p.id, pointId));
   return <View style={[ui.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
@@ -29,7 +32,7 @@ export function AssignPicker({ collections, accent, title, athleteName, initialP
         {club.points.map(p => <Chip key={asText(p.id)} testID={`assign-hall-${asText(p.id)}`} label={entityName(p)} selected={sameId(p.id, pointId)} accent={accent} onPress={() => { setPoint(asText(p.id)); setGroup(''); }} />)}
       </View></View>) : <Text style={ui.help}>Залов пока нет. Их добавляет администратор в разделе «Ещё → Настройка клубов и залов».</Text>}
       {point ? <><Text style={[ui.label, { marginTop: 16 }]}>2. Группа (необязательно)</Text><View style={ui.chips}>
-        <Chip label="Без группы" selected={!groupId} accent={accent} onPress={() => setGroup('')} />
+        <Chip testID="assign-group-none" label="Без группы" selected={!groupId} accent={accent} onPress={() => setGroup('')} />
         {groups.map(g => { const coaches = groupCoaches(collections, g.id); return <Chip key={asText(g.id)} testID={`assign-group-${asText(g.id)}`} label={entityName(g)} detail={coaches.length ? `Тренер: ${coaches.join(', ')}` : 'Тренер не назначен'} selected={sameId(g.id, groupId)} accent={accent} onPress={() => setGroup(asText(g.id))} />; })}
       </View>{!groups.length ? <Text style={ui.help}>В этом зале пока нет групп.</Text> : null}</> : null}
       {error ? <Text style={ui.error}>{error}</Text> : null}

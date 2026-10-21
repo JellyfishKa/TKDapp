@@ -4,6 +4,7 @@ import { Collections, Entity, Role, asText, entityName, sameId } from '../types'
 import { live, nameWithArchive } from '../archive';
 import { chargeAmountText, chargeDiscount } from '../ui/format';
 import { localPaymentMonth, monthlyReceipts, receiptPeriod, reviewReceipts, sumReceiptAmounts } from '../websitePayments';
+import { homeHall, isWithoutGroup, nameMatches, placeState } from './placement';
 
 // Pure read-only helpers for the athlete card, intake wizard and the "Не распределены" list.
 // Collections arrive camelCase after sync; every field is treated as untrusted (missing, string ids, malformed dates).
@@ -323,7 +324,7 @@ export function performanceLabel(performance: Entity): string {
 }
 
 function matches(athlete: Entity, query: string): boolean {
-  return !query || entityName(athlete).toLocaleLowerCase('ru').includes(query);
+  return nameMatches(athlete, query);
 }
 /** Search + inactive filter (inactive athletes hidden unless includeInactive). */
 export function filterAthletes(athletes: Entity[], search: string, includeInactive = false): Entity[] {
@@ -336,14 +337,16 @@ export function filterAthletes(athletes: Entity[], search: string, includeInacti
  * the coach's own groups. Such athletes are not «без группы» and are not current members.
  */
 export function isFormerForCoach(collections: Collections, athlete: Entity | undefined, role: Role | string | undefined): boolean {
-  return role === 'coach' && !!athlete && activeMemberships(collections, athlete.id).length === 0;
+  return role === 'coach' && !!athlete && placeState(collections, athlete, role) === 'former';
 }
-/** Athletes with no active group membership; athletes without a hall come first. For coaches always empty (see isFormerForCoach). */
+/**
+ * «Без группы» by the shared rule (./placement): no active membership in a live group, not trained in another club;
+ * athletes without a (live) hall come first. For coaches always empty (see isFormerForCoach).
+ */
 export function unassignedAthletes(collections: Collections, search = '', includeInactive = false, role?: Role | string): UnassignedItem[] {
   if (role === 'coach') return [];
-  const assigned = new Set((collections.memberships || []).filter(m => m.active !== false).map(m => asText(m.athleteId)));
-  return filterAthletes(collections.athletes || [], search, includeInactive).filter(a => !assigned.has(asText(a.id))).map(athlete => {
-    const point = pointOf(collections, athlete.homePointId);
+  return filterAthletes(collections.athletes || [], search, includeInactive).filter(a => isWithoutGroup(collections, a, role)).map(athlete => {
+    const point = homeHall(collections, athlete);
     return { athlete, point, hasPoint: !!point };
   }).sort((a, b) => Number(a.hasPoint) - Number(b.hasPoint) || entityName(a.athlete).localeCompare(entityName(b.athlete), 'ru'));
 }

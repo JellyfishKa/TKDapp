@@ -5,7 +5,8 @@ import { foregroundOn, readableAccent } from '../theme';
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
 import { live } from '../archive';
 import { StaffMember, createInvite, fetchStaff, grantClub, grantStaffGroup, grantStaffPoint, revokeStaffGroup, setStaffActive } from './staffApi';
-import { EMAIL_PATTERN, canReceiveGrants, groupCoaches, inviteShareMessage, leaderClubNames, roleLabel, staffHalls } from './staffLogic';
+import { EMAIL_PATTERN, canCoach, canReceiveGrants, groupCoaches, inviteShareMessage, leaderClubNames, memberGroupIds, roleLabel, staffHalls } from './staffLogic';
+import { CoachTarget, CommandDraft, clubCoachState, coachClubCommand, coachGroupCommand, isGroupCoach } from './coachAssignment';
 import { ScreenHeader } from '../ui';
 
 type Session = { base: string; token: string };
@@ -21,6 +22,14 @@ export type StaffScreenProps = {
   onBack: () => void;
   /** Defaults to the stored session (same as OrganizationSetup). */
   getSession?: () => Promise<Session | null>;
+  /**
+   * 0.8.1: queues an offline command (App `add`). When given, coach assignment goes through coach.group.set /
+   * coach.club.set: any active staff member (administrators and the signed-in person too) can be made a coach, also
+   * offline. Without it the screen uses the older REST grants (coaches and club leaders only).
+   */
+  onCommand?: (type: string, payload: Record<string, unknown>) => Promise<void>;
+  /** Name of the signed-in staff member for «Я тренер этой группы». */
+  staffName?: string;
 };
 
 const ink = '#15293B';
@@ -50,7 +59,7 @@ export function GroupCoaches({ groupId, collections, staff }: { groupId: string 
   </View>;
 }
 
-export function StaffScreen({ base, role, collections, accent, staffId, onChanged, onBack, getSession = getStoredSession }: StaffScreenProps) {
+export function StaffScreen({ base, role, collections, accent, staffId, onChanged, onBack, getSession = getStoredSession, onCommand, staffName }: StaffScreenProps) {
   const points = live(collections.points);
   const groups = live(collections.groups);
   const clubs = live(collections.clubs);
@@ -101,6 +110,22 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
     } catch (e) { const message = asText((e as Error).message) || 'Не получилось. Проверьте интернет и попробуйте ещё раз.'; setError(message); toast(message); }
     finally { runLock.current = false; setBusy(false); }
   }
+  /**
+   * 0.8.1 coach assignment: the commands are saved on the phone first (they show at once through the projected
+   * staffGrants, also offline), then sent with a sync; the staff list is reloaded when there is a connection.
+   */
+  async function assign(drafts: CommandDraft[], done: string, memberId: number | null) {
+    if (!onCommand || busy || runLock.current) return;
+    runLock.current = true;
+    setBusy(true); setError(''); setNotice(''); setScope(memberId);
+    try {
+      for (const draft of drafts) await onCommand(draft.type, draft.payload);
+      await onChanged();
+      await reload().catch(() => undefined);
+      if (done) { setNotice(done); toast(done); }
+    } catch (e) { const message = asText((e as Error).message) || 'Не получилось. Проверьте интернет и попробуйте ещё раз.'; setError(message); toast(message); }
+    finally { runLock.current = false; setBusy(false); }
+  }
 
   const button = (title: string, onPress: () => void, options: { disabled?: boolean; kind?: 'primary' | 'outline' | 'danger'; label?: string; testID?: string } = {}) => {
     const kind = options.kind || 'primary';
@@ -127,8 +152,32 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
   }
   function revoke(member: StaffMember, group: Entity) {
     void confirm('Убрать доступ?', `${member.fullName} больше не увидит группу «${entityName(group)}». Отметки посещений сохранятся.`, 'Убрать').then(ok => {
-      if (ok) void run(async current => { await revokeStaffGroup(current.base, current.token, member.id, asText(group.id)); return `Доступ к группе «${entityName(group)}» убран.`; }, true, member.id);
+      if (!ok) return;
+      const done = `Доступ к группе «${entityName(group)}» убран.`;
+      if (onCommand) void assign([coachGroupCommand(targetOf(member), asText(group.id), false)], done, member.id);
+      else void run(async current => { await revokeStaffGroup(current.base, current.token, member.id, asText(group.id)); return done; }, true, member.id);
     });
+  }
+  const targetOf = (member: Pick<StaffMember, 'id' | 'fullName' | 'email' | 'role'>): CoachTarget => ({ id: member.id, fullName: member.fullName || member.email, role: member.role });
+  function grantGroup(member: StaffMember, group: Entity) {
+    const done = `Доступ к группе «${entityName(group)}» выдан.`;
+    if (onCommand) void assign([coachGroupCommand(targetOf(member), asText(group.id), true)], done, member.id);
+    else void run(async current => { await grantStaffGroup(current.base, current.token, member.id, asText(group.id)); return done; }, true, member.id);
+  }
+  function grantHall(member: StaffMember, hall: Entity, hallGroups: Entity[], granted: (group: Entity) => boolean) {
+    if (onCommand) {
+      const missing = hallGroups.filter(group => !granted(group));
+      void assign(missing.map(group => coachGroupCommand(targetOf(member), asText(group.id), true)), missing.length ? `Добавлено групп: ${missing.length}.` : 'Все группы зала уже были доступны.', member.id);
+    } else void run(async current => {
+      const count = await grantStaffPoint(current.base, current.token, member.id, asText(hall.id));
+      return count ? `Добавлено групп: ${count}.` : 'Все группы зала уже были доступны.';
+    }, true, member.id);
+  }
+  function setClubCoach(member: StaffMember, club: Entity, coach: boolean) {
+    const send = () => void assign([coachClubCommand(targetOf(member), asText(club.id), coach)],
+      coach ? `${member.fullName || member.email} — тренер всех групп клуба «${entityName(club)}».` : `${member.fullName || member.email} больше не тренер групп клуба «${entityName(club)}».`, member.id);
+    if (coach) send();
+    else void confirm('Снять со всех групп клуба?', `${member.fullName || member.email} больше не будет тренером групп клуба «${entityName(club)}». Отметки посещений сохранятся.`, 'Снять').then(ok => { if (ok) send(); });
   }
   function toggleActive(member: StaffMember) {
     const next = !member.active;
@@ -141,23 +190,34 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
     const selectedPoint = points.some(p => sameId(p.id, pointId)) ? pointId : asText(points[0]?.id);
     const hallGroups = groups.filter(g => sameId(g.pointId, selectedPoint));
     const hall = points.find(p => sameId(p.id, selectedPoint));
-    const granted = (group: Entity) => member.groupIds.some(id => sameId(id, group.id));
+    const groupIds = onCommand ? memberGroupIds(member, collections) : member.groupIds;
+    const granted = (group: Entity) => groupIds.some(id => sameId(id, group.id));
     const allGranted = hallGroups.length > 0 && hallGroups.every(granted);
     const self = staffId !== undefined && sameId(staffId, member.id);
     return <View style={s.details}>
-      {canReceiveGrants(member) ? <>
+      {(onCommand ? canCoach(member) : canReceiveGrants(member)) ? <>
+        {onCommand && clubs.length ? <>
+          <Text style={s.label}>Тренер клуба</Text>
+          <Text style={s.help}>Назначает тренером всех действующих групп клуба. Права сотрудника не меняются{member.role === 'coach' ? '' : ', в лимит тренеров тарифа он не входит'}.</Text>
+          {clubs.map(club => {
+            const state = clubCoachState(collections, member.id, club.id);
+            return <View key={asText(club.id)} style={s.groupRow}>
+              <View style={{ flex: 1 }}><Text style={s.body}>{entityName(club)}</Text><Text style={s.help}>{state.total ? `Тренер ${state.coached} из ${state.total} гр.` : 'В клубе нет групп'}</Text></View>
+              {state.coached ? button('Снять', () => setClubCoach(member, club, false), { kind: 'danger', label: `Снять со всех групп клуба ${entityName(club)}`, testID: `staff-uncoach-club-${asText(club.id)}` }) : null}
+              {state.total && state.coached < state.total ? button('Все группы', () => setClubCoach(member, club, true), { kind: 'outline', label: `Назначить тренером всех групп клуба ${entityName(club)}`, testID: `staff-coach-club-${asText(club.id)}` }) : null}
+            </View>;
+          })}
+        </> : null}
         <Text style={s.label}>Зал</Text>
         {points.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips}>{points.map(p => chip(asText(p.id), entityName(p), sameId(p.id, selectedPoint), () => setPointId(asText(p.id)), `staff-hall-${asText(p.id)}`))}</ScrollView> : <Text style={s.help}>Залов пока нет. Создайте зал в «Ещё → Настройка клубов и залов».</Text>}
-        {hall ? button(allGranted ? 'Весь зал уже доступен' : `Дать доступ ко всему залу (${hallGroups.length} гр.)`, () => void run(async current => {
-          const count = await grantStaffPoint(current.base, current.token, member.id, asText(hall.id));
-          return count ? `Добавлено групп: ${count}.` : 'Все группы зала уже были доступны.';
-        }, true, member.id), { disabled: allGranted || !hallGroups.length, testID: 'staff-grant-hall' }) : null}
+        {hall ? button(allGranted ? 'Весь зал уже доступен' : `Дать доступ ко всему залу (${hallGroups.length} гр.)`, () => grantHall(member, hall, hallGroups, granted),
+          { disabled: allGranted || !hallGroups.length, testID: 'staff-grant-hall' }) : null}
         {scope === member.id ? feedback() : null}
         {hallGroups.map(group => <View key={asText(group.id)} style={s.groupRow}>
           <View style={{ flex: 1 }}><Text style={s.body}>{entityName(group)}</Text><Text style={s.help}>{granted(group) ? 'Есть доступ' : 'Нет доступа'}</Text></View>
           {granted(group)
             ? button('Убрать', () => revoke(member, group), { kind: 'danger', label: `Убрать доступ к группе ${entityName(group)}`, testID: `staff-revoke-group-${asText(group.id)}` })
-            : button('Дать доступ', () => void run(async current => { await grantStaffGroup(current.base, current.token, member.id, asText(group.id)); return `Доступ к группе «${entityName(group)}» выдан.`; }, true, member.id), { kind: 'outline', label: `Дать доступ к группе ${entityName(group)}`, testID: `staff-grant-group-${asText(group.id)}` })}
+            : button('Дать доступ', () => grantGroup(member, group), { kind: 'outline', label: `Дать доступ к группе ${entityName(group)}`, testID: `staff-grant-group-${asText(group.id)}` })}
         </View>)}
         {hall && !hallGroups.length ? <Text style={s.help}>В этом зале нет групп.</Text> : null}
         {role === 'federation_admin' && member.role === 'club_leader' ? <>
@@ -167,14 +227,15 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
             {member.clubIds.some(id => sameId(id, club.id)) ? <Text style={s.help}>Есть доступ</Text> : button('Дать доступ', () => void run(async current => { await grantClub(current.base, current.token, member.id, asText(club.id)); return `Доступ к клубу «${entityName(club)}» выдан.`; }, true, member.id), { kind: 'outline', label: `Дать доступ к клубу ${entityName(club)}` })}
           </View>)}
         </> : null}
-      </> : <Text style={s.help}>{member.active ? 'Доступ к группам выдаётся только тренерам и руководителям клубов.' : 'Сотрудник отключён. Включите его, чтобы выдать доступ.'}</Text>}
+      </> : <Text style={s.help}>{member.active ? 'Доступ к группам выдаётся только тренерам и руководителям клубов.' : 'Сотрудник отключён. Включите его, чтобы назначить тренером.'}</Text>}
       {role === 'federation_admin' && !self && member.role !== 'federation_admin' ? button(member.active ? 'Отключить сотрудника' : 'Включить сотрудника', () => toggleActive(member), { kind: member.active ? 'danger' : 'outline' }) : null}
     </View>;
   }
 
   function person(member: StaffMember) {
-    const halls = staffHalls(member, collections);
+    const halls = staffHalls({ groupIds: onCommand ? memberGroupIds(member, collections) : member.groupIds }, collections);
     const leaderClubs = leaderClubNames(member, collections);
+    const coachOf = halls.map(hall => `${entityName(hall.point)}: ${hall.wholeHall ? 'все группы' : hall.groups.map(entityName).join(', ')}`);
     const open = openId === member.id;
     return <View key={member.id} style={[s.card, open && { borderColor: link }]}>
       <Pressable testID={`staff-member-${member.id}`} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${member.fullName}, ${roleLabel(member.role)}. ${open ? 'Свернуть' : 'Изменить доступ'}`} onPress={() => setOpenId(open ? null : member.id)} style={s.cardHead}>
@@ -184,7 +245,10 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
         </View>
         <Text style={[s.badge, member.active ? s.badgeOn : s.badgeOff]}>{member.active ? 'Активен' : 'Отключён'}</Text>
       </Pressable>
-      {member.role === 'federation_admin' ? <Text style={s.help}>Видит все клубы и группы.</Text> : <>
+      {member.role === 'federation_admin' ? <>
+        <Text style={s.help}>Видит все клубы и группы.</Text>
+        {coachOf.map(line => <Text key={line} style={s.body}>Тренер · {line}</Text>)}
+      </> : <>
         {leaderClubs ? <Text style={s.body}>Весь клуб: {leaderClubs}</Text> : null}
         {halls.length ? halls.map(hall => <Text key={asText(hall.point.id)} style={s.body}>{entityName(hall.point)}: {hall.wholeHall ? 'все группы' : hall.groups.map(entityName).join(', ')}</Text>)
           : leaderClubs ? null : <Text style={s.help}>Группы не назначены.</Text>}
@@ -202,6 +266,10 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
   }
 
   const visibleStaff = (staff || []).filter(member => showInactive || member.active);
+  // 0.8.1: the signed-in administrator / leader can make themself a coach of a group, also offline.
+  const selfTarget: CoachTarget | null = manager && onCommand && staffId !== undefined ? { id: staffId, fullName: staffName || 'Я', role } : null;
+  // Group coaches with the queued assignments applied (the loaded list is the server's state before them).
+  const coachList = staff && onCommand ? staff.map(member => ({ ...member, groupIds: memberGroupIds(member, collections) })) : staff || undefined;
   const inactiveCount = (staff || []).filter(member => !member.active).length;
 
   return <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
@@ -243,7 +311,16 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
         if (!hallGroups.length) return null;
         return <View key={asText(point.id)} style={s.card}>
           <Text style={s.name}>{entityName(point)}</Text>
-          {hallGroups.map(group => <View key={asText(group.id)} style={s.hallGroup}><Text style={s.body}>{entityName(group)}</Text><GroupCoaches groupId={asText(group.id)} collections={collections} staff={staff || undefined} /></View>)}
+          {hallGroups.map(group => {
+            const mine = selfTarget ? isGroupCoach(collections, selfTarget.id, group.id) : false;
+            return <View key={asText(group.id)} style={s.hallGroup}><Text style={s.body}>{entityName(group)}</Text><GroupCoaches groupId={asText(group.id)} collections={collections} staff={coachList} />
+              {selfTarget ? button(mine ? 'Снять себя с группы' : 'Я тренер этой группы', () => {
+                const send = () => void assign([coachGroupCommand(selfTarget, asText(group.id), !mine)], mine ? `Вы больше не тренер группы «${entityName(group)}».` : `Вы — тренер группы «${entityName(group)}».`, null);
+                if (mine) void confirm('Снять себя с группы?', `Вы больше не будете тренером группы «${entityName(group)}». Отметки посещений сохранятся.`, 'Снять').then(ok => { if (ok) send(); });
+                else send();
+              }, { kind: mine ? 'danger' : 'outline', label: `${mine ? 'Снять себя с группы' : 'Назначить себя тренером группы'} ${entityName(group)}`, testID: `staff-self-coach-${asText(group.id)}` }) : null}
+            </View>;
+          })}
         </View>;
       })}
     </> : null}

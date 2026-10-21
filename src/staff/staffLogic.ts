@@ -8,9 +8,24 @@ export function roleLabel(role: Role | ''): string {
   return role === 'federation_admin' ? 'Администратор федерации' : role === 'club_leader' ? 'Руководитель клуба' : role === 'coach' ? 'Тренер' : 'Сотрудник';
 }
 
-/** Only active coaches and club leaders can receive group/hall access (server rule). */
+/** Only active coaches and club leaders can receive group/hall access through the REST grants (server rule). */
 export function canReceiveGrants(member: StaffMember): boolean {
   return member.active && (member.role === 'coach' || member.role === 'club_leader');
+}
+/** 0.8.1: any active staff member, administrators and the signed-in person included, can be assigned as a coach (coach.*.set). */
+export function canCoach(member: Pick<StaffMember, 'active'>): boolean {
+  return member.active;
+}
+/**
+ * 0.8.1: groups a staff member coaches as this phone sees them — the synced staffGrants with the queued assignments
+ * applied — so a change shows at once, also offline. Groups the phone does not know stay as the server listed them;
+ * switched-off people are not in staffGrants, for them the server list is used.
+ */
+export function memberGroupIds(member: Pick<StaffMember, 'id' | 'active' | 'groupIds'>, collections: Collections): number[] {
+  if (!member.active || !Array.isArray(collections.staffGrants)) return member.groupIds;
+  const known = new Set((collections.groups || []).map(group => asText(group.id)));
+  const granted = collections.staffGrants.filter(grant => sameId(grant.staffId, member.id)).map(grant => asText(grant.groupId));
+  return [...new Set([...granted, ...member.groupIds.map(asText).filter(id => !known.has(id))])].map(Number).filter(Number.isFinite);
 }
 
 /** Groups granted to a staff member, grouped by hall; groups unknown to this device are skipped. */

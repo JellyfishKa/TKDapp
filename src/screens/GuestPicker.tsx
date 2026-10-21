@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { refreshToken } from '../api';
 import { getSession, saveSession } from '../local';
 import { fetchGuests } from '../guestApi';
-import { filterGuestResults, GuestCandidate, guestQueryReady, localGuestCandidates } from '../guestVisits';
+import { filterGuestResults, GuestCandidate, guestQueryReady, guestSearchFailure, localGuestCandidates } from '../guestVisits';
 import type { Collections, Entity } from '../types';
 import { Button, colors, Field, Notice, radius, type } from '../ui';
 
@@ -30,17 +30,23 @@ export function GuestPicker({ collections, lesson, onPick, onClose }: Props) {
   const [query, setQuery] = useState('');
   const [online, setOnline] = useState<GuestCandidate[] | null>(null);
   const [offline, setOffline] = useState(false);
+  const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
   const ready = guestQueryReady(query);
 
   useEffect(() => {
-    if (!ready) { setOnline(null); setOffline(false); setLoading(false); return; }
+    if (!ready) { setOnline(null); setOffline(false); setServerError(''); setLoading(false); return; }
     let cancelled = false;
     setLoading(true);
     const timer = setTimeout(() => {
       searchOnline(query)
-        .then(rows => { if (!cancelled) { setOnline(rows); setOffline(false); } })
-        .catch(() => { if (!cancelled) { setOnline(null); setOffline(true); } })
+        .then(rows => { if (!cancelled) { setOnline(rows); setOffline(false); setServerError(''); } })
+        .catch(error => {
+          if (cancelled) return;
+          // 0.8.1: only a network failure shows the athletes on the phone; a server answer is shown as is.
+          const failure = guestSearchFailure(error);
+          setOnline(null); setOffline(failure.offline); setServerError(failure.offline ? '' : failure.message);
+        })
         .finally(() => { if (!cancelled) setLoading(false); });
     }, 400);
     return () => { cancelled = true; clearTimeout(timer); };
@@ -53,7 +59,8 @@ export function GuestPicker({ collections, lesson, onPick, onClose }: Props) {
       hint="Спортсмен любого клуба федерации. Введите хотя бы три буквы." />
     {offline ? <Notice tone="info" title="Нет связи с сервером" detail="Показаны только спортсмены, которые уже есть в телефоне." /> : null}
     {ready && loading && !results.length ? <Text style={s.help}>Ищем…</Text> : null}
-    {ready && !loading && !results.length ? <Text style={s.help}>Никого не нашли. Проверьте написание фамилии.</Text> : null}
+    {serverError ? <Notice tone="error" title="Поиск не получился" detail={serverError} /> : null}
+    {ready && !loading && !serverError && !results.length ? <Text style={s.help}>Никого не нашли. Проверьте написание фамилии.</Text> : null}
     {results.map(guest => <Pressable key={guest.id} testID={`guest-result-${guest.id}`} accessibilityRole="button"
       accessibilityLabel={`${guest.fullName}${guest.monthPaid === false ? ', месяц не оплачен' : ''}`} onPress={() => onPick(guest)}
       style={({ pressed }) => [s.result, pressed && { opacity: .8 }]}>

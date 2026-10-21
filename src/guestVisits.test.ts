@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  athleteGuestVisits, canAddGuests, filterGuestResults, guestPayload, guestQueryReady, guestVisitTitle, lessonGuests, lessonPeriod,
+  athleteGuestVisits, canAddGuests, filterGuestResults, guestPayload, guestQueryReady, guestSearchFailure, guestVisitTitle, lessonGuests, lessonPeriod,
   localGuestCandidates, monthPaidOf,
 } from './guestVisits';
 import { fetchGuests, toGuestCandidate } from './guestApi';
@@ -197,5 +197,19 @@ describe('guest search API', () => {
   });
   it('normalises odd rows', () => {
     expect(toGuestCandidate({ id: 5, fullName: 'Имя', birthYear: '2014', monthPaid: 'yes', clubName: '' })).toEqual({ id: '5', fullName: 'Имя', clubName: null, birthYear: 2014, monthPaid: null });
+  });
+});
+
+describe('0.8.1 guest search failures', () => {
+  const withStatus = (status: number, message: string) => Object.assign(new Error(message), { status });
+  it('falls back to the athletes on the phone only on a network failure (no status)', () => {
+    expect(guestSearchFailure(new TypeError('Network request failed'))).toEqual({ offline: true });
+    expect(guestSearchFailure(undefined)).toEqual({ offline: true });
+  });
+  it('shows the server message for 400 / 404 / 429 / 500', () => {
+    expect(guestSearchFailure(withStatus(400, 'Введите хотя бы три буквы'))).toEqual({ offline: false, message: 'Введите хотя бы три буквы' });
+    expect(guestSearchFailure(withStatus(429, 'Слишком много запросов'))).toEqual({ offline: false, message: 'Слишком много запросов' });
+    expect(guestSearchFailure(withStatus(500, ''))).toEqual({ offline: false, message: 'Ошибка сервера (500)' });
+    expect(guestSearchFailure(withStatus(404, 'Not found'))).toMatchObject({ offline: false });
   });
 });

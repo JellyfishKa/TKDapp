@@ -21,12 +21,12 @@ import { BottomNav, colors, fallbackAccent, fallbackSecondary, id, Notice, NavIt
 import { AuthScreen, InviteScreen, LoadingScreen } from './src/screens/AuthScreens';
 import { TodayScreen } from './src/screens/TodayScreen';
 import { AttendanceScreen } from './src/screens/AttendanceScreen';
-import { AthletesScreen } from './src/screens/AthletesScreen';
+import { AthletesFocus, AthletesScreen, athletesFocusFor } from './src/screens/AthletesScreen';
 import { EventsScreen } from './src/screens/EventsScreen';
 import { PaymentsScreen } from './src/screens/PaymentsScreen';
 import { MoreScreen } from './src/screens/MoreScreen';
 import { AccountScreen, FederationReportsScreen, SetupScreen, SyncScreen, ThemeScreen } from './src/screens/MoreRoutes';
-import { AddAthleteWizard, AthleteCard, UnassignedAthletes } from './src/athletes';
+import { AddAthleteWizard, AthleteCard, UnassignedAthletes, pendingNewAthletes } from './src/athletes';
 import { StaffScreen } from './src/staff/StaffScreen';
 import { ReportsScreen } from './src/schedule/ReportsScreen';
 import { EntryForms } from './src/screens/EntryForms';
@@ -89,6 +89,9 @@ function AppContent() {
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [data, setData] = useState<AppData | null>(null);
   const [tab, setTab] = useState<Tab>('today');
+  /** 0.8.1: «Открыть распределение по группам» from a card opens the athletes tab on that athlete and hall. */
+  const [athletesFocus, setAthletesFocus] = useState<AthletesFocus | null>(null);
+  useEffect(() => { if (tab !== 'athletes') setAthletesFocus(null); }, [tab]);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [onlineError, setOnlineError] = useState('');
@@ -362,14 +365,14 @@ function AppContent() {
       case 'federationReports': return <FederationReportsScreen onBack={nav.back} />;
       case 'account': return <AccountScreen data={data} server={server} syncing={syncing} onSync={() => void refresh(data)} onSignOut={() => void changeFederation()}
         onLogout={() => void signOutOfAccount()} onSendAndLogout={() => void sendThenSignOut()} onBack={nav.back} />;
-      case 'staff': return <StaffScreen base={server} role={data.staff.role} collections={data.collections} accent={accent} staffId={data.staff.id} onChanged={async () => { await refresh(data); }} onBack={nav.back} />;
+      case 'staff': return <StaffScreen base={server} role={data.staff.role} collections={data.collections} accent={accent} staffId={data.staff.id} staffName={data.staff.fullName} onCommand={(type, payload) => add(type, payload)} onChanged={async () => { await refresh(data); }} onBack={nav.back} />;
       case 'athlete': return <AthleteCard key={String(route.athleteId)} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
-        onRequestVkCode={familyId => void showLinkCode(familyId)} onOpenGroupAssignment={() => { nav.reset(); setTab('athletes'); }}
+        onRequestVkCode={familyId => void showLinkCode(familyId)} onOpenGroupAssignment={athlete => { setAthletesFocus(athletesFocusFor(data.collections, athlete)); nav.reset(); setTab('athletes'); }}
         onOpenProfile={athleteId => nav.navigate({ name: 'athleteProfile', athleteId })} />;
       case 'acceptPayment': return <AcceptPaymentScreen key={`${route.athleteId}:${route.period || ''}`} athleteId={route.athleteId} initialPeriod={route.period} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />;
       case 'equipmentSale': return <EquipmentSaleScreen key={String(route.athleteId ?? '')} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />;
       case 'addAthlete': return <AddAthleteWizard collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onDone={nav.back} onCancel={nav.back} initialPointId={route.pointId} initialGroupId={route.groupId} />;
-      case 'unassigned': return <UnassignedAthletes collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onOpenAthlete={athleteId => nav.navigate({ name: 'athlete', athleteId })} onBack={nav.back} />;
+      case 'unassigned': return <UnassignedAthletes collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} pending={pendingNewAthletes(data.outbox)} onOpenAthlete={athleteId => nav.navigate({ name: 'athlete', athleteId })} onBack={nav.back} />;
       case 'register': return <RegisterScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} staffId={data.staff.id} onBack={nav.back} />;
       case 'athleteProfile': {
         const athlete = (data.collections.athletes || []).find(row => sameId(row.id, route.athleteId));
@@ -425,7 +428,7 @@ function AppContent() {
             onNewAthlete={openAddAthlete}
             onOpenPayments={() => setTab('payments')}
             onOpenEvents={() => setTab('events')} /> : null}
-          {tab === 'athletes' ? <AthletesScreen data={data} add={add} onAthletePress={a => nav.navigate({ name: 'athlete', athleteId: a.id })} onAddAthlete={openAddAthlete} onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })} /> : null}
+          {tab === 'athletes' ? <AthletesScreen data={data} add={add} onAthletePress={a => nav.navigate({ name: 'athlete', athleteId: a.id })} onAddAthlete={openAddAthlete} onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })} focus={athletesFocus} /> : null}
           {tab === 'events' ? <EventsScreen data={data} add={add} openForm={openForm} invite={invite} selectedCompetition={selectedCompetition} onSelectCompetition={setSelectedCompetition} selectedCamp={selectedCamp} onSelectCamp={setSelectedCamp} /> : null}
           {tab === 'payments' ? <PaymentsScreen data={data} openForm={openForm} onChanged={async () => { await refresh(data); }} /> : null}
           {tab === 'more' ? <MoreScreen data={data} navigate={nav.navigate} server={server} /> : null}

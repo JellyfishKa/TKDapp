@@ -15,6 +15,17 @@ export function guestQueryReady(query: string): boolean {
   return (query.match(/\p{L}/gu) || []).length >= GUEST_MIN_LETTERS;
 }
 
+/**
+ * 0.8.1: what a failed online search means. Only a network failure (no HTTP status) falls back to the athletes on the
+ * phone; a server answer (400, 404, 429, 500…) is shown as is, otherwise «нет связи» would hide the real reason.
+ */
+export function guestSearchFailure(error: unknown): { offline: true } | { offline: false; message: string } {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status !== 'number') return { offline: true };
+  const message = String((error as Error).message || '').trim();
+  return { offline: false, message: message || `Ошибка сервера (${status})` };
+}
+
 /** One row of the guest search (online: from the server; offline: from athletes already on the phone). */
 export type GuestCandidate = { id: string; fullName: string; clubName: string | null; birthYear: number | null; monthPaid: boolean | null };
 

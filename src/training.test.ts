@@ -69,7 +69,8 @@ describe('substitute coaches for a lesson', () => {
   };
   const lesson = { id: 50, groupId: 100, version: 2 };
   it('lists coaches of every group in the lesson club once, without the current user', () => {
-    expect(substituteCandidates(collections, lesson, 9)).toEqual([{ id: '6', name: 'Алексеев' }, { id: '5', name: 'Петров' }]);
+    // 0.8.1: an administrator assigned as a coach of a group of the club (a grant) is a candidate too.
+    expect(substituteCandidates(collections, lesson, 9)).toEqual([{ id: '3', name: 'Админ' }, { id: '6', name: 'Алексеев' }, { id: '5', name: 'Петров' }]);
   });
   it('adds staff loaded online that is linked to the club or has no link data', () => {
     const loaded = [
@@ -80,10 +81,11 @@ describe('substitute coaches for a lesson', () => {
       { id: 14, fullName: 'Старый сервер' },
       { id: 15, fullName: 'Админ 2', role: 'federation_admin' as const, active: true, clubIds: [], groupIds: [] },
     ];
-    expect(substituteCandidates(collections, lesson, 9, loaded).map(c => c.name)).toEqual(['Алексеев', 'Борисов', 'Петров', 'Старый сервер']);
+    // An administrator without a link to the club (Админ 2) is not offered.
+    expect(substituteCandidates(collections, lesson, 9, loaded).map(c => c.name)).toEqual(['Админ', 'Алексеев', 'Борисов', 'Петров', 'Старый сервер']);
   });
   it('falls back to the lesson group when its club is unknown', () => {
-    expect(substituteCandidates({ staffGrants: collections.staffGrants }, lesson, 9).map(c => c.id)).toEqual(['5']);
+    expect(substituteCandidates({ staffGrants: collections.staffGrants }, lesson, 9).map(c => c.id)).toEqual(['3', '5']);
   });
 });
 

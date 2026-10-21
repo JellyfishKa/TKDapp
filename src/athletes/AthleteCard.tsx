@@ -11,6 +11,7 @@ import {
   performanceLabel, phoneHref,
 } from './athleteStats';
 import { AssignPicker } from './AssignPicker';
+import { athleteHall, liveGroups, placeState } from './placement';
 import { useNavigation } from '../navigation';
 import { athleteSettlements, methodLabel } from '../monthlyPayments';
 import { equipmentPurchases, isEquipmentCharge } from '../equipmentSales';
@@ -121,7 +122,13 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   </View>;
   const shownPayments = allPayments ? payments : payments.slice(0, 4);
   const shownAttendance = allAttendance ? attendance : attendance.slice(0, 6);
-  const groupChoices = place.point ? groupsOfPoint(collections, place.point.id) : live(collections.groups);
+  // 0.8.1: groups of the athlete's live hall plus the athlete's own groups in other halls, so that every current group
+  // can also be left from here (before, a group of another hall was not listed and could not be removed).
+  const groupsHall = athleteHall(collections, athlete);
+  const groupChoices = groupsHall
+    ? [...groupsOfPoint(collections, groupsHall.id), ...liveGroups(collections, athlete.id).filter(g => !sameId(g.pointId, groupsHall.id))]
+    : live(collections.groups);
+  const elsewhere = placeState(collections, athlete, role) === 'elsewhere';
 
   return <View style={ui.screen}>
     <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
@@ -139,11 +146,11 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
       {onOpenProfile && !former ? <Btn testID="athlete-card-profile" accent={accent} title="Профиль и аттестация" accessibilityLabel={`Профиль и аттестация: ${entityName(athlete)}`} onPress={() => onOpenProfile(athlete.id)} /> : null}
 
       <Section title="Зал и группы">
-        <Text style={ui.strong}>{place.point ? entityName(place.point) : 'Зал не назначен'}</Text>
+        <Text style={ui.strong}>{place.point ? nameWithArchive(place.point) : 'Зал не назначен'}</Text>
         {place.club ? <Text style={ui.help}>{entityName(place.club)}</Text> : null}
         {groups.length ? groups.map(g => <View key={asText(g.group.id)} style={ui.row}><Text style={ui.text}>{nameWithArchive(g.group)}</Text>
           {g.pointName && !sameId(g.point?.id, place.point?.id) ? <Text style={ui.help}>{g.pointName}</Text> : null}</View>)
-          : <Text style={ui.help}>{former ? 'Больше не занимается в ваших группах. Его посещения ваших занятий сохранены.' : 'Не состоит ни в одной группе.'}</Text>}
+          : <Text style={ui.help}>{former ? 'Больше не занимается в ваших группах. Его посещения ваших занятий сохранены.' : elsewhere ? 'Занимается в группе другого клуба.' : 'Не состоит ни в одной группе.'}</Text>}
         {history.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: historyOpen }} onPress={() => setHistoryOpen(!historyOpen)} style={ui.link}>
           <Text style={[ui.strong, { color: colors.ink }]}>{historyOpen ? '▾' : '›'} История групп ({history.length})</Text></Pressable> : null}
         {historyOpen ? history.map((h, index) => <View key={`${h.groupId}:${h.startsAt}:${index}`} style={ui.row}><Text style={ui.text}>{h.groupName}</Text>
@@ -152,7 +159,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
           <Btn accent={accent} title={mode === 'groups' ? 'Готово' : 'Изменить группы'} onPress={() => { setError(''); setMode(mode === 'groups' ? 'view' : 'groups'); }} />
           {onOpenGroupAssignment ? <Btn kind="quiet" accent={accent} title="Открыть распределение по группам" onPress={() => onOpenGroupAssignment(athlete)} /> : null}</> : null}
         {editor && mode === 'groups' ? <View style={ui.card}>
-          <Text style={ui.help}>{place.point ? `Группы зала «${entityName(place.point)}».` : 'Все доступные группы. Чтобы сузить список, назначьте зал.'} Спортсмен может быть в нескольких группах.</Text>
+          <Text style={ui.help}>{groupsHall ? `Группы зала «${entityName(groupsHall)}» и текущие группы спортсмена.` : 'Все доступные группы. Чтобы сузить список, назначьте зал.'} Спортсмен может быть в нескольких группах.</Text>
           {groupChoices.map(group => {
             const member = groups.some(g => sameId(g.group.id, group.id));
             const coachNames = groupCoaches(collections, group.id);

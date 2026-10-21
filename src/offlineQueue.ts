@@ -2,6 +2,7 @@ import { projectedSend } from './events/sendRules';
 import { projectDayOff, setCancelled } from './schedule/daysOff';
 import { projectResult } from './events/resultRules';
 import { projectConsentCommand } from './consents/consentRules';
+import { projectCoachCommand } from './staff/coachAssignment';
 import { sameId, type Collections, type Command, type Entity, type Staff } from './types';
 
 export function localIdFor(commandId: string): string { return `local:${commandId}`; }
@@ -185,6 +186,9 @@ export function projectPending(collections: Collections, commands: Command[], lo
     } else if (command.type === 'consent.record' || command.type === 'consent.revoke' || command.type === 'athlete.anonymize') {
       // 0.8.0: the consent status and an anonymized card show at once; the server's rows replace them after sync.
       Object.assign(projected, projectConsentCommand(projected, command, localIdFor(command.id), actor));
+    } else if (command.type === 'coach.group.set' || command.type === 'coach.club.set') {
+      // 0.8.1: a coach assignment shows at once (group coaches, «Тренеры и доступ»); the snapshot replaces it after sync.
+      projected.staffGrants = projectCoachCommand(projected, command);
     } else if (command.type === 'settlement.void') {
       const target = (projected.settlements || []).find(s => sameId(s.id, command.payload.settlementId));
       if (!target || target.voided === true) continue;

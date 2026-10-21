@@ -1,26 +1,41 @@
 import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Collections, Entity, Staff, asText, entityName, sameId } from './types';
-import { athleteStatus, isFormerForCoach } from './athletes/athleteStats';
+import { athleteStatus } from './athletes/athleteStats';
+import { PendingAthlete, liveGroups, offeredOrAll } from './athletes/placement';
 import { StaffOption, SubstituteCandidate, formerAthletes, substituteCandidates, trainingAthletes, trainingPlaces } from './training';
 import { Button, Card, Chips, Empty, Icon, Notice, Section, UiThemeProvider, colors, confirmAction, dateTime, fallbackSecondary, radius, touch, type } from './ui';
 
 type Add = (type: string, payload: Record<string, unknown>, entity?: Entity) => Promise<void>;
-type Props = { collections: Collections; staff: Staff; accent: string; onCommand: Add; onAthletePress?: (athlete: Entity) => void };
+type Props = {
+  collections: Collections; staff: Staff; accent: string; onCommand: Add; onAthletePress?: (athlete: Entity) => void;
+  /** 0.8.1: athletes added on this phone and not sent yet (pendingNewAthletes of the outbox). */
+  pending?: PendingAthlete[];
+  /** 0.8.1: «Открыть распределение по группам» from an athlete card starts with the athlete's name and hall. */
+  initial?: { search?: string; clubId?: string; pointId?: string };
+};
 const withAll = (items: Entity[]) => [{ value: '', label: 'Все' }, ...items.map(item => ({ value: asText(item.id), label: entityName(item) }))];
 
-export function TrainingManagement({ collections, staff, accent, onCommand, onAthletePress }: Props) {
-  const [clubId, setClub] = useState(''); const [pointId, setPoint] = useState(''); const [groupId, setGroup] = useState('');
-  const [search, setSearch] = useState(''); const [unassigned, setUnassigned] = useState(false); const [rosterOnly, setRosterOnly] = useState(false); const [showInactive, setShowInactive] = useState(false);
+export function TrainingManagement({ collections, staff, accent, onCommand, onAthletePress, pending = [], initial }: Props) {
+  const [clubChoice, setClub] = useState(initial?.clubId || ''); const [pointChoice, setPoint] = useState(initial?.pointId || ''); const [groupChoice, setGroup] = useState('');
+  const [search, setSearch] = useState(initial?.search || ''); const [unassigned, setUnassigned] = useState(false); const [rosterOnly, setRosterOnly] = useState(false); const [showInactive, setShowInactive] = useState(false);
   const [error, setError] = useState(''); const [busy, setBusy] = useState<string[]>([]); const locks = useRef(new Set<string>());
   const canEdit = staff.role !== 'coach';
+  // 0.8.1: a choice that is no longer offered (archived after a sync) counts as «Все» instead of emptying the list.
+  const clubId = offeredOrAll(trainingPlaces(collections, '', '').clubs, clubChoice);
+  const pointId = offeredOrAll(trainingPlaces(collections, clubId, '').points, pointChoice);
   const { clubs, points, groups } = trainingPlaces(collections, clubId, pointId);
+  const groupId = offeredOrAll(groups, groupChoice);
   const selectedGroup = groups.find(g => sameId(g.id, groupId));
   const memberships = collections.memberships || [];
-  const visible = trainingAthletes(collections, search, rosterOnly && selectedGroup ? asText(selectedGroup.id) : '', canEdit && unassigned, showInactive, staff.role);
+  const rosterGroup = rosterOnly && selectedGroup ? asText(selectedGroup.id) : '';
+  const place = { clubId, pointId };
+  const visible = trainingAthletes(collections, search, rosterGroup, canEdit && unassigned, showInactive, staff.role, place);
   const former = formerAthletes(collections, staff.role, search);
   const [formerOpen, setFormerOpen] = useState(false);
-  const inactiveCount = (collections.athletes || []).filter(athlete => athleteStatus(athlete) === 'inactive' && !isFormerForCoach(collections, athlete, staff.role)).length;
+  // Counted within the other filters: «(N)» is exactly what the button adds to this list.
+  const inactiveCount = trainingAthletes(collections, search, rosterGroup, canEdit && unassigned, true, staff.role, place).filter(athlete => athleteStatus(athlete) === 'inactive').length;
+  const waiting = canEdit && !rosterGroup ? pending.filter(item => (!pointId || !item.pointId || sameId(item.pointId, pointId)) && (!unassigned || !item.groupId)) : [];
   async function toggle(athlete: Entity) {
     if (!canEdit || !selectedGroup) return;
     const key = `${selectedGroup.id}:${athlete.id}`;
@@ -33,28 +48,35 @@ export function TrainingManagement({ collections, staff, accent, onCommand, onAt
   }
   const listTitle = unassigned ? 'Спортсмены без группы' : rosterOnly && selectedGroup ? `Состав группы «${entityName(selectedGroup)}»` : staff.role === 'federation_admin' ? 'Все спортсмены федерации' : 'Ваши спортсмены';
   const hasAthletes = (collections.athletes || []).length > 0;
+  const formerTitle = staff.role === 'coach' ? 'Ушли из ваших групп' : 'Занимаются в другом клубе';
+  const formerLine = staff.role === 'coach' ? 'Больше не занимается в ваших группах' : 'Занимается в группе другого клуба';
   return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><View>
     <Section title="Кто в какой группе" hint="Выберите зал и группу, затем нажмите «В группу» рядом со спортсменом. Один спортсмен может ходить в несколько групп.">
-      <Chips label="1. Клуб" items={withAll(clubs)} value={clubId} onChange={value => { setClub(value); setPoint(''); setGroup(''); }} />
-      <Chips label="2. Зал, где идут занятия" items={withAll(points)} value={pointId} onChange={value => { setPoint(value); setGroup(''); }} />
-      <Chips label="3. Группа" items={withAll(groups)} value={groupId} onChange={value => { setGroup(value); setUnassigned(false); }} />
+      <Chips label="1. Клуб" items={withAll(clubs)} value={clubId} onChange={value => { setClub(value); setPoint(''); setGroup(''); setRosterOnly(false); }} />
+      <Chips label="2. Зал, где идут занятия" items={withAll(points)} value={pointId} onChange={value => { setPoint(value); setGroup(''); setRosterOnly(false); }} />
+      <Chips label="3. Группа" items={withAll(groups)} value={groupId} onChange={value => { setGroup(value); setUnassigned(false); if (!value) setRosterOnly(false); }} />
       <Text style={s.help}>{canEdit
         ? selectedGroup ? `Выбрана группа «${entityName(selectedGroup)}». Другие группы спортсмена не меняются.` : 'Чтобы добавить спортсмена в группу, сначала выберите группу выше.'
         : 'Состав групп меняет руководитель клуба или администратор. Вам доступен просмотр списков.'}</Text>
       <Text style={s.label}>Найти спортсмена</Text>
       <TextInput testID="athletes-search" accessibilityLabel="Поиск спортсмена для распределения" placeholder="Фамилия или имя" placeholderTextColor={colors.faint} value={search} onChangeText={setSearch} style={s.input} />
       <View style={s.options}>
-        {selectedGroup ? <Button title={`${rosterOnly ? '✓ ' : ''}Только эта группа`} kind={rosterOnly ? 'solid' : 'outline'} accent={accent} onPress={() => { setRosterOnly(!rosterOnly); setUnassigned(false); }} /> : null}
-        {canEdit ? <Button title={`${unassigned ? '✓ ' : ''}Без группы`} kind={unassigned ? 'solid' : 'outline'} accent={accent} onPress={() => { setUnassigned(!unassigned); setRosterOnly(false); }} /> : null}
-        {inactiveCount ? <Button title={showInactive ? '✓ Показаны те, кто не занимается' : `Показать тех, кто не занимается (${inactiveCount})`} kind={showInactive ? 'solid' : 'outline'} accent={accent} onPress={() => setShowInactive(!showInactive)} /> : null}
+        {selectedGroup ? <Button testID="athletes-filter-roster" title={`${rosterOnly ? '✓ ' : ''}Только эта группа`} kind={rosterOnly ? 'solid' : 'outline'} accent={accent} onPress={() => { setRosterOnly(!rosterOnly); setUnassigned(false); }} /> : null}
+        {canEdit ? <Button testID="athletes-filter-unassigned" title={`${unassigned ? '✓ ' : ''}Без группы`} kind={unassigned ? 'solid' : 'outline'} accent={accent} onPress={() => { setUnassigned(!unassigned); setRosterOnly(false); }} /> : null}
+        {inactiveCount || showInactive ? <Button testID="athletes-filter-inactive" title={showInactive ? '✓ Показаны те, кто не занимается' : `Показать тех, кто не занимается (${inactiveCount})`} kind={showInactive ? 'solid' : 'outline'} accent={accent} onPress={() => setShowInactive(!showInactive)} /> : null}
       </View>
     </Section>
     <Text accessibilityRole="header" style={s.listTitle}>{listTitle}: {visible.length}</Text>
     {error ? <Notice tone="error" title="Не получилось сохранить" detail={error} /> : null}
+    {waiting.length ? <View testID="athletes-pending-new"><Card style={s.waiting}>
+      <Text style={s.name}>Добавлены на телефоне, ждут отправки: {waiting.length}</Text>
+      <Text style={s.groups}>{waiting.map(item => item.name).join(', ')}</Text>
+      <Text style={s.help}>Они появятся в списке после синхронизации, тогда их можно будет распределить по группам.</Text>
+    </Card></View> : null}
     {visible.map(athlete => {
       const member = memberships.find(m => sameId(m.groupId, selectedGroup?.id) && sameId(m.athleteId, athlete.id));
       const active = !!member && member.active !== false; const pending = !!member?.pendingSync || busy.includes(`${selectedGroup?.id}:${athlete.id}`);
-      const names = memberships.filter(m => sameId(m.athleteId, athlete.id) && m.active !== false).map(m => entityName((collections.groups || []).find(g => sameId(g.id, m.groupId)) || { id: m.groupId as string }));
+      const names = liveGroups(collections, athlete.id).map(entityName);
       const groupsText = [names.join(', ') || 'Группа не назначена', athleteStatus(athlete) === 'inactive' ? 'не занимается' : ''].filter(Boolean).join(' · ');
       return <Card key={asText(athlete.id)} style={s.row}>
         <Pressable testID={`athlete-row-${asText(athlete.id)}`} accessibilityRole={onAthletePress ? 'button' : undefined} accessibilityLabel={`${entityName(athlete)}. ${groupsText}`} accessibilityHint={onAthletePress ? 'Открывает карточку спортсмена' : undefined} disabled={!onAthletePress} onPress={() => onAthletePress?.(athlete)} style={s.nameArea}>
@@ -69,16 +91,16 @@ export function TrainingManagement({ collections, staff, accent, onCommand, onAt
             : void toggle(athlete)} /> : null}
       </Card>;
     })}
-    {!visible.length ? <Empty title={hasAthletes ? 'Никого не найдено' : 'Спортсменов пока нет'} detail={hasAthletes ? `Измените поиск или выключите фильтры «Только эта группа» и «Без группы».${inactiveCount && !showInactive ? ' Тех, кто не занимается, показывает отдельная кнопка.' : ''}` : 'Они появятся здесь после добавления спортсменов и обновления данных.'} /> : null}
+    {!visible.length ? <Empty title={hasAthletes ? 'Никого не найдено' : 'Спортсменов пока нет'} detail={hasAthletes ? `Измените поиск, выберите «Все» в клубе и зале или выключите фильтры «Только эта группа» и «Без группы».${inactiveCount && !showInactive ? ' Тех, кто не занимается, показывает отдельная кнопка.' : ''}` : 'Они появятся здесь после добавления спортсменов и обновления данных.'} /> : null}
     {former.length ? <View style={{ marginTop: 16 }}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: formerOpen }} onPress={() => setFormerOpen(!formerOpen)} style={s.formerHead}>
-        <Text style={[s.listTitle, { marginTop: 0, marginBottom: 0, flex: 1 }]}>Ушли из ваших групп: {former.length}</Text>
+        <Text style={[s.listTitle, { marginTop: 0, marginBottom: 0, flex: 1 }]}>{formerTitle}: {former.length}</Text>
         <Text style={s.groups}>{formerOpen ? 'Свернуть' : 'Показать'}</Text>
       </Pressable>
-      <Text style={s.help}>Их посещения ваших занятий сохранены. Сейчас они не занимаются в ваших группах.</Text>
+      <Text style={s.help}>{staff.role === 'coach' ? 'Их посещения ваших занятий сохранены. Сейчас они не занимаются в ваших группах.' : 'Раньше занимались в ваших группах, сейчас — в группе другого клуба. История посещений сохранена.'}</Text>
       {formerOpen ? former.map(athlete => <Card key={asText(athlete.id)} style={s.row}>
-        <Pressable testID={`athlete-row-${asText(athlete.id)}`} accessibilityRole={onAthletePress ? 'button' : undefined} accessibilityLabel={`${entityName(athlete)}. Больше не занимается в ваших группах`} accessibilityHint={onAthletePress ? 'Открывает карточку спортсмена' : undefined} disabled={!onAthletePress} onPress={() => onAthletePress?.(athlete)} style={s.nameArea}>
-          <View style={{ flex: 1 }}><Text style={s.name}>{entityName(athlete)}</Text><Text style={s.groups}>Больше не занимается в ваших группах</Text></View>
+        <Pressable testID={`athlete-row-${asText(athlete.id)}`} accessibilityRole={onAthletePress ? 'button' : undefined} accessibilityLabel={`${entityName(athlete)}. ${formerLine}`} accessibilityHint={onAthletePress ? 'Открывает карточку спортсмена' : undefined} disabled={!onAthletePress} onPress={() => onAthletePress?.(athlete)} style={s.nameArea}>
+          <View style={{ flex: 1 }}><Text style={s.name}>{entityName(athlete)}</Text><Text style={s.groups}>{formerLine}</Text></View>
           {onAthletePress ? <Icon name="chevron" color={colors.muted} size={18} /> : null}
         </Pressable>
       </Card>) : null}
@@ -158,6 +180,7 @@ const s = StyleSheet.create({
   markHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   badge: { backgroundColor: colors.warningBg, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 4 },
   badgeText: { color: colors.warning, fontSize: type.small, fontWeight: '800' },
+  waiting: { paddingVertical: 10, paddingHorizontal: 12, marginVertical: 4 },
   formerHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: touch },
   person: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: touch + 8, paddingHorizontal: 12, marginVertical: 4, borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.m, backgroundColor: colors.card },
 });
