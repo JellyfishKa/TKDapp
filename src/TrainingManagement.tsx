@@ -16,9 +16,31 @@ type Props = {
 };
 const withAll = (items: Entity[]) => [{ value: '', label: 'Все' }, ...items.map(item => ({ value: asText(item.id), label: entityName(item) }))];
 
+const filterMemory: Record<string, unknown> = {};
+/** useState that outlives the component for this app session; `override` (when given) wins over the memory. */
+function useRemembered<T>(key: string, fallback: T, override?: T): [T, (value: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    if (override !== undefined) { filterMemory[key] = override; return override; }
+    return key in filterMemory ? filterMemory[key] as T : fallback;
+  });
+  return [value, (next: T) => { filterMemory[key] = next; setValue(next); }];
+}
+
 export function TrainingManagement({ collections, staff, accent, onCommand, onAthletePress, pending = [], initial }: Props) {
-  const [clubChoice, setClub] = useState(initial?.clubId || ''); const [pointChoice, setPoint] = useState(initial?.pointId || ''); const [groupChoice, setGroup] = useState('');
-  const [search, setSearch] = useState(initial?.search || ''); const [unassigned, setUnassigned] = useState(false); const [rosterOnly, setRosterOnly] = useState(false); const [showInactive, setShowInactive] = useState(false);
+  // The «Спортсмены» tab unmounts when the user leaves it: filters are remembered for the session, an explicit
+  // focus (`initial`, e.g. from the athlete card) starts from that place instead.
+  // The focus object stays set in App after it was used once, so it only wins on its first mount.
+  const [fresh] = useState(() => {
+    if (!initial || filterMemory.__initial === initial) return false;
+    filterMemory.__initial = initial; return true;
+  });
+  const [clubChoice, setClub] = useRemembered('club', '', fresh ? initial?.clubId || '' : undefined);
+  const [pointChoice, setPoint] = useRemembered('point', '', fresh ? initial?.pointId || '' : undefined);
+  const [groupChoice, setGroup] = useRemembered('group', '', fresh ? '' : undefined);
+  const [search, setSearch] = useRemembered('search', '', fresh ? initial?.search || '' : undefined);
+  const [unassigned, setUnassigned] = useRemembered('unassigned', false, fresh ? false : undefined);
+  const [rosterOnly, setRosterOnly] = useRemembered('rosterOnly', false, fresh ? false : undefined);
+  const [showInactive, setShowInactive] = useRemembered('showInactive', false, fresh ? false : undefined);
   const [error, setError] = useState(''); const [busy, setBusy] = useState<string[]>([]); const locks = useRef(new Set<string>());
   const canEdit = staff.role !== 'coach';
   // 0.8.1: a choice that is no longer offered (archived after a sync) counts as «Все» instead of emptying the list.

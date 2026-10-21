@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
@@ -24,7 +24,7 @@ const OFFLINE = 'Нет интернета. Файл с результатами
 export function ResultsScreen({ eventId, collections, role, accent, onBack, onCommand }: ResultsScreenProps) {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(''); const picking = useRef(new Set<string>());
   // 0.8.0: results.xlsx is a feature of the individual tariff; the results themselves are always shown.
   const excelOn = featureOn(useLicense().license, 'excelReports');
   const event = (collections.events || []).find(row => sameId(row.id, eventId));
@@ -36,6 +36,14 @@ export function ResultsScreen({ eventId, collections, role, accent, onBack, onCo
   const visible = q ? rows.filter(row => row.name.toLocaleLowerCase('ru').includes(q)) : rows;
 
   async function pick(row: ResultRow, discipline: string, place: Place) {
+    // A fast double tap must not set a place and then clear it: one command per entry+discipline at a time.
+    const key = `${asText(row.entry.id)}:${discipline}`;
+    if (picking.current.has(key)) return;
+    picking.current.add(key);
+    try { await pickOnce(row, discipline, place); } finally { setTimeout(() => picking.current.delete(key), 400); }
+  }
+
+  async function pickOnce(row: ResultRow, discipline: string, place: Place) {
     setError('');
     const draft = buildResultCommand(collections, row.entry, discipline, place, { role, event });
     if (!draft.ok) { setError(draft.error); return; }

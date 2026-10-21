@@ -1,4 +1,5 @@
 import React from 'react';
+import { plural } from '../orgRules';
 import { StyleSheet, Text, View } from 'react-native';
 import { FEATURES, FEATURE_LABELS, FEATURE_OFF_TEXT, License, applicationSize, applicationSizeText, usageRows } from '../license';
 import { useLicense } from '../licenseContext';
@@ -25,7 +26,7 @@ export function LicenseScreen({ license, onBack }: { license: License | null; on
           <View style={[s.fill, { width: `${Math.min(100, row.max ? (row.used / row.max) * 100 : 100)}%`, backgroundColor: row.full ? colors.danger : accent }]} />
         </View> : null}
       </View>)}
-      <Text style={s.help}>{license.limits.application === null ? 'Спортсменов в заявке на турнир — без ограничений.' : `В общей заявке федерации на один турнир — до ${license.limits.application} спортсменов (все клубы вместе).`}</Text>
+      <Text style={s.help}>{license.limits.application === null ? 'Спортсменов в заявке на турнир — без ограничений.' : `В общей заявке федерации на один турнир — до ${license.limits.application} ${plural(license.limits.application, ['спортсмена', 'спортсменов', 'спортсменов'])} (все клубы вместе).`}</Text>
       {rows.some(row => row.full) ? <Notice tone="warning" title="Лимит тарифа достигнут"
         detail="Новые записи сверх лимита сервер не примет. Отправьте лишнее в архив (клуб), отметьте ушедших спортсменов «не занимается», отключите доступ ушедшему тренеру или обновите тарифный план. Уже внесённые данные остаются доступны." /> : null}
     </Section>
