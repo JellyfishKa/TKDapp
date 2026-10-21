@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { athleteHall, pendingNewAthletes } from '../athletes/placement';
 import type { AppData } from '../sync';
 import { TrainingManagement } from '../TrainingManagement';
+import { plural } from '../orgRules';
 import { Collections, Entity, asText, entityName } from '../types';
 import { Button, Row, ScreenHeader, useUiTheme } from '../ui';
 import { unassignedCount } from './model';
@@ -28,7 +29,7 @@ export function AthletesScreen({ data, add, onAthletePress, onAddAthlete, onOpen
     <ScreenHeader title="Спортсмены" purpose={editor ? 'Кто занимается и в каких группах. Нажмите на имя, чтобы открыть карточку спортсмена.' : 'Спортсмены ваших групп. Нажмите на имя, чтобы открыть карточку спортсмена.'} />
     {editor ? <View style={{ marginTop: 8 }}>
       <Button title="Добавить спортсмена" icon="plus" large onPress={onAddAthlete} />
-      <Row icon="athletes" title={`Без группы: ${unassigned}`} subtitle={waiting ? `Назначить спортсменам зал и группу · ещё ${waiting} ждут отправки` : 'Назначить спортсменам зал и группу'} onPress={onOpenUnassigned} />
+      <Row icon="athletes" title={`Без группы: ${unassigned}`} subtitle={waiting ? `Назначить спортсменам зал и группу · ещё ${waiting} ${plural(waiting, ['ждёт', 'ждут', 'ждут'])} отправки` : 'Назначить спортсменам зал и группу'} onPress={onOpenUnassigned} />
     </View> : null}
     <TrainingManagement key={focus?.key || 'all'} initial={focus || undefined} pending={pending} collections={data.collections} staff={data.staff} accent={accent} onCommand={add} onAthletePress={onAthletePress} />
   </View>;

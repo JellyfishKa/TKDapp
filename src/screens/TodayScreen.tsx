@@ -92,7 +92,7 @@ function LessonTile({ card, hero, now, showDay, onPress }: { card: LessonCard; h
     <Text style={[s.group, { color: fg }]}>{title}{individual ? ', индивидуально' : ''}</Text>
     {card.place ? <Text style={[s.place, { color: sub }]}>{entityName(card.place)}</Text> : null}
     <Text style={[s.progress, { color: sub }]}>{progress}</Text>
-    {card.cancelled ? <Button testID={`lesson-card-${String(card.lesson.groupId)}-mark`} title="Открыть занятие" kind="quiet" onPress={onPress} style={{ marginTop: space.s }} />
+    {card.cancelled ? <Button testID={`lesson-card-${String(card.lesson.groupId)}-open`} title="Открыть занятие" kind="quiet" onPress={onPress} style={{ marginTop: space.s }} />
       : hero
       ? <Button testID={`lesson-card-${String(card.lesson.groupId)}-mark`} title="Отметить посещение" icon="check" large onPress={onPress} accent={colors.card} style={{ marginTop: space.m }} />
       : <Button testID={`lesson-card-${String(card.lesson.groupId)}-mark`} title="Отметить посещение" kind="outline" icon="check" onPress={onPress} style={{ marginTop: space.s }} />}

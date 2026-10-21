@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 import { listClientErrors, type ClientErrorGroup } from './api';
 import { describeProblem } from './errors';
 import { getSession as getStoredSession } from './local';
+import { plural } from './orgRules';
 import { Button, Card, Empty, Notice, ScreenHeader, Section, colors, dateTime, space, type } from './ui';
 
 const KIND_LABELS: Record<string, string> = { crash: 'сбой экрана', error: 'ошибка', unhandled: 'необработанная ошибка', sync: 'синхронизация' };
@@ -38,7 +39,7 @@ export function ClientErrorsScreen({ base, onBack, getSession = getStoredSession
         return <Card key={key}>
           <Pressable testID={`client-error-${index}`} accessibilityRole="button" accessibilityState={{ expanded: open === key }} onPress={() => setOpen(open === key ? null : key)}>
             <Text style={s.message} selectable>{group.message}</Text>
-            <Text style={s.meta}>{`${KIND_LABELS[group.kind] || group.kind} · ${group.occurrences} раз · отчётов ${group.reports} · сотрудников ${group.staff}`}</Text>
+            <Text style={s.meta}>{`${KIND_LABELS[group.kind] || group.kind} · ${group.occurrences} ${plural(Number(group.occurrences) || 0, ['раз', 'раза', 'раз'])} ·отчётов ${group.reports} · сотрудников ${group.staff}`}</Text>
             <Text style={s.meta}>{`Версии: ${group.versions.join(', ') || '—'}${group.screens.length ? ` · экраны: ${group.screens.join(', ')}` : ''}`}</Text>
             <Text style={s.meta}>{`Последний раз: ${dateTime(group.last_at)}`}</Text>
           </Pressable>

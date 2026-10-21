@@ -81,7 +81,8 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
     setError('');
     if (form === 'individualLesson') setIndividualAthlete('');
     if (form === 'performance') { setPerformanceEntry(init.performanceEntry || ''); setCategory(''); setDojang(''); }
-    if (form === 'competition' || form === 'camp') setEventScope('');
+    // A new competition / camp starts empty: the previous event's name and dates must not be saved a second time.
+    if (form === 'competition' || form === 'camp') { setEventScope(''); setEventName(''); setEventStart(''); setEventEnd(''); setEventPlace(''); setEventCapacity(''); }
     if (form === 'result') { setPerformanceId(init.performanceId || ''); setPlacing(init.placing || ''); setAward(init.award || ''); }
     if (form === 'settlement') { setSettlementCharge(init.settlementCharge || ''); setSettlementAmount(init.settlementAmount || ''); }
   }, [openCount]);
@@ -108,7 +109,7 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
       add('charge.settle', { chargeId: Number(settlementCharge), amountKopecks: kopecks, method: settlementMethod }).catch(noop);
     } else {
       const startsOn = dateInputToIso(eventStart); const endsOn = dateInputToIso(eventEnd);
-      if (!eventName.trim() || !startsOn || (form === 'camp' && Number(eventCapacity) < 1)) { setError(form === 'camp' ? 'Укажите название, дату начала (ДД.ММ.ГГГГ) и количество мест.' : 'Укажите название и дату начала (ДД.ММ.ГГГГ).'); return; }
+      if (!eventName.trim() || !startsOn || (form === 'camp' && !(Number.isInteger(Number(eventCapacity)) && Number(eventCapacity) >= 1))) { setError(form === 'camp' ? 'Укажите название, дату начала (ДД.ММ.ГГГГ) и количество мест целым числом.' : 'Укажите название и дату начала (ДД.ММ.ГГГГ).'); return; }
       if (endsOn === null || (endsOn && endsOn < startsOn)) { setError(endsOn === null ? dateInputError : 'Дата окончания не может быть раньше даты начала.'); return; }
       const built = buildEventCreate({ form: form === 'camp' ? 'camp' : 'competition', role: role || '', scope: eventScope, defaultClubId: selectedClubId, title: eventName.trim(), startsOn, endsOn: endsOn || startsOn, location: eventPlace.trim(), capacity: Number(eventCapacity) });
       if (!built.ok) { setError(built.error); return; }

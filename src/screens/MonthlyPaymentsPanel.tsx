@@ -19,9 +19,9 @@ export function MonthlyPaymentsPanel({ collections }: { collections: Collections
 
   return <Section title="Абонементы за месяц" hint="Нажмите на спортсмена, чтобы принять наличные или перевод. Работает и без интернета.">
     <View style={s.months}>
-      <Button title="‹" kind="outline" onPress={() => move(-1)} style={s.arrow} accessibilityHint="Предыдущий месяц" />
+      <Button title="‹" kind="outline" onPress={() => move(-1)} style={s.arrow} accessibilityLabel="Предыдущий месяц" />
       <Text accessibilityRole="header" style={s.month}>{periodLabel(period, true)}</Text>
-      <Button title="›" kind="outline" onPress={() => move(1)} style={s.arrow} accessibilityHint="Следующий месяц" />
+      <Button title="›" kind="outline" onPress={() => move(1)} style={s.arrow} accessibilityLabel="Следующий месяц" />
     </View>
     <Text style={s.counts}>Не оплачено: {count('unpaid')} · Частично: {count('partial')} · Оплачено: {count('paid')}</Text>
     <Field label="Поиск по имени" value={search} onChangeText={text => { setSearch(text); setLimit(PAGE); }} placeholder="Например: Иванов" />

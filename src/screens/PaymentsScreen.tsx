@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { EventBilling } from '../EventBilling';
 import { equipmentTotals, isEquipmentCharge } from '../equipmentSales';
 import { featureOn } from '../license';
+import { plural } from '../orgRules';
 import { useNavigation } from '../navigation';
 import type { AppData } from '../sync';
 import { asText, entityName, sameId } from '../types';
@@ -20,7 +21,8 @@ export function PaymentsScreen({ data, openForm, onChanged }: { data: AppData; o
   const athletes = collections.athletes || [];
   const nav = useNavigation();
   // Equipment is paid on the spot (cash/transfer): it is never a bill or a debt and has its own block below.
-  const charges = (collections.charges || []).filter(c => !isEquipmentCharge(c));
+  // Cancelled bills are neither a debt nor payable (the server refuses to settle them).
+  const charges = (collections.charges || []).filter(c => !isEquipmentCharge(c) && c.status !== 'cancelled');
   const leader = data.staff.role === 'club_leader' || data.staff.role === 'federation_admin';
   const equipment = leader ? equipmentTotals(collections) : null;
   const outstanding = charges.filter(c => !c.reconciliationRequired).reduce((n, c) => n + Math.max(0, Number(c.amountKopecks || 0) - Number(c.paidKopecks || 0)), 0);
@@ -31,7 +33,7 @@ export function PaymentsScreen({ data, openForm, onChanged }: { data: AppData; o
     <View style={s.summary}>
       <Text style={s.summaryLabel}>Осталось получить</Text>
       <Text style={s.summaryAmount}>{moneyKopecks(outstanding)}</Text>
-      <Text style={s.summaryHint}>{toCheck ? `Без ${toCheck} старых платежей, которые нужно сверить вручную.` : 'Сумма по всем неоплаченным счетам.'}</Text>
+      <Text style={s.summaryHint}>{toCheck ? `Без ${toCheck} ${plural(toCheck, ['старого платежа, который', 'старых платежей, которые', 'старых платежей, которые'])} нужно сверить вручную.` : 'Сумма по всем неоплаченным счетам.'}</Text>
     </View>
 
     <MonthlyPaymentsPanel collections={collections} />

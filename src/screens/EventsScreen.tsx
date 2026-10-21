@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { athleteStatus } from '../athletes/athleteStats';
+import { athleteStatus, isFormerForCoach } from '../athletes/athleteStats';
 import { EventTools } from '../EventTools';
 import { canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { resultsOpen } from '../events/resultRules';
@@ -101,7 +101,7 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
         {campEntries.length ? campEntries.map(e => <Row key={id(e)} title={athleteName(e.athleteId)} subtitle={entryStatusLabel(e.status)} right={e.status === 'confirmed' ? 'Есть место' : undefined} />) : <Text style={blockStyles.help}>Пока никто не записан.</Text>}
       </Section>
       <Text style={blockStyles.help}>Заявка, созданная без интернета, не бронирует место. Сервер подтвердит место после ответа родителя.</Text>
-      <AddAthletes title="Записать спортсмена на сборы" candidates={athletes.filter(a => athleteStatus(a) === 'active' && !campEntries.some(e => sameId(e.athleteId, a.id)))} onAdd={a => add('event.entry.create', { eventId: selectedCampEntity.id, athleteId: a.id }).catch(noop)} />
+      <AddAthletes title="Записать спортсмена на сборы" candidates={athletes.filter(a => athleteStatus(a) === 'active' && !isFormerForCoach(collections, a, data.staff.role) && !campEntries.some(e => sameId(e.athleteId, a.id)))} onAdd={a => add('event.entry.create', { eventId: selectedCampEntity.id, athleteId: a.id }).catch(noop)} />
     </Card> : null}
   </View>;
 }

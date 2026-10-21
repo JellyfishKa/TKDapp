@@ -4,6 +4,7 @@ import { PeriodReports } from '../EventTools';
 import { FederationThemeSettings } from '../FederationTheme';
 import { OrganizationSetup } from '../OrganizationSetup';
 import { isLicenseConflict } from '../license';
+import { plural } from '../orgRules';
 import type { AppData } from '../sync';
 import { Conflict, Federation } from '../types';
 import { blockStyles, Button, Card, colors, confirmAction, Empty, Notice, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
@@ -16,7 +17,7 @@ export function SyncScreen({ data, syncing, onSync, onRetry, onDiscard, onBack }
     <ScreenHeader title="Отправка данных" purpose="Приложение работает без интернета: отметки сохраняются на телефоне и отправляются на сервер, когда появится связь." onBack={onBack} />
     <Card>
       <Text style={s.big}>{waiting}</Text>
-      <Text style={s.bigLabel}>{waiting ? 'изменений ждут отправки' : 'Всё отправлено на сервер'}</Text>
+      <Text style={s.bigLabel}>{waiting ? plural(waiting, ['изменение ждёт отправки', 'изменения ждут отправки', 'изменений ждут отправки']) : 'Всё отправлено на сервер'}</Text>
       <Text style={blockStyles.help}>Отметки посещения, новые занятия и другие изменения хранятся на телефоне, пока сервер их не примет. Не удаляйте приложение, пока здесь не 0.</Text>
       <Button title={syncing ? 'Отправляем…' : 'Отправить сейчас'} icon="send" large onPress={onSync} disabled={syncing} />
     </Card>
@@ -95,7 +96,7 @@ export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogo
     </Section> : null}
     <Section title="Сменить федерацию" hint="Все данные этой федерации будут удалены с телефона. Изменения, которые ещё не отправлены, пропадут.">
       {data.outbox.length ? <Notice tone="warning" title={`Не отправлено изменений: ${data.outbox.length}`} detail="Сначала отправьте их в разделе «Отправка данных»." /> : null}
-      <Button title="Выйти и сменить федерацию" kind="danger" onPress={() => confirmAction('Удалить данные с телефона?', data.outbox.length ? `${data.outbox.length} неотправленных изменений будут потеряны.` : 'Чтобы снова работать, нужно будет подключиться и войти.', 'Удалить и выйти', onSignOut)} />
+      <Button title="Выйти и сменить федерацию" kind="danger" onPress={() => confirmAction('Удалить данные с телефона?', data.outbox.length ? `${data.outbox.length} ${plural(data.outbox.length, ['неотправленное изменение будет потеряно', 'неотправленных изменения будут потеряны', 'неотправленных изменений будут потеряны'])}.` : 'Чтобы снова работать, нужно будет подключиться и войти.', 'Удалить и выйти', onSignOut)} />
     </Section>
   </View>;
 }

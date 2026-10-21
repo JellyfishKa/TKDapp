@@ -3,7 +3,7 @@ import { BackHandler, Linking, Modal, Pressable, ScrollView, Text, View } from '
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
 import { live, nameWithArchive } from '../archive';
 import { formatReceiptAmount, receiptAmount } from '../websitePayments';
-import { ScreenHeader, dateTime, maskDateInput } from '../ui';
+import { ScreenHeader, dateTime, maskDateInput, serviceLabel } from '../ui';
 import { buildAssignPoint, buildAthleteUpdate, buildMembershipToggle, toDateInput } from './athleteForm';
 import {
   ageLabel, ageOn, athleteBalance, athleteCoaches, athleteEvents, athleteGroups, athletePoint, athleteStatus, attendanceByMonth, canEditAthletes,
@@ -31,8 +31,6 @@ export type AthleteCardProps = {
   onOpenProfile?: (athleteId: string | number) => void;
 };
 type Mode = 'view' | 'details' | 'groups' | 'hall';
-
-const services: Record<string, string> = { monthly_subscription: 'Абонемент', annual_membership: 'Членский взнос', single_group_lesson: 'Разовое занятие', individual_lesson: 'Индивидуальное занятие', event: 'Мероприятие', camp: 'Сборы' };
 
 /** Full-screen athlete card. Editors (admin, club leader) can change data, hall and groups; coaches only read. */
 export function AthleteCard({ athleteId, collections, role, accent, onCommand, onBack, onRequestVkCode, onOpenGroupAssignment, onOpenProfile }: AthleteCardProps) {
@@ -193,7 +191,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
         {shownPayments.length ? shownPayments.map(m => <View key={m.month || 'unknown'} style={ui.card}>
           <View style={ui.rowLine}><Text style={ui.strong}>{monthLabel(m.month)}</Text>{m.charges.length ? <Text style={[ui.strong, { color: m.due > 0 ? colors.danger : colors.ok }]}>{m.due > 0 ? `долг ${formatKopecks(m.due)}` : 'оплачено'}</Text> : null}</View>
           {m.charges.map(line => <Text key={asText(line.charge.id)} style={ui.help}>{line.title}: {line.invalid ? 'сумма требует проверки' : `${line.discount ? line.amountText : formatKopecks(line.amount)}, оплачено ${formatKopecks(line.paid)}${line.due > 0 ? `, осталось ${formatKopecks(line.due)}` : ''}`}{line.reconciliationRequired ? ' · нужна сверка' : ''}{line.charge.pendingSync ? ' · ждёт отправки' : ''}</Text>)}
-          {m.receipts.map(r => { const amount = receiptAmount(r); return <Text key={asText(r.id)} style={ui.help}>Оплата с сайта: {amount === null ? 'сумма требует проверки' : formatReceiptAmount(amount)} · {services[asText(r.serviceCode)] || 'услуга не указана'}</Text>; })}
+          {m.receipts.map(r => { const amount = receiptAmount(r); return <Text key={asText(r.id)} style={ui.help}>Оплата с сайта: {amount === null ? 'сумма требует проверки' : formatReceiptAmount(amount)} · {asText(r.serviceCode).trim() ? serviceLabel(r.serviceCode) : 'услуга не указана'}</Text>; })}
           {!former && m.due > 0 && /^\d{4}-\d{2}$/.test(m.month) && m.charges.some(line => line.charge.kind === 'monthly_subscription')
             ? <Btn kind="outline" accent={accent} title={`Принять оплату за ${monthLabel(m.month)}`} onPress={() => nav.navigate({ name: 'acceptPayment', athleteId: athlete.id, period: `${m.month}-01` })} /> : null}
         </View>) : <Text style={ui.help}>Начислений и оплат пока нет.</Text>}

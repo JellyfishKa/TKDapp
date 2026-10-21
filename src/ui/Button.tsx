@@ -15,12 +15,14 @@ type ButtonProps = {
   icon?: IconName;
   large?: boolean;
   accessibilityHint?: string;
+  /** What TalkBack reads instead of the title; needed when the title is only a symbol such as «‹». */
+  accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
 
 /** Text button. `solid` is the one primary action of a screen; `danger` is for destructive actions (confirm before running them). */
-export function Button({ title, onPress, accent, kind = 'solid', disabled, icon, large, accessibilityHint, style, testID }: ButtonProps) {
+export function Button({ title, onPress, accent, kind = 'solid', disabled, icon, large, accessibilityHint, accessibilityLabel, style, testID }: ButtonProps) {
   const theme = useUiTheme();
   const color = accent || theme.accent;
   const background = kind === 'solid' ? color : kind === 'danger' ? colors.dangerBg : kind === 'outline' ? colors.card : 'transparent';
@@ -30,6 +32,7 @@ export function Button({ title, onPress, accent, kind = 'solid', disabled, icon,
     accessibilityRole="button"
     accessibilityState={{ disabled: !!disabled }}
     accessibilityHint={accessibilityHint}
+    accessibilityLabel={accessibilityLabel}
     disabled={disabled}
     onPress={onPress}
     style={({ pressed }) => [s.button, large && s.large, { backgroundColor: background }, kind === 'outline' && { borderWidth: 1.5, borderColor: color }, kind === 'danger' && { borderWidth: 1, borderColor: '#E6B7B1' }, pressed && { opacity: .8 }, disabled && { opacity: .45 }, style]}>

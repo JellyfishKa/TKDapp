@@ -357,8 +357,10 @@ function AppContent() {
     if (!data) return null;
     switch (route.name) {
       case 'attendance': return <AttendanceScreen data={data} view={attendanceView} onSelectGroup={selectGroup} onSelectLesson={setSelectedLesson} add={add} openForm={openForm} onBack={nav.back} />;
+      // «Отправить ещё раз» puts the change back into the queue and sends it (before, it waited for a manual sync).
       case 'sync': return <SyncScreen data={data} syncing={syncing} onSync={() => void refresh(data)} onBack={nav.back}
-        onRetry={c => void retryConflict(c).then(reload)} onDiscard={c => void discardConflict(c.id).then(reload)} />;
+        onRetry={c => void retryConflict(c).then(reload).then(() => silentRefresh.current?.schedule()).catch(error => Alert.alert('Не получилось', describeProblem(error).message))}
+        onDiscard={c => void discardConflict(c.id).then(reload).catch(error => Alert.alert('Не получилось', describeProblem(error).message))} />;
       case 'setup': return <SetupScreen data={data} server={server} onChanged={async () => { await refresh(data); }} onBack={nav.back} />;
       case 'theme': return <ThemeScreen data={data} onBack={nav.back} onChanged={async theme => { setData(current => current ? { ...current, federation: theme } : current); await saveProfile(theme, data.staff, data.cursor); while (syncLock.current) await new Promise(resolve => setTimeout(resolve, 100)); await refresh({ ...data, federation: theme }); }} />;
       case 'reports': return <ReportsScreen collections={data.collections} role={data.staff.role} staffId={data.staff.id} accent={accent} onBack={nav.back} />;
