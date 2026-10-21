@@ -16,14 +16,37 @@ export function normalizeServerUrl(input: string): string {
   return url.origin + url.pathname.replace(/\/$/, '');
 }
 
-async function request<T>(base: string, path: string, token?: string, body?: unknown, method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'): Promise<T> {
-  const response = await fetch(base + path, {
+/** Default limit of one request; the snapshot of a large federation and file uploads get SLOW_REQUEST_TIMEOUT_MS. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+export const SLOW_REQUEST_TIMEOUT_MS = 120_000;
+/**
+ * fetch with a time limit. React Native's fetch never gives up by itself, so a request stalled on a weak mobile
+ * network kept the sync (and the app's sync lock) waiting until the app was restarted. Without an HTTP answer in
+ * time it rejects like a lost connection («Network request timed out», no `status`).
+ */
+export async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => { reject(new Error('Network request timed out')); controller?.abort(); }, timeoutMs);
+  });
+  try { return await Promise.race([fetch(url, controller ? { ...init, signal: controller.signal } : init), timeout]); }
+  finally { clearTimeout(timer); }
+}
+export const UNEXPECTED_ANSWER_MESSAGE = 'Сервер ответил не так, как ожидалось. Проверьте интернет: возможно, сеть Wi-Fi просит войти на своей странице.';
+
+async function request<T>(base: string, path: string, token?: string, body?: unknown, method?: 'GET' | 'POST' | 'PATCH' | 'DELETE', timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+  const response = await fetchWithTimeout(base + path, {
     method: method || (body === undefined ? 'GET' : 'POST'),
     headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await response.json().catch(() => ({}));
+  }, timeoutMs);
+  const parsed = await response.json().then(value => ({ value }), () => null);
+  const json = parsed?.value ?? {};
   if (!response.ok) { const error = new Error(json.error || json.message || `Ошибка сервера (${response.status})`) as Error & { status?: number; body?: unknown }; error.status = response.status; error.body = json; throw error; }
+  // A 2xx page that is not JSON (a Wi-Fi login page, a proxy) must not pass for an empty answer: the sync would read
+  // `undefined` collections / results and fail with a misleading «no connection».
+  if (!parsed && response.status !== 204) { const error = new Error(UNEXPECTED_ANSWER_MESSAGE) as Error & { status?: number }; error.status = response.status; throw error; }
   return json as T;
 }
 export async function updateFederationTheme(base: string, token: string, name: string, logoUrl: string, primaryColor: string, secondaryColor: string): Promise<Federation> {
@@ -117,7 +140,7 @@ export async function remindEventCharge(base: string, token: string, chargeId: n
 export async function refreshToken(base: string, refresh: string): Promise<{ token: string }> { return request(base, '/api/mobile/refresh', undefined, { refreshToken: refresh }); }
 /** `have=` asks a 0.8.0 server for collection fingerprints (older servers ignore it). */
 export async function bootstrap(base: string, token: string): Promise<Bootstrap> {
-  return request(base, '/api/mobile/bootstrap?have=', token);
+  return request(base, '/api/mobile/bootstrap?have=', token, undefined, 'GET', SLOW_REQUEST_TIMEOUT_MS);
 }
 export type ChangesResponse = { collections: Collections; deleted?: Array<{ collection: string; id: string | number }>; cursor: number | string; federation?: Federation; staff?: Staff; license?: unknown;
   /** 0.8.0: fingerprints of every collection and the names left out because the phone's copy is current. */
@@ -125,7 +148,7 @@ export type ChangesResponse = { collections: Collections; deleted?: Array<{ coll
 /** `have`: fingerprints of the collections stored on the phone (`name:hash,…`); always sent, empty on the first sync. */
 export async function changes(base: string, token: string, cursor: string, have: Record<string, string> = {}): Promise<ChangesResponse> {
   const list = Object.entries(have).map(([name, hash]) => `${name}:${hash}`).join(',');
-  return request(base, `/api/mobile/changes?cursor=${encodeURIComponent(cursor)}&have=${encodeURIComponent(list)}`, token);
+  return request(base, `/api/mobile/changes?cursor=${encodeURIComponent(cursor)}&have=${encodeURIComponent(list)}`, token, undefined, 'GET', SLOW_REQUEST_TIMEOUT_MS);
 }
 /** 0.8.0 error report (already scrubbed of personal data by src/errorReporting.ts). */
 export type ClientErrorReport = { id: string; kind: 'crash' | 'error' | 'unhandled' | 'sync'; message: string; stack?: string; screen?: string;
@@ -160,7 +183,7 @@ export async function applicationSummary(base: string, token: string, eventId: s
 }
 /** Organizer's own draw-sheet template (0.5.0): the server answers with the mapping report (found / missing columns). */
 export async function uploadDrawSheetTemplate(base: string, token: string, eventId: string | number, file: { filename: string; base64: string }): Promise<unknown> {
-  return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet/template`, token, file, 'POST');
+  return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet/template`, token, file, 'POST', SLOW_REQUEST_TIMEOUT_MS);
 }
 /** Back to the federation's built-in draw sheet (the uploaded template stays on the server for audit). */
 export async function deleteDrawSheetTemplate(base: string, token: string, eventId: string | number): Promise<unknown> {

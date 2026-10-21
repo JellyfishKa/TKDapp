@@ -92,7 +92,9 @@ describe('3. athletes that can be added to a federation tournament', () => {
     expect(ids(entryCandidates(collections, admin, federationEvent))).toEqual([9]);
   });
   it('club events keep the old list (no event-club filter)', () => {
-    expect(ids(entryCandidates(fresh, coach, clubEvent))).toEqual([5, 6, 7, 8, 9]);
+    expect(ids(entryCandidates(fresh, leader, clubEvent))).toEqual([5, 6, 7, 8, 9]);
+    // 0.8.1: a coach's former athletes (no live membership in his snapshot) are not offered: the server refuses them.
+    expect(ids(entryCandidates(fresh, coach, clubEvent))).toEqual([5, 6]);
   });
 });
 

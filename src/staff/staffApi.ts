@@ -1,4 +1,4 @@
-import { createInvite, grantClub, grantGroup } from '../api';
+import { createInvite, fetchWithTimeout, grantClub, grantGroup } from '../api';
 import { Role } from '../types';
 
 export { createInvite, grantClub, grantGroup };
@@ -10,7 +10,7 @@ type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 // Same conventions as the private `request` helper in ../api.ts (not exported there).
 async function request<T>(base: string, path: string, token: string, method: Method, body?: unknown): Promise<T> {
-  const response = await fetch(base + path, {
+  const response = await fetchWithTimeout(base + path, {
     method,
     headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${token}` },
     body: body === undefined ? undefined : JSON.stringify(body),

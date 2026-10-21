@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../api';
 import { Collections, Entity, asText } from '../types';
 
 export const SCHEDULE_DAYS_BACK = 7;
@@ -21,7 +22,7 @@ export function scheduleWindow(today: Date): { from: string; to: string } {
  * (no such route: 404/405) yield 0 instead of an error. Other failures throw.
  */
 export async function ensureScheduledLessons(base: string, token: string, today: Date = new Date()): Promise<number> {
-  const response = await fetch(`${base}/api/mobile/lessons/from-schedule`, {
+  const response = await fetchWithTimeout(`${base}/api/mobile/lessons/from-schedule`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(scheduleWindow(today)),

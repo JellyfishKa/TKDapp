@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STALE_VERSION_MESSAGE, archiveEntity, normalizeServerUrl, parseOrgConflict, restoreEntity, updateGroup, updateSchedule } from './api';
+import { STALE_VERSION_MESSAGE, UNEXPECTED_ANSWER_MESSAGE, archiveEntity, changes, fetchWithTimeout, normalizeServerUrl, parseOrgConflict, restoreEntity, sendCommands, updateGroup, updateSchedule } from './api';
+import { describeProblem } from './errors';
 
 describe('federation server address', () => {
   it('explains an invalid address in Russian', () => {
@@ -61,5 +62,57 @@ describe('organisation edits and archive (0.5.1)', () => {
     expect(parseOrgConflict(conflict({}), 'archive')?.kind).toBe('cascade');
     expect(parseOrgConflict(Object.assign(new Error('x'), { status: 400 }), 'update')).toBeNull();
     expect(parseOrgConflict(null, 'update')).toBeNull();
+  });
+});
+
+describe('request limits and unexpected answers (0.8.1)', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it('gives up on a stalled request like a lost connection, aborting the fetch', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: { signal?: AbortSignal }) => { signal = init.signal; return new Promise(() => {}); }));
+    const pending = sendCommands('https://x.ru', 't', []);
+    const outcome = pending.then(() => null, (error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(30_000);
+    const error = await outcome as Error & { status?: number };
+    expect(error).toBeInstanceOf(Error);
+    expect(error.status).toBeUndefined();
+    expect(describeProblem(error).offline).toBe(true);
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('gives the snapshot more time than a single command', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    let settled = false;
+    const pending = changes('https://x.ru', 't', '0').finally(() => { settled = true; }).catch(() => {});
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toBe(true);
+    await pending;
+  });
+
+  it('a fast answer clears the timer', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200 })));
+    await fetchWithTimeout('https://x.ru/a');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('refuses a 2xx page that is not JSON (Wi-Fi login page) instead of passing it as an empty answer', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <'); } })));
+    const error = await sendCommands('https://x.ru', 't', []).catch((e: unknown) => e) as Error & { status?: number };
+    expect(error.message).toBe(UNEXPECTED_ANSWER_MESSAGE);
+    expect(error.status).toBe(200);
+    expect(describeProblem(error)).toMatchObject({ offline: false, message: UNEXPECTED_ANSWER_MESSAGE });
+  });
+
+  it('keeps 204 No Content and an HTML error page working as before', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 204, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } })));
+    await expect(sendCommands('https://x.ru', 't', [])).resolves.toEqual({});
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 502, json: async () => { throw new SyntaxError('Unexpected token <'); } })));
+    await expect(sendCommands('https://x.ru', 't', [])).rejects.toMatchObject({ status: 502, message: 'Ошибка сервера (502)' });
   });
 });

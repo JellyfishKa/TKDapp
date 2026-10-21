@@ -132,6 +132,8 @@ describe('commands', () => {
     expect(buildGradeRecord(5, { grade: '6 гуп', examDate: '01.01.2027', examiner: '', note: '' }, today)).toMatchObject({ ok: false, error: /будущем/ });
     expect(buildGradeVoid({ id: 9 }, ' Ошибка ')).toEqual({ ok: true, type: 'athlete.grade.void', payload: { gradeId: 9, reason: 'Ошибка' } });
     expect(buildGradeVoid({ id: 9 }, 'x')).toMatchObject({ ok: false });
+    // A grade recorded offline (local id, still pending) cannot be voided before the sync.
+    expect(buildGradeVoid({ id: 'local:abc', pendingSync: true }, 'Ошибка')).toMatchObject({ ok: false, error: /не отправлена/ });
     expect(canVoidGrade('coach', { id: 9, recordedBy: 3 }, 3)).toBe(true);
     expect(canVoidGrade('coach', { id: 9, recordedBy: 4 }, 3)).toBe(false);
     expect(canVoidGrade('club_leader', { id: 9, recordedBy: 4 })).toBe(true);

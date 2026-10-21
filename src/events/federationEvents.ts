@@ -1,5 +1,5 @@
 // Federation tournaments (0.6.0): events with club_id NULL, visible to every staff member. Pure rules, unit-tested.
-import { activeMemberships, athleteStatus } from '../athletes/athleteStats';
+import { activeMemberships, athleteStatus, isFormerForCoach } from '../athletes/athleteStats';
 import { live } from '../archive';
 import { Collections, Entity, Role, Staff, asText, entityName, sameId } from '../types';
 import { athleteClubIds } from './entryRules';
@@ -27,13 +27,15 @@ export function ownClubIds(collections: Collections, staff: Pick<Staff, 'role'> 
 /**
  * Athletes that can be added to the event's application (active, not entered yet). In a federation tournament:
  * coach → active members of his groups; leader → athletes of his clubs (active group or home hall); admin → anyone.
- * Club events keep the old list (every active athlete the phone has).
+ * Club events keep the old list (every active athlete the phone has), except a coach's former athletes.
  */
 export function entryCandidates(collections: Collections, staff: Pick<Staff, 'role' | 'groupIds'> & { id?: unknown; clubIds?: unknown }, event: Entity | undefined): Entity[] {
   if (!event) return [];
   const entered = new Set((collections.eventEntries || []).filter(entry => sameId(entry.eventId ?? entry.event_id, event.id)).map(entry => asText(entry.athleteId ?? entry.athlete_id)));
   const active = (collections.athletes || []).filter(athlete => athleteStatus(athlete) === 'active' && !entered.has(asText(athlete.id)));
-  if (!isFederationEvent(event) || staff.role === 'federation_admin') return active;
+  // A coach's former athletes (names kept for attendance history) are refused by the server (canAccessEventAthlete).
+  if (!isFederationEvent(event)) return staff.role === 'coach' ? active.filter(athlete => !isFormerForCoach(collections, athlete, staff.role)) : active;
+  if (staff.role === 'federation_admin') return active;
   if (staff.role === 'coach') {
     const groups = new Set([
       ...(staff.groupIds || []).map(asText),

@@ -84,5 +84,7 @@ export function buildGradeRecord(athleteId: string | number, form: GradeForm, to
 export function buildGradeVoid(grade: Entity, reason: string): Draft {
   const text = reason.trim();
   if (text.length < 3) return { ok: false, error: 'Укажите причину отмены' };
+  // A grade recorded offline has only its local id until the sync: the server would refuse the void as a conflict.
+  if (asText(grade.id).startsWith('local:') || grade.pendingSync === true) return { ok: false, error: 'Аттестация ещё не отправлена на сервер. Обновите данные и попробуйте снова.' };
   return { ok: true, type: 'athlete.grade.void', payload: { gradeId: grade.id, reason: text } };
 }

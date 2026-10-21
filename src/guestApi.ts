@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './api';
 import type { GuestCandidate } from './guestVisits';
 
 // 0.8.0 guest search (online only): GET /api/mobile/athletes/guest-search?q=… — active athletes of the whole
@@ -16,7 +17,7 @@ export function toGuestCandidate(raw: RawGuest): GuestCandidate {
 
 /** Throws an Error with `status` (401 → the caller renews the token once; no status → no connection). */
 export async function fetchGuests(base: string, token: string, query: string): Promise<GuestCandidate[]> {
-  const response = await fetch(`${base}/api/mobile/athletes/guest-search?q=${encodeURIComponent(query.trim())}`, {
+  const response = await fetchWithTimeout(`${base}/api/mobile/athletes/guest-search?q=${encodeURIComponent(query.trim())}`, {
     headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
   });
   const json = await response.json().catch(() => ({}));

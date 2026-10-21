@@ -189,7 +189,7 @@ describe('guest search API', () => {
       { id: '8', fullName: 'Без Клуба', clubName: null, birthYear: null, monthPaid: null },
     ]);
     expect(fetchMock).toHaveBeenCalledWith(`https://tkd.example/api/mobile/athletes/guest-search?q=${encodeURIComponent('Гост')}`,
-      { headers: { Accept: 'application/json', Authorization: 'Bearer token' } });
+      expect.objectContaining({ headers: { Accept: 'application/json', Authorization: 'Bearer token' }, signal: expect.anything() }));
   });
   it('passes the server message and status on (400 short query, 401 expired token)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ error: 'Введите не меньше трёх букв фамилии или имени' }) })));
