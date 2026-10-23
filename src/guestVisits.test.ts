@@ -196,11 +196,11 @@ describe('guest search API', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ error: 'Введите не меньше трёх букв фамилии или имени' }) })));
     await expect(fetchGuests('https://tkd.example', 'token', 'ab')).rejects.toMatchObject({ status: 400, message: 'Введите не меньше трёх букв фамилии или имени' });
   });
-  it('treats a 2xx page that is not JSON (Wi-Fi login page) as a failed search, not «никого не нашли»', async () => {
+  it('treats a 2xx page that is not JSON (Wi-Fi login page) as no connection: the athletes on the phone are offered (0.8.3)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <'); } })));
     const error = await fetchGuests('https://tkd.example', 'token', 'Гост').catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 200, message: UNEXPECTED_ANSWER_MESSAGE });
-    expect(guestSearchFailure(error)).toEqual({ offline: false, message: UNEXPECTED_ANSWER_MESSAGE });
+    expect(guestSearchFailure(error)).toEqual({ offline: true });
   });
   it('normalises odd rows', () => {
     expect(toGuestCandidate({ id: 5, fullName: 'Имя', birthYear: '2014', monthPaid: 'yes', clubName: '' })).toEqual({ id: '5', fullName: 'Имя', clubName: null, birthYear: 2014, monthPaid: null });

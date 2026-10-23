@@ -35,13 +35,26 @@ export async function getSession(): Promise<{ base: string; token: string; refre
 }
 /** Server address; kept after «Выйти из аккаунта», removed only by «Сменить федерацию». */
 export async function getServer(): Promise<string | null> { return SecureStore.getItemAsync(SERVER); }
-export async function saveSession(base: string, token: string, refreshToken?: string): Promise<void> {
+/**
+ * 0.8.3: bumped when the session is deleted («Выйти из аккаунта», «Сменить федерацию»). A token renewal reads it
+ * (`sessionEpoch()`) before it reads the session and passes it on: an answer that arrives after the session was
+ * deleted is not written back (it would bring the previous user's server, token or refresh token back).
+ */
+let epoch = 0;
+export function sessionEpoch(): number { return epoch; }
+const stale = (since?: number) => since !== undefined && since !== epoch;
+/** `since`: the sessionEpoch() of a renewal; omitted on sign-in (always written). */
+export async function saveSession(base: string, token: string, refreshToken?: string, since?: number): Promise<void> {
+  if (stale(since)) return;
   await SecureStore.setItemAsync(SERVER, base);
+  if (stale(since)) return;
   await SecureStore.setItemAsync(TOKEN, token);
-  if (refreshToken) await SecureStore.setItemAsync(REFRESH, refreshToken);
+  if (refreshToken && !stale(since)) await SecureStore.setItemAsync(REFRESH, refreshToken);
 }
 /** 0.8.2: keeps the refresh token a rotating server sent with a renewed access token (the old one stops working). */
-export async function saveRefreshToken(refreshToken: string): Promise<void> { await SecureStore.setItemAsync(REFRESH, refreshToken); }
+export async function saveRefreshToken(refreshToken: string, since?: number): Promise<void> {
+  if (!stale(since)) await SecureStore.setItemAsync(REFRESH, refreshToken);
+}
 export async function hasPin(): Promise<boolean> { return !!(await SecureStore.getItemAsync(PIN_HASH)); }
 async function pinDigest(pin: string, salt: string): Promise<string> { return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `${salt}:${pin}`); }
 export async function savePin(pin: string): Promise<void> {
@@ -195,6 +208,11 @@ export async function readOutbox(): Promise<Command[]> {
  * the next stored snapshot holds its result (src/sync.ts). Such commands are not «unsent».
  */
 export function appliedMetaKey(commandId: string): string { return `applied:${commandId}`; }
+/** 0.8.3: ids of every command marked applied, in one query (not one meta read per outbox row on every reload). */
+export async function readAppliedIds(): Promise<Set<string>> {
+  const rows = await (await openLocal()).getAllAsync<{ key: string }>("SELECT key FROM meta WHERE key LIKE 'applied:%'");
+  return new Set(rows.map(row => row.key.slice(appliedMetaKey('').length)));
+}
 export async function removeOutbox(id: string): Promise<void> {
   const db = await openLocal();
   await writeLocked(() => db.runAsync('DELETE FROM outbox WHERE id = ?', id));
@@ -254,10 +272,12 @@ export async function signOutAccount(): Promise<void> {
       throw error;
     }
   });
+  epoch += 1;
   await Promise.all([TOKEN, REFRESH, PIN_SALT, PIN_HASH, PIN_FAIL, PIN_LOCK].map(key => SecureStore.deleteItemAsync(key)));
 }
 /** «Сменить федерацию»: deletes the database, its key, the server address, the session and the PIN. */
 export async function clearAccount(): Promise<void> {
+  epoch += 1;
   await writeLocked(async () => {
     if (opening) await opening.catch(() => null);
     if (database) { await database.closeAsync(); database = null; }

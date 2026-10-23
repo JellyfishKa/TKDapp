@@ -115,6 +115,32 @@ describe('leaving the account', () => {
     expect(await local.getSession()).toEqual({ base: 'https://tkd.test', token: 'access', refreshToken: 'refresh-2' });
   });
 
+  it('0.8.3: a token renewal answered after «Выйти» / «Сменить федерацию» does not write the old session back', async () => {
+    const local = await signedIn();
+    const renewal = local.sessionEpoch(); // read with the session when the renewal started
+    await local.signOutAccount();
+    await local.saveRefreshToken('refresh-old', renewal);
+    await local.saveSession('https://tkd.test', 'access-old', 'refresh-old', renewal);
+    expect(await local.getSession()).toBeNull();
+    expect(h.secure.has('tkdapp.session.refresh')).toBe(false);
+    // The next sign-in writes as usual; a renewal of the new session does too.
+    await local.saveSession('https://tkd.test', 'access-new', 'refresh-new');
+    await local.saveRefreshToken('refresh-new-2', local.sessionEpoch());
+    expect(await local.getSession()).toEqual({ base: 'https://tkd.test', token: 'access-new', refreshToken: 'refresh-new-2' });
+    const before = local.sessionEpoch();
+    await local.clearAccount();
+    await local.saveSession('https://tkd.test', 'access-new', 'refresh-x', before);
+    expect([...h.secure.keys()]).toEqual([]);
+  });
+
+  it('0.8.3: the applied marks are read in one query', async () => {
+    const local = await signedIn();
+    await local.putMeta(local.appliedMetaKey('a'), '1');
+    await local.putMeta(local.appliedMetaKey('b'), '1');
+    await local.putMeta('attendance-applied:1:2', '{}');
+    expect([...await local.readAppliedIds()].sort()).toEqual(['a', 'b']);
+  });
+
   it('«Выйти из аккаунта» removes data, session and PIN but keeps the server, the key and the federation theme', async () => {
     const local = await signedIn();
     const key = h.secure.get('tkdapp.sqlcipher.key');

@@ -3,6 +3,7 @@ import { StyleSheet, Text } from 'react-native';
 import { installedVersion } from './appUpdate';
 import { readLastError } from './errorReporting';
 import { readSyncStats, type AppData, type SyncStats } from './sync';
+import { unsentCount } from './screens/model';
 import { Card, ScreenHeader, Section, colors, dateTime, space, type } from './ui';
 
 /** «Ещё → О приложении» (0.8.0): version, last successful sync and its duration, waiting changes, last error. */
@@ -26,7 +27,7 @@ export function AboutScreen({ data, server, syncing, onBack }: { data: AppData; 
       <Text testID="about-last-sync" style={s.value}>{stats.lastSuccessAt
         ? `Последняя синхронизация: ${dateTime(stats.lastSuccessAt)}${seconds ? `, заняла ${seconds}` : ''}`
         : 'Синхронизации ещё не было'}</Text>
-      <Line label="Ждут отправки" value={String(data.outbox.length)} testID="about-pending" />
+      <Line label="Ждут отправки" value={String(unsentCount(data))} testID="about-pending" />
       <Line label="Требуют решения" value={String(data.conflicts.length)} />
     </Card>
     <Section title="Последние ошибки">

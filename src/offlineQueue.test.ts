@@ -153,6 +153,18 @@ describe('pending athlete edits', () => {
     const clear: Command = { ...assign, payload: { athleteId: 7, pointId: null } };
     expect(projectPending({ athletes }, [clear]).athletes?.[0]).toMatchObject({ homePointId: null, pendingSync: true });
   });
+  it('0.8.3: «не занимается» ends the active memberships and gives a hall-less athlete the lowest group\'s hall, like the server', () => {
+    const groups = [{ id: 5, pointId: 50 }, { id: 2, pointId: 20 }];
+    const memberships = [{ id: '5:8', groupId: 5, athleteId: 8, active: true }, { id: '2:8', groupId: 2, athleteId: 8, active: true }, { id: '2:7', groupId: 2, athleteId: 7, active: true }];
+    const leave: Command = { id: 'l', type: 'athlete.update', entityId: 8, baseVersion: 1, payload: { athleteId: 8, fullName: 'Другой', birthDate: '2015-01-01', status: 'inactive', reason: 'Ушёл' } };
+    const projected = projectPending({ athletes, groups, memberships }, [leave]);
+    expect(projected.memberships!.filter(m => m.athleteId === 8).map(m => m.active)).toEqual([false, false]);
+    expect(projected.memberships!.find(m => m.athleteId === 7)!.active).toBe(true);
+    expect(projected.athletes?.[1]).toMatchObject({ status: 'inactive', homePointId: 20 });
+    // An athlete with a home hall keeps it.
+    const own = projectPending({ athletes, groups, memberships: [{ id: '5:7', groupId: 5, athleteId: 7, active: true }] }, [{ ...leave, entityId: 7, payload: { ...leave.payload, athleteId: 7 } }]);
+    expect(own.athletes?.[0]).toMatchObject({ status: 'inactive', homePointId: 10 });
+  });
 });
 
 describe('offline athlete register (0.3.0)', () => {

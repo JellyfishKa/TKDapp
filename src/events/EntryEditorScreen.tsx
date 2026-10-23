@@ -7,7 +7,7 @@ import { Entity, Role, asText, entityName, sameId } from '../types';
 import { Button, Chips, Empty, Field, Notice, ScreenHeader, Section, colors, date, radius, space, touch, type } from '../ui';
 import {
   DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode, EntryCollections, EntryForm, buildDisciplinesSet, canEditApplication, deadlinePassed,
-  athleteClubIds, entryFormOf, entryProblems, isLocalId, suggestForAthlete, weightOptions,
+  athleteClubIds, disciplinesBlockReason, entryFormOf, entryProblems, isLocalId, suggestForAthlete, weightOptions,
 } from './entryRules';
 
 export type EntryEditorProps = {
@@ -40,12 +40,13 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   const weight = athlete ? weightOf(athlete) : null;
   const editable = canEditApplication(role, event);
   const local = isLocalId(entry.id);
+  const blocked = disciplinesBlockReason(athlete, event);
   const name = athlete ? fioOf(athlete) || entityName(athlete) : `Спортсмен № ${asText(entry.athleteId)}`;
 
   const change = (next: Partial<EntryForm>) => { setNotice(''); setError(''); setForm(prev => ({ ...prev, ...next })); };
   const toggle = (code: DisciplineCode) => change({ disciplines: form.disciplines.includes(code) ? form.disciplines.filter(item => item !== code) : [...form.disciplines, code] });
   async function save() {
-    if (await run([buildDisciplinesSet(entry!, form, { role, event, options })])) setNotice('Сохранено на телефоне. Отправится на сервер, когда будет интернет.');
+    if (await run([buildDisciplinesSet(entry!, form, { role, event, options, athlete })])) setNotice('Сохранено на телефоне. Отправится на сервер, когда будет интернет.');
   }
 
   return <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
@@ -57,6 +58,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
     {athlete ? <Button testID="entry-open-profile" kind="outline" accent={accent} title="Заполнить профиль" accessibilityHint="Паспорт, ФИО, пол, разряд, вес и аттестации" onPress={() => onOpenProfile(athlete.id)} /> : null}
     {!editable ? <Notice tone="warning" title="Срок подачи заявок истёк" detail={`Заявки принимались до ${date(asText(event?.registrationDeadline))}. Изменить заявку может только администратор федерации.`} />
       : deadlinePassed(event) ? <Notice tone="info" title="Срок подачи заявок истёк" detail="Вы администратор федерации и можете изменить заявку." /> : null}
+    {blocked ? <Notice tone="warning" title={blocked} detail="До начала турнира дисциплины такого спортсмена не меняются." /> : null}
     {local ? <Notice tone="info" title="Заявка ещё не на сервере" detail="Дисциплины можно выбрать, когда заявка отправится. Обновите данные при интернете." /> : null}
     {entry.pendingSync === true ? <Notice tone="info" title="Изменения ждут отправки на сервер" /> : null}
 
@@ -96,7 +98,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
       : <Notice tone="success" title="Готово для листа жеребьёвки" />}
     {notice ? <Notice tone="success" title={notice} /> : null}
     {error ? <Notice tone="error" title={error} /> : null}
-    {editable ? <Button testID="entry-save" title={busy ? 'Сохраняем…' : 'Сохранить заявку'} large accent={accent} disabled={busy || local} onPress={() => void save()} /> : null}
+    {editable ? <Button testID="entry-save" title={busy ? 'Сохраняем…' : 'Сохранить заявку'} large accent={accent} disabled={busy || local || !!blocked} onPress={() => void save()} /> : null}
     <Text style={s.help}>Сохранить можно и без интернета: заявка уйдёт на сервер позже.</Text>
   </ScrollView>;
 }

@@ -8,7 +8,7 @@ import { ApplicationSize } from '../screens/LicenseScreen';
 import { downloadXlsx, shareXlsx } from '../reports';
 import { Staff, asText, entityName, sameId } from '../types';
 import { Button, Empty, Notice, ScreenHeader, Section, colors, date, dateTime, radius, space, type } from '../ui';
-import { EntryCollections, applicationEntries, deadlinePassed, isLocalId } from './entryRules';
+import { EntryCollections, sheetEntries, deadlinePassed, isLocalId } from './entryRules';
 import { applicationConsentWarning } from '../consents/consentRules';
 import { fioOf } from '../register/profileRules';
 import {
@@ -127,7 +127,7 @@ export function FederationApplicationScreen({ eventId, collections, accent, fede
   const deadline = asText(event.registrationDeadline);
   const ccList = splitEmails(organizerEmailCc);
   // 0.8.0 152-ФЗ: athletes of the combined application without a valid consent (a warning, never a block).
-  const consentWarning = applicationConsentWarning(collections, applicationEntries(collections, eventId).map(entry => entry.athleteId ?? entry.athlete_id), id => {
+  const consentWarning = applicationConsentWarning(collections, sheetEntries(collections, eventId).map(entry => entry.athleteId ?? entry.athlete_id), id => {
     const athlete = (collections.athletes || []).find(row => sameId(row.id, id));
     return athlete ? fioOf(athlete) || entityName(athlete) : `Спортсмен № ${id}`;
   });

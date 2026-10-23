@@ -26,6 +26,7 @@ vi.mock('./local', () => ({
   putMeta: async (key: string, value: string) => { state.meta.set(key, value); },
   deleteMeta: async (key: string) => { state.meta.delete(key); },
   appliedMetaKey: (id: string) => `applied:${id}`,
+  readAppliedIds: async () => new Set([...state.meta.keys()].filter(key => key.startsWith('applied:')).map(key => key.slice('applied:'.length))),
   readCollections: async () => ({}),
   readConflicts: async () => [...state.conflicts],
   readFingerprints: async () => ({}),
@@ -74,7 +75,7 @@ vi.mock('./schedule/scheduleSync', () => ({
   },
 }));
 
-import { acceptBootstrap, createSyncRetry, loadData, readUnsent, retryConflict, synchronize, SYNC_RETRY_DELAYS_MS } from './sync';
+import { acceptBootstrap, createSyncRetry, loadData, readUnsent, retryableSyncError, retryConflict, synchronize, SYNC_RETRY_DELAYS_MS } from './sync';
 
 beforeEach(() => { state.outbox = []; state.meta.clear(); state.sent = []; state.conflicts = []; state.rejectParent = false; state.rejectLesson = false; state.attendanceVersion.clear(); state.attendanceAppliedIds.clear(); state.beforeSend = null; state.externalEdit = false; state.calls = []; state.scheduleError = null; state.changesError = null; });
 
@@ -414,5 +415,31 @@ describe('sync retry after a failure (0.8.2)', () => {
       vi.advanceTimersByTime(5000);
       expect(run).toHaveBeenCalledTimes(1);
     } finally { vi.useRealTimers(); }
+  });
+
+  it('0.8.3: a sync that fails after stop() (sign-out, unmount) does not arm the timer again', () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn();
+      const retry = createSyncRetry(run, [1000]);
+      const started = retry.generation;
+      retry.stop();
+      retry.failed(started);
+      expect(retry.scheduled).toBe(false);
+      vi.advanceTimersByTime(5000);
+      expect(run).not.toHaveBeenCalled();
+      // A sync started after the stop() still retries.
+      retry.failed(retry.generation);
+      expect(retry.scheduled).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('0.8.3: retries only failures that may pass by themselves', () => {
+    const withStatus = (status: number) => Object.assign(new Error('x'), { status });
+    expect(retryableSyncError(new TypeError('Network request failed'))).toBe(true);
+    expect(retryableSyncError(new Error('Network request timed out'))).toBe(true);
+    expect(retryableSyncError(withStatus(200))).toBe(true); // a Wi-Fi login page
+    for (const status of [408, 429, 500, 502, 503]) expect(retryableSyncError(withStatus(status))).toBe(true);
+    for (const status of [400, 401, 403, 404, 409, 422]) expect(retryableSyncError(withStatus(status))).toBe(false);
   });
 });

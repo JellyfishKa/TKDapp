@@ -8,7 +8,7 @@ import { shareXlsx } from '../reports';
 import { Role, Staff, asText, entityName, sameId } from '../types';
 import { Button, Chips, Empty, Notice, ScreenHeader, Section, colors, date, radius, space, type } from '../ui';
 import {
-  DISCIPLINE_LABELS, DrawSheetCheck, EntryCollections, applicationEntries, deadlinePassed, entryDisciplines, entryRowProblems, isLocalId, normalizeDrawSheetCheck,
+  DISCIPLINE_LABELS, DrawSheetCheck, EntryCollections, sheetEntries, deadlinePassed, entryDisciplines, entryRowProblems, isLocalId, normalizeDrawSheetCheck,
 } from './entryRules';
 import { OrganizerPanel } from './OrganizerPanel';
 import { ApplicationSize } from '../screens/LicenseScreen';
@@ -43,7 +43,7 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
   const event = (collections.events || []).find(row => sameId(row.id, eventId));
 
   const clubName = clubId ? applicationClubs(collections, eventId).find(club => club.id === clubId)?.name || (clubId === NO_CLUB ? 'без клуба' : `клуб № ${clubId}`) : '';
-  const rows = useMemo(() => applicationEntries(collections, eventId).filter(entry => !clubId || inClubRow(collections, entry.athleteId ?? entry.athlete_id, clubId)).map(entry => {
+  const rows = useMemo(() => sheetEntries(collections, eventId).filter(entry => !clubId || inClubRow(collections, entry.athleteId ?? entry.athlete_id, clubId)).map(entry => {
     const athlete = (collections.athletes || []).find(row => sameId(row.id, entry.athleteId ?? entry.athlete_id));
     const disciplines = entryDisciplines(collections, entry.id);
     return {

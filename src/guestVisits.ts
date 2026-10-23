@@ -18,10 +18,12 @@ export function guestQueryReady(query: string): boolean {
 /**
  * 0.8.1: what a failed online search means. Only a network failure (no HTTP status) falls back to the athletes on the
  * phone; a server answer (400, 404, 429, 500…) is shown as is, otherwise «нет связи» would hide the real reason.
+ * 0.8.3: a 2xx page that is not JSON (fetchGuests throws it with the 2xx status) comes from a Wi-Fi login page, not
+ * from the server: no connection, so the athletes on the phone are offered.
  */
 export function guestSearchFailure(error: unknown): { offline: true } | { offline: false; message: string } {
   const status = (error as { status?: unknown } | null)?.status;
-  if (typeof status !== 'number') return { offline: true };
+  if (typeof status !== 'number' || (status >= 200 && status < 300)) return { offline: true };
   const message = String((error as Error).message || '').trim();
   return { offline: false, message: message || `Ошибка сервера (${status})` };
 }

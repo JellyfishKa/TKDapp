@@ -3,7 +3,7 @@ import type { Collections, Command } from '../types';
 import { unassignedAthletes } from './athleteStats';
 import { athleteHall, homeHall, inPlace, isWithoutGroup, isWithoutHall, liveGroups, nameMatches, offeredOrAll, pendingNewAthletes, placeState } from './placement';
 import { formerAthletes, trainingAthletes } from '../training';
-import { unassignedCount } from '../screens/model';
+import { unassignedCount, unsentCount } from '../screens/model';
 import { filterRegister, registerEntries } from '../register/registerFilters';
 import { projectPending } from '../offlineQueue';
 
@@ -86,6 +86,27 @@ describe('0.8.1 placement rules', () => {
     // The administrator keeps every athlete editable.
     expect(placeState(left, denis, 'federation_admin')).toBe('unassigned');
   });
+  it('0.8.3: a leader removes an athlete without a home hall from the only group → still «без группы» and can be put back', () => {
+    const remove: Command = { id: 'r', type: 'groupMembership.upsert', payload: { groupId: 101, athleteId: 9, active: false } };
+    const start: Collections = { ...base, athletes: [...base.athletes!, { id: 9, fullName: 'Захаров Марк' }],
+      memberships: [...base.memberships!, { id: '101:9', groupId: 101, athleteId: 9, active: true }] };
+    const removed = projectPending(start, [remove]);
+    const mark = removed.athletes!.find(athlete => athlete.id === 9)!;
+    expect(mark.homePointId).toBe(11); // the hall of the group, like the 0.8.3 server
+    expect(placeState(removed, mark, 'club_leader')).toBe('unassigned');
+    expect(ids(trainingAthletes(removed, '', '', true, false, 'club_leader'))).toContain('9');
+    expect(ids(formerAthletes(removed, 'club_leader'))).not.toContain('9');
+    const back = projectPending(start, [remove, { id: 'b', type: 'groupMembership.upsert', payload: { groupId: 100, athleteId: 9, active: true } }]);
+    expect(placeState(back, back.athletes!.find(athlete => athlete.id === 9)!, 'club_leader')).toBe('grouped');
+    // Another active group left, or an existing home hall: the hall is not touched.
+    const two = projectPending({ ...start, memberships: [...start.memberships!, { id: '100:9', groupId: 100, athleteId: 9, active: true }] }, [remove]);
+    expect(two.athletes!.find(athlete => athlete.id === 9)!.homePointId).toBeUndefined();
+    const own = projectPending({ ...start, athletes: [...base.athletes!, { id: 9, fullName: 'Захаров Марк', homePointId: 20 }] }, [remove]);
+    expect(own.athletes!.find(athlete => athlete.id === 9)!.homePointId).toBe(20);
+    // Added to a group without a home hall: the group's hall becomes the home hall.
+    const added = projectPending({ ...base, athletes: [{ id: 4, fullName: 'Васильев Илья' }] }, [{ id: 'a', type: 'groupMembership.upsert', payload: { groupId: 100, athleteId: 4, active: true } }]);
+    expect(added.athletes![0].homePointId).toBe(10);
+  });
   it('a coach: athletes without a membership in the coach\'s groups are former, never «без группы»', () => {
     expect(unassignedAthletes(base, '', true, 'coach')).toEqual([]);
     expect(ids(formerAthletes(base, 'coach'))).toEqual(['2', '3', '4', '5', '7']);
@@ -131,5 +152,10 @@ describe('0.8.1 placement rules', () => {
     expect(pendingNewAthletes(outbox).map(item => [item.name, item.pointId, item.groupId])).toEqual([
       ['Новиков Лев', '10', ''], ['Орлов Ян', '11', '101'], ['Орлова Ия', '11', '101'],
     ]);
+    // 0.8.3: a command the server already applied (waiting only for the snapshot) is not «ждут отправки».
+    expect(pendingNewAthletes(outbox, ['b']).map(item => item.name)).toEqual(['Новиков Лев']);
+  });
+  it('«О приложении» counts only the changes still to send (0.8.3)', () => {
+    expect(unsentCount({ outbox: [{ id: 'a', type: 'athlete.create', payload: {} }, { id: 'b', type: 'attendance.upsert', payload: {} }], applied: ['b'] })).toBe(1);
   });
 });

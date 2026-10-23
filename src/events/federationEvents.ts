@@ -1,8 +1,8 @@
 // Federation tournaments (0.6.0): events with club_id NULL, visible to every staff member. Pure rules, unit-tested.
-import { activeMemberships, athleteStatus, isFormerForCoach } from '../athletes/athleteStats';
+import { activeMemberships, athleteGroups, isFormerForCoach } from '../athletes/athleteStats';
 import { live } from '../archive';
 import { Collections, Entity, Role, Staff, asText, entityName, sameId } from '../types';
-import { athleteClubIds } from './entryRules';
+import { athleteClubIds, entryBlockReason } from './entryRules';
 
 export const FEDERATION_EVENT_LABEL = 'Турнир федерации';
 
@@ -25,14 +25,24 @@ export function ownClubIds(collections: Collections, staff: Pick<Staff, 'role'> 
 }
 
 /**
- * Athletes that can be added to the event's application (active, not entered yet). In a federation tournament:
- * coach → active members of his groups; leader → athletes of his clubs (active group or home hall); admin → anyone.
+ * Clubs a leader reaches an athlete through (server 0.8.3): the clubs of the active groups; the home hall's club only
+ * when the athlete has no active membership anywhere.
+ */
+export function leaderAthleteClubIds(collections: Collections, athleteId: unknown): string[] {
+  if (!activeMemberships(collections, athleteId).length) return athleteClubIds(collections, athleteId);
+  return [...new Set(athleteGroups(collections, athleteId).map(place => asText(place.club?.id ?? place.point?.clubId ?? place.group.clubId)).filter(Boolean))];
+}
+
+/**
+ * Athletes that can be added to the event's application (active and not anonymized, not entered yet). In a federation
+ * tournament: coach → active members of his groups; leader → athletes of his clubs (active group, or home hall when
+ * the athlete is in no group); admin → anyone.
  * Club events keep the old list (every active athlete the phone has), except a coach's former athletes.
  */
 export function entryCandidates(collections: Collections, staff: Pick<Staff, 'role' | 'groupIds'> & { id?: unknown; clubIds?: unknown }, event: Entity | undefined): Entity[] {
   if (!event) return [];
   const entered = new Set((collections.eventEntries || []).filter(entry => sameId(entry.eventId ?? entry.event_id, event.id)).map(entry => asText(entry.athleteId ?? entry.athlete_id)));
-  const active = (collections.athletes || []).filter(athlete => athleteStatus(athlete) === 'active' && !entered.has(asText(athlete.id)));
+  const active = (collections.athletes || []).filter(athlete => entryBlockReason(athlete) === null && !entered.has(asText(athlete.id)));
   // A coach's former athletes (names kept for attendance history) are refused by the server (canAccessEventAthlete).
   if (!isFederationEvent(event)) return staff.role === 'coach' ? active.filter(athlete => !isFormerForCoach(collections, athlete, staff.role)) : active;
   if (staff.role === 'federation_admin') return active;
@@ -44,7 +54,7 @@ export function entryCandidates(collections: Collections, staff: Pick<Staff, 'ro
     return active.filter(athlete => activeMemberships(collections, athlete.id).some(membership => groups.has(asText(membership.groupId))));
   }
   const clubs = new Set(ownClubIds(collections, staff));
-  return active.filter(athlete => athleteClubIds(collections, athlete.id).some(clubId => clubs.has(clubId)));
+  return active.filter(athlete => leaderAthleteClubIds(collections, athlete.id).some(clubId => clubs.has(clubId)));
 }
 
 export type EventCreateInput = {
@@ -55,11 +65,17 @@ export type EventCreateInput = {
   defaultClubId: unknown;
   title: string; startsOn: string; endsOn: string; location: string; capacity?: number;
 };
+/** Server limits of the event text fields (0.8.3). */
+export const EVENT_LOCATION_MAX = 500;
+export const EVENT_ORGANIZER_MAX = 500;
+export const EVENT_DESCRIPTION_MAX = 10000;
+
 export type EventCreateResult = { ok: true; payload: Record<string, unknown> } | { ok: false; error: string };
 
 /** `event.create` payload: an admin's competition defaults to the whole federation (no clubId); camps always need a club; leaders always send theirs. */
 export function buildEventCreate(input: EventCreateInput): EventCreateResult {
   const admin = input.role === 'federation_admin';
+  if (input.location.length > EVENT_LOCATION_MAX) return { ok: false, error: `Место проведения: не больше ${EVENT_LOCATION_MAX} символов.` };
   const federation = admin && input.form === 'competition' && (input.scope === 'federation' || input.scope === '');
   const clubId = admin && input.scope && input.scope !== 'federation' ? input.scope : input.defaultClubId;
   if (!federation && (clubId == null || clubId === '')) return { ok: false, error: input.form === 'camp' ? 'Сборы проводит клуб: выберите клуб.' : 'Выберите клуб.' };

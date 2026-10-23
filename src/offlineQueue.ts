@@ -63,6 +63,15 @@ export function projectPending(collections: Collections, commands: Command[], lo
       const existing = rows.find(m => sameId(m.groupId, groupId) && sameId(m.athleteId, athleteId));
       const membership = { ...existing, ...command.payload, id: `${groupId}:${athleteId}`, version: existing?.version ?? 0, pendingSync: true };
       projected.memberships = existing ? rows.map(m => m === existing ? membership : m) : [...rows, membership];
+      // 0.8.3 server rule: an athlete without a home hall gets the group's hall when added to a group, and when the last
+      // active membership ends (otherwise a club leader would lose the athlete as «ушёл» right after «Убрать из группы»).
+      const pointId = (projected.groups || []).find(group => sameId(group.id, groupId))?.pointId;
+      // `placedElsewhere`: an active membership in another club, not on this phone.
+      const otherActive = projected.memberships.some(m => m !== membership && sameId(m.athleteId, athleteId) && m.active !== false);
+      if (pointId != null) {
+        projected.athletes = (projected.athletes || []).map(athlete => sameId(athlete.id, athleteId) && (athlete.homePointId == null || athlete.homePointId === '')
+          && (command.payload.active !== false || (!otherActive && athlete.placedElsewhere !== true)) ? { ...athlete, homePointId: pointId, pendingSync: true } : athlete);
+      }
     } else if (command.type === 'attendance.upsert') {
       // Pending taps count everywhere at once (athlete card, reports), not only on the attendance screen.
       const { lessonId: rawLessonId, athleteId } = command.payload;
@@ -102,6 +111,18 @@ export function projectPending(collections: Collections, commands: Command[], lo
       const changes: Record<string, unknown> = command.type === 'athlete.assignPoint'
         ? { homePointId: command.payload.pointId ?? null }
         : Object.fromEntries((['fullName', 'birthDate', 'status', 'inactiveFrom'] as const).filter(key => key in command.payload).map(key => [key, command.payload[key]]));
+      // 0.8.3 server rule: «не занимается» ends every active group membership; an athlete without a home hall gets the hall
+      // of the lowest-id group among them (otherwise a club leader would lose the athlete).
+      if (command.type === 'athlete.update' && changes.status === 'inactive') {
+        const ended = (projected.memberships || []).filter(m => sameId(m.athleteId, athleteId) && m.active !== false)
+          .sort((a, b) => Number(a.groupId) - Number(b.groupId));
+        if (ended.length) {
+          projected.memberships = (projected.memberships || []).map(m => ended.includes(m) ? { ...m, active: false, pendingSync: true } : m);
+          const pointId = (projected.groups || []).find(group => sameId(group.id, ended[0].groupId))?.pointId;
+          const athlete = (projected.athletes || []).find(row => sameId(row.id, athleteId));
+          if (pointId != null && (athlete?.homePointId == null || athlete.homePointId === '') && !('homePointId' in changes)) changes.homePointId = pointId;
+        }
+      }
       projected.athletes = (projected.athletes || []).map(athlete => sameId(athlete.id, athleteId) ? { ...athlete, ...changes, pendingSync: true } : athlete);
     } else if (command.type === 'athlete.profile.update') {
       // Partial register patch; the same derived rules as the server (services/athleteProfile.js).

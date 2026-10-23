@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { getSession, saveSession } from './local';
+import { getSession, saveSession, sessionEpoch } from './local';
 import { refreshToken } from './api';
-import { dueDateEndIso } from './billingRules';
 import { shareXlsx } from './reports';
 import { defaultReportYear, PeriodKind } from './reportYears';
 import { Entity, asText } from './types';
 import { foregroundOn } from './theme';
+import { EVENT_DESCRIPTION_MAX, EVENT_LOCATION_MAX, EVENT_ORGANIZER_MAX } from './events/federationEvents';
 import { checkOrganizerEmails } from './events/sendRules';
 import { FEATURE_OFF_TEXT, featureOn } from './license';
 import { useLicense } from './licenseContext';
@@ -20,13 +20,15 @@ type EventUpdate = { eventId: string | number; title: string; location: string; 
 
 /** Runs a REST call with the saved session; on 401 renews the token once and repeats it. */
 export async function withSession<T>(call: (base: string, token: string) => Promise<T>): Promise<T> {
+  // 0.8.3: read before the session, so a renewal answered after «Выйти» is not written back.
+  const epoch = sessionEpoch();
   const session = await getSession();
   if (!session) throw new Error('Войдите в приложение снова');
   try { return await call(session.base, session.token); }
   catch (error) {
     if ((error as Error & { status?: number }).status !== 401 || !session.refreshToken) throw error;
-    const renewed = await refreshToken(session.base, session.refreshToken);
-    await saveSession(session.base, renewed.token);
+    const renewed = await refreshToken(session.base, session.refreshToken, epoch);
+    await saveSession(session.base, renewed.token, undefined, epoch);
     return call(session.base, renewed.token);
   }
 }
@@ -61,14 +63,15 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   }, [event.id, event.version]);
   async function save() {
     if (busy) return;
+    // 0.8.3: a plain YYYY-MM-DD is the end of that day in Moscow on the server (no device-timezone instant).
     const deadlineDay = dateInputToIso(deadline);
-    const deadlineIso = deadlineDay === null ? null : dueDateEndIso(deadlineDay);
-    if (title.trim().length < 2 || deadlineIso === null) { setError('Проверьте название и срок подачи заявок: дата пишется как ДД.ММ.ГГГГ, например 15.11.2026.'); return; }
+    if (title.trim().length < 2 || deadlineDay === null) { setError('Проверьте название и срок подачи заявок: дата пишется как ДД.ММ.ГГГГ, например 15.11.2026.'); return; }
+    if (location.trim().length > EVENT_LOCATION_MAX || organizer.trim().length > EVENT_ORGANIZER_MAX || description.trim().length > EVENT_DESCRIPTION_MAX) { setError('Слишком длинный текст: место и организатор — не больше 500 символов, описание — не больше 10000.'); return; }
     const emails = checkOrganizerEmails(organizerEmail, organizerEmailCc);
     if (canEditOrganizerEmail && !emails.ok) { setError('Проверьте почту организатора.'); return; }
     setBusy(true); setError('');
     try {
-      await onUpdate({ eventId: event.id, title: title.trim(), location: location.trim(), organizer: organizer.trim(), description: description.trim(), registrationDeadline: deadlineIso || null, paymentRequired,
+      await onUpdate({ eventId: event.id, title: title.trim(), location: location.trim(), organizer: organizer.trim(), description: description.trim(), registrationDeadline: deadlineDay || null, paymentRequired,
         ...(isAdmin ? { region: region.trim() || null, department: department.trim() || null, drawSheetTitle: drawSheetTitle.trim() || null } : {}),
         ...(canEditOrganizerEmail && emails.ok ? { organizerEmail: emails.organizerEmail, organizerEmailCc: emails.organizerEmailCc } : {}) });
       setEditing(false);
@@ -92,10 +95,10 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
       : <Text style={s.help}>Это турнир федерации: сведения о нём меняет администратор федерации.</Text>}
     {editing && canEdit ? <>
       <Field label="Название" value={title} onChangeText={setTitle} />
-      <Field label="Место проведения" value={location} onChangeText={setLocation} />
-      <Field label="Организатор" value={organizer} onChangeText={setOrganizer} />
+      <Field label="Место проведения" value={location} onChangeText={setLocation} maxLength={EVENT_LOCATION_MAX} />
+      <Field label="Организатор" value={organizer} onChangeText={setOrganizer} maxLength={EVENT_ORGANIZER_MAX} />
       <Field label="Принимаем заявки до" value={deadline} onChangeText={text => setDeadline(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="15.11.2026" error={deadline.trim() && dateInputToIso(deadline) === null ? dateInputError : undefined} hint="День.месяц.год, например 15.11.2026. Если срока нет, оставьте пустым." />
-      <Field label="Описание" value={description} onChangeText={setDescription} multiline />
+      <Field label="Описание" value={description} onChangeText={setDescription} multiline maxLength={EVENT_DESCRIPTION_MAX} />
       {canEditOrganizerEmail ? <>
         <Field testID="event-organizer-email" label="Почта организатора" value={organizerEmail} onChangeText={setOrganizerEmail} keyboardType="email-address" maxLength={255} placeholder="org@example.ru"
           error={emailCheck.ok ? undefined : emailCheck.emailError} hint="Сюда уйдёт заявка кнопкой «Отправить организатору» на экране «Заявка и лист жеребьёвки»." />

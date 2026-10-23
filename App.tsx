@@ -6,12 +6,12 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { acceptInvite, configureRefreshTokenStore, guardianLinkCode, inviteGuardian, login, normalizeServerUrl, refreshToken } from './src/api';
 import { submitInvite, validateInvitePassword } from './src/invitePassword';
 import { cleanupReportCache } from './src/reports';
-import { checkPin, clearAccount, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readProfile, readSavedFederation, savePin, saveProfile, saveRefreshToken, saveSession, signOutAccount, UnsentChangesError } from './src/local';
+import { checkPin, clearAccount, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readProfile, readSavedFederation, savePin, saveProfile, saveRefreshToken, saveSession, sessionEpoch, signOutAccount, UnsentChangesError } from './src/local';
 import { configureErrorReporting, conflictSummary, flushErrors, installGlobalHandlers, recordError } from './src/errorReporting';
 import { ErrorBoundary } from './src/ErrorBoundary';
 import { AboutScreen } from './src/AboutScreen';
 import { ClientErrorsScreen } from './src/ClientErrorsScreen';
-import { acceptBootstrap, AppData, bootstrap, createSyncRetry, discardConflict, loadData, newCommand, queueCommand, readUnsent, retryConflict, synchronize, syncIdle } from './src/sync';
+import { acceptBootstrap, AppData, bootstrap, createSyncRetry, discardConflict, loadData, newCommand, queueCommand, readUnsent, retryableSyncError, retryConflict, synchronize, syncIdle } from './src/sync';
 import { asText, Entity, Federation, sameId, Tab } from './src/types';
 import { describeProblem, OFFLINE_SIGN_IN_MESSAGE, ProblemInfo } from './src/errors';
 import { createTrailingDebounce } from './src/writeQueue';
@@ -52,7 +52,7 @@ import type { FormInit, FormKind } from './src/screens/shared';
 const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'federationApplication', 'entryEditor', 'results']);
 /** The silent sync after taps waits this long after the last tap, so a burst of taps is sent in one sync. */
 const SILENT_REFRESH_DELAY_MS = 1800;
-/** While the app is open the screens are redrawn once a minute, so «Сегодня» and «Идёт сейчас» follow the clock. */
+/** While the app is open the clock screens (<Ticking>) are redrawn once a minute, so «Сегодня» and «Идёт сейчас» follow the clock. */
 const CLOCK_TICK_MS = 60_000;
 /** Message shown (and thrown to the caller) when a change could not be written to the phone's database. */
 const SAVE_FAILED = 'Изменение не сохранилось на телефоне. Попробуйте нажать ещё раз.';
@@ -69,6 +69,22 @@ configureErrorReporting({ storage: { get: getMeta, put: putMeta }, platform: Pla
 installGlobalHandlers();
 // 0.8.2: a refresh token rotated by the server is stored by every caller of refreshToken() (sync, exports, guest search).
 configureRefreshTokenStore(saveRefreshToken);
+
+/**
+ * 0.8.3: the minute tick (and the return to the app) redraws only the screens that read the clock («Сегодня», the
+ * attendance screen) through <Ticking>, not the whole app: heavy screens («Оплаты») used to freeze once a minute.
+ */
+const clockListeners = new Set<() => void>();
+function tickClock() { clockListeners.forEach(listener => listener()); }
+function Ticking({ render }: { render: () => React.ReactNode }) {
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const listener = () => setMinute(n => n + 1);
+    clockListeners.add(listener);
+    return () => { clockListeners.delete(listener); };
+  }, []);
+  return <>{render()}</>;
+}
 
 export default function App() {
   // «Перезапустить» on the error screen remounts the whole interface; the data on the phone stays.
@@ -134,8 +150,6 @@ function AppContent() {
     const current = dataRef.current;
     if (current && phaseRef.current === 'ready') void refreshRef.current(current, true);
   });
-  /** Bumped on return to the app and once a minute while it is open: redraws the screens that read the clock. */
-  const [, setClock] = useState(0);
   // Android back: pop the stack first, then return to «Сегодня», then let Android leave the app.
   const nav = useNavigationStack(() => { if (phase === 'ready' && tab !== 'today') { setTab('today'); return true; } return false; });
   // Error reports name the current screen and scrub the names and contacts found in the data on the phone.
@@ -172,6 +186,10 @@ function AppContent() {
     // A manual refresh sends everything now; the pending post-tap refresh is not needed any more.
     if (!silent) { silentRefresh.current?.cancel(); setUpdateCheckKey(n => n + 1); }
     syncLock.current = true;
+    // 0.8.3: a failure after a stop() since now (sign-out, background, unmount) must not arm the retry again, and a
+    // token renewed after a sign-out is not written back.
+    const generation = retry.current?.generation;
+    const epoch = sessionEpoch();
     const session = await getSession();
     if (!session) { syncLock.current = false; return; }
     setSyncing(true);
@@ -184,13 +202,13 @@ function AppContent() {
     const noteFailure = (error: unknown) => {
       if (!describeProblem(error).offline && (error as { status?: unknown } | null)?.status !== 401) void recordError('sync', error);
     };
-    // 0.8.2: after a failure the counts follow what did reach the server, and changes still waiting are retried later
-    // (not after a refused session: that needs signing in again).
+    // 0.8.2: after a failure the counts follow what did reach the server, and changes still waiting are retried later.
+    // 0.8.3: only when the failure may pass by itself (no connection, 5xx); «Доступ отозван» and other 4xx are not repeated.
     const failed = async (error: unknown) => {
       try {
         const local = await loadData(current.federation, current.staff);
         setData(local);
-        if (local.outbox.length && (error as { status?: unknown } | null)?.status !== 401 && AppState.currentState !== 'background') retry.current?.failed();
+        if (local.outbox.length && retryableSyncError(error) && AppState.currentState !== 'background') retry.current?.failed(generation);
       } catch (reloadError) { console.warn('Reloading local data failed:', reloadError); }
     };
     const synced = (next: AppData, token: string) => {
@@ -207,7 +225,7 @@ function AppContent() {
     try { synced(await synchronize(session.base, session.token, current, { manual: !silent }), session.token); }
     catch (error) {
       if ((error as Error & { status?: number }).status === 401 && session.refreshToken) {
-        try { const renewed = await refreshToken(session.base, session.refreshToken); await saveSession(session.base, renewed.token, renewed.refreshToken); synced(await synchronize(session.base, renewed.token, current, { manual: !silent }), renewed.token); } catch (refreshError) { noteFailure(refreshError); report(refreshError); await failed(refreshError); }
+        try { const renewed = await refreshToken(session.base, session.refreshToken, epoch); await saveSession(session.base, renewed.token, renewed.refreshToken, epoch); synced(await synchronize(session.base, renewed.token, current, { manual: !silent }), renewed.token); } catch (refreshError) { noteFailure(refreshError); report(refreshError); await failed(refreshError); }
       } else { noteFailure(error); if (!silent) report(error); await failed(error); }
     }
     finally {
@@ -220,7 +238,7 @@ function AppContent() {
   // 0.8.2: back in the app (often with the connection back too): send what waits and redraw for the current time.
   useEffect(() => {
     let minute: ReturnType<typeof setInterval> | null = null;
-    const tick = () => setClock(n => n + 1);
+    const tick = tickClock;
     const startClock = () => { if (minute === null) minute = setInterval(tick, CLOCK_TICK_MS); };
     const stopClock = () => { if (minute !== null) clearInterval(minute); minute = null; };
     let last = AppState.currentState;
@@ -399,7 +417,8 @@ function AppContent() {
   function renderRoute(route: Route): React.ReactNode {
     if (!data) return null;
     switch (route.name) {
-      case 'attendance': return <AttendanceScreen data={data} view={attendanceView} onSelectGroup={selectGroup} onSelectLesson={setSelectedLesson} add={add} openForm={openForm} onBack={nav.back} />;
+      case 'attendance': return <Ticking render={() => <AttendanceScreen data={data} view={selectAttendance(collections, data.outbox, data.idMappings, selectedGroup, selectedLesson)}
+        onSelectGroup={selectGroup} onSelectLesson={setSelectedLesson} add={add} openForm={openForm} onBack={nav.back} />} />;
       // «Отправить ещё раз» puts the change back into the queue and sends it (before, it waited for a manual sync).
       case 'sync': return <SyncScreen data={data} syncing={syncing} onSync={() => void refresh(data)} onBack={nav.back}
         onRetry={c => void retryConflict(c).then(reload).then(() => silentRefresh.current?.schedule()).catch(error => Alert.alert('Не получилось', describeProblem(error).message))}
@@ -417,7 +436,7 @@ function AppContent() {
       case 'acceptPayment': return <AcceptPaymentScreen key={`${route.athleteId}:${route.period || ''}`} athleteId={route.athleteId} initialPeriod={route.period} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />;
       case 'equipmentSale': return <EquipmentSaleScreen key={String(route.athleteId ?? '')} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />;
       case 'addAthlete': return <AddAthleteWizard collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onDone={nav.back} onCancel={nav.back} initialPointId={route.pointId} initialGroupId={route.groupId} />;
-      case 'unassigned': return <UnassignedAthletes collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} pending={pendingNewAthletes(data.outbox)} onOpenAthlete={athleteId => nav.navigate({ name: 'athlete', athleteId })} onBack={nav.back} />;
+      case 'unassigned': return <UnassignedAthletes collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} pending={pendingNewAthletes(data.outbox, data.applied)} onOpenAthlete={athleteId => nav.navigate({ name: 'athlete', athleteId })} onBack={nav.back} />;
       case 'register': return <RegisterScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} staffId={data.staff.id} onBack={nav.back} />;
       case 'athleteProfile': {
         const athlete = (data.collections.athletes || []).find(row => sameId(row.id, route.athleteId));
@@ -467,14 +486,14 @@ function AppContent() {
         {/* Update check: offline or unreachable means «no update», so it never blocks offline work. */}
         <View style={{ paddingHorizontal: 12 }}><AppUpdateBanner base={server || null} refreshKey={updateCheckKey} /></View>
         <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={[s.page, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]} refreshControl={<RefreshControl refreshing={syncing} onRefresh={() => void refresh(data)} tintColor={accent} colors={[accent]} />} keyboardShouldPersistTaps="handled">
-          {tab === 'today' ? <TodayScreen data={data}
+          {tab === 'today' ? <Ticking render={() => <TodayScreen data={data}
             onMarkAttendance={card => { setSelectedGroup(asText(card.lesson.groupId)); setSelectedLesson(id(card.lesson)); nav.navigate({ name: 'attendance' }); }}
             onOpenAttendance={() => { setSelectedLesson(''); nav.navigate({ name: 'attendance' }); }}
             onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })}
             onOpenSync={() => nav.navigate({ name: 'sync' })}
             onNewAthlete={openAddAthlete}
             onOpenPayments={() => setTab('payments')}
-            onOpenEvents={() => setTab('events')} /> : null}
+            onOpenEvents={() => setTab('events')} />} /> : null}
           {tab === 'athletes' ? <AthletesScreen data={data} add={add} onAthletePress={a => nav.navigate({ name: 'athlete', athleteId: a.id })} onAddAthlete={openAddAthlete} onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })} focus={athletesFocus} /> : null}
           {tab === 'events' ? <EventsScreen data={data} add={add} openForm={openForm} invite={invite} selectedCompetition={selectedCompetition} onSelectCompetition={setSelectedCompetition} selectedCamp={selectedCamp} onSelectCamp={setSelectedCamp} /> : null}
           {tab === 'payments' ? <PaymentsScreen data={data} openForm={openForm} onChanged={async () => { await refresh(data); }} /> : null}

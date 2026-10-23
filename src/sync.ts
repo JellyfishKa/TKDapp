@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import { bootstrap, changes, sendCommands } from './api';
-import { addConflict, appliedMetaKey, deleteMeta, deleteRecords, enqueue, getMeta, putMeta, readCollections, readConflicts, readFingerprints, readOutbox, removeConflict, removeOutbox, saveProfile, storeCollections } from './local';
+import { addConflict, appliedMetaKey, deleteMeta, deleteRecords, enqueue, getMeta, putMeta, readCollections, readConflicts, readAppliedIds, readFingerprints, readOutbox, removeConflict, removeOutbox, saveProfile, storeCollections } from './local';
 import { describeProblem } from './errors';
 import { attendanceKey, localIdFor, projectPending, resolveReferences, supersededAttendanceIds } from './offlineQueue';
 import { ensureScheduledLessons } from './schedule/scheduleSync';
@@ -28,8 +28,8 @@ async function readLicense(): Promise<License | null> {
  * still leave the outbox right away.
  */
 async function appliedIds(outbox: Command[]): Promise<Set<string>> {
-  const marks = await Promise.all(outbox.map(command => getMeta(appliedMetaKey(command.id))));
-  return new Set(outbox.filter((_, index) => marks[index] !== null).map(command => command.id));
+  const marked = await readAppliedIds();
+  return new Set(outbox.filter(command => marked.has(command.id)).map(command => command.id));
 }
 /** The outbox without the applied commands: what still has to be sent. */
 export async function readUnsent(): Promise<Command[]> {
@@ -231,21 +231,35 @@ export async function retryConflict(conflict: Conflict): Promise<void> {
 /** 0.8.2: pauses before the next try after a failed sync while changes wait on the phone (the last one repeats). */
 export const SYNC_RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 300_000];
 /**
+ * 0.8.3: only a failure that may pass by itself is retried: no answer (no connection, time limit), a 2xx page that is
+ * not JSON (Wi-Fi login page), 408 / 429 and 5xx. Other 4xx («Доступ отозван», a refused session) would only repeat.
+ */
+export function retryableSyncError(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status !== 'number') return true;
+  return status < 300 || status === 408 || status === 429 || status >= 500;
+}
+/**
  * Retry timer for the app: `failed()` plans one more try after the next pause (30 s, 1, 2, then every 5 min);
- * `stop()` (success, app in background, signing out) cancels it and starts the pauses from the beginning again.
+ * `stop()` (success, app in background, signing out, unmount) cancels it and starts the pauses from the beginning again.
+ * 0.8.3: `failed(generation)` with the `generation` read when the sync started is ignored after a `stop()` since then,
+ * so a sync that was still running at sign-out or unmount cannot arm the timer again.
  */
 export function createSyncRetry(run: () => void, delays = SYNC_RETRY_DELAYS_MS) {
   let attempt = 0;
+  let generation = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const cancel = () => { if (timer !== null) clearTimeout(timer); timer = null; };
   return {
-    failed() {
+    failed(since?: number) {
+      if (since !== undefined && since !== generation) return;
       cancel();
       const delay = delays[Math.min(attempt, delays.length - 1)];
       attempt += 1;
       timer = setTimeout(() => { timer = null; run(); }, delay);
     },
-    stop() { cancel(); attempt = 0; },
+    stop() { cancel(); attempt = 0; generation += 1; },
+    get generation() { return generation; },
     get scheduled() { return timer !== null; },
   };
 }

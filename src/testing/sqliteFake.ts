@@ -157,6 +157,7 @@ export function createSqliteFake(options: { busyMode?: BusyMode } = {}) {
         if (sql === 'SELECT collection,data FROM records') return [...store.records.values()].map(({ collection, data }) => ({ collection, data })) as T[];
         if (sql === 'SELECT data FROM outbox ORDER BY rowid') return [...store.outbox.values()].sort((a, b) => a.rowid - b.rowid).map(({ data }) => ({ data })) as T[];
         if (sql === 'SELECT data FROM conflicts') return [...store.conflicts.values()].map(data => ({ data })) as T[];
+        if (sql === "SELECT key FROM meta WHERE key LIKE 'applied:%'") return [...store.meta.keys()].filter(key => key.startsWith('applied:')).map(key => ({ key })) as T[];
         throw new Error(`sqliteFake: unsupported getAll: ${sql}`);
       },
       async closeAsync(): Promise<void> {

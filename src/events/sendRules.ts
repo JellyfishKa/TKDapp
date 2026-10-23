@@ -1,7 +1,7 @@
 // «Отправить организатору» and «Образец организатора» (0.5.0): pure rules, unit-tested (no React Native imports).
 import { athleteGroups, groupCoaches } from '../athletes/athleteStats';
 import { Collections, Command, Entity, asText, entityName, sameId } from '../types';
-import { EntryCollections, athleteClubIds, applicationEntries, entryRowProblems } from './entryRules';
+import { EntryCollections, athleteClubIds, entryRowProblems, sheetEntries } from './entryRules';
 
 export { athleteClubIds };
 
@@ -41,7 +41,7 @@ export type ClubChoice = { id: string; name: string };
 /** Clubs that have athletes in this event's application; more than one means the sender picks a club. */
 export function applicationClubs(collections: Collections, eventId: unknown): ClubChoice[] {
   const ids = new Set<string>();
-  for (const entry of applicationEntries(collections, eventId)) for (const clubId of athleteClubIds(collections, entry.athleteId ?? entry.athlete_id)) ids.add(clubId);
+  for (const entry of sheetEntries(collections, eventId)) for (const clubId of athleteClubIds(collections, entry.athleteId ?? entry.athlete_id)) ids.add(clubId);
   return [...ids].map(clubId => {
     const club = (collections.clubs || []).find(row => sameId(row.id, clubId));
     return { id: clubId, name: club ? entityName(club) : `Клуб № ${clubId}` };
@@ -50,7 +50,7 @@ export function applicationClubs(collections: Collections, eventId: unknown): Cl
 
 /** Entries and coach names of one club's part of the application (all entries when no club is chosen). */
 export function clubApplication(collections: Collections, eventId: unknown, clubId: string | null): { count: number; coaches: string[] } {
-  const entries = applicationEntries(collections, eventId).filter(entry => clubId === null || athleteClubIds(collections, entry.athleteId ?? entry.athlete_id).includes(clubId));
+  const entries = sheetEntries(collections, eventId).filter(entry => clubId === null || athleteClubIds(collections, entry.athleteId ?? entry.athlete_id).includes(clubId));
   const coaches = new Set<string>();
   for (const entry of entries) {
     for (const place of athleteGroups(collections, entry.athleteId ?? entry.athlete_id)) {
@@ -159,7 +159,7 @@ const counted = (value: unknown) => { const n = Number(value); return Number.isF
  */
 export function federationSummary(collections: EntryCollections, eventId: unknown, today: Date = new Date()): ApplicationSummary {
   const byClub = new Map<string, ClubSummary>();
-  const entries = applicationEntries(collections, eventId);
+  const entries = sheetEntries(collections, eventId);
   for (const entry of entries) {
     const athleteId = entry.athleteId ?? entry.athlete_id;
     const problems = entryRowProblems(collections, entry, today);

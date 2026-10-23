@@ -4,7 +4,7 @@ import type { AppData } from '../sync';
 import { foregroundOn } from '../theme';
 import { GroupCoaches } from '../staff/StaffScreen';
 import { refreshToken } from '../api';
-import { getSession, saveSession } from '../local';
+import { getSession, saveSession, sessionEpoch } from '../local';
 import { fetchStaff } from '../staff/staffApi';
 import { TrainerMark } from '../TrainingManagement';
 import { LessonCancelPanel } from '../schedule/LessonCancel';
@@ -29,13 +29,15 @@ type Props = {
 
 /** Full staff list for «Провёл другой тренер» (online only); renews an expired token once, like the Excel exports. */
 async function loadStaff() {
+  // 0.8.3: read before the session, so a renewal answered after «Выйти» is not written back.
+  const epoch = sessionEpoch();
   const session = await getSession();
   if (!session) throw new Error('Войдите в приложение снова');
   try { return await fetchStaff(session.base, session.token); }
   catch (error) {
     if ((error as Error & { status?: number }).status !== 401 || !session.refreshToken) throw error;
-    const renewed = await refreshToken(session.base, session.refreshToken);
-    await saveSession(session.base, renewed.token);
+    const renewed = await refreshToken(session.base, session.refreshToken, epoch);
+    await saveSession(session.base, renewed.token, undefined, epoch);
     return fetchStaff(session.base, renewed.token);
   }
 }

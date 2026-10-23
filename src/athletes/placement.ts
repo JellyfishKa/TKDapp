@@ -130,11 +130,12 @@ export type PendingAthlete = { commandId: string; name: string; pointId: string;
 /**
  * New athletes added on this phone and not yet sent (athlete.create / family.create in the outbox). They get their
  * server id only after the sync, so they are listed apart and cannot be changed until then.
+ * `applied` (AppData.applied): commands the server already applied are not «ждут отправки» (0.8.3).
  */
-export function pendingNewAthletes(commands: readonly Command[]): PendingAthlete[] {
+export function pendingNewAthletes(commands: readonly Command[], applied: readonly string[] = []): PendingAthlete[] {
   const result: PendingAthlete[] = [];
   for (const command of commands) {
-    if (command.type !== 'athlete.create' && command.type !== 'family.create') continue;
+    if ((command.type !== 'athlete.create' && command.type !== 'family.create') || applied.includes(command.id)) continue;
     const p = command.payload || {};
     const athletes = command.type === 'athlete.create' ? [p] : Array.isArray(p.athletes) ? p.athletes as Array<Record<string, unknown>> : [];
     athletes.forEach((athlete, index) => {

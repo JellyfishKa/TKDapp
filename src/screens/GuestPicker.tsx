@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { refreshToken } from '../api';
-import { getSession, saveSession } from '../local';
+import { getSession, saveSession, sessionEpoch } from '../local';
 import { fetchGuests } from '../guestApi';
 import { filterGuestResults, GuestCandidate, guestQueryReady, guestSearchFailure, localGuestCandidates } from '../guestVisits';
 import type { Collections, Entity } from '../types';
@@ -9,13 +9,15 @@ import { Button, colors, Field, Notice, radius, type } from '../ui';
 
 /** Online guest search; renews an expired token once, like the staff list and the Excel exports. */
 async function searchOnline(query: string): Promise<GuestCandidate[]> {
+  // 0.8.3: read before the session, so a renewal answered after «Выйти» is not written back.
+  const epoch = sessionEpoch();
   const session = await getSession();
   if (!session) throw new Error('Войдите в приложение снова');
   try { return await fetchGuests(session.base, session.token, query); }
   catch (error) {
     if ((error as Error & { status?: number }).status !== 401 || !session.refreshToken) throw error;
-    const renewed = await refreshToken(session.base, session.refreshToken);
-    await saveSession(session.base, renewed.token);
+    const renewed = await refreshToken(session.base, session.refreshToken, epoch);
+    await saveSession(session.base, renewed.token, undefined, epoch);
     return fetchGuests(session.base, renewed.token, query);
   }
 }

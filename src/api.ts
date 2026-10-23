@@ -138,19 +138,20 @@ export async function remindEventCharge(base: string, token: string, chargeId: n
   return request(base, `/api/mobile/events/charges/${chargeId}/remind`, token, {});
 }
 /** Where a rotated refresh token is kept (App sets the secure store), so every caller of refreshToken() persists it. */
-let keepRefreshToken: ((refreshToken: string) => Promise<void>) | null = null;
-export function configureRefreshTokenStore(store: ((refreshToken: string) => Promise<void>) | null): void { keepRefreshToken = store; }
+let keepRefreshToken: ((refreshToken: string, epoch?: number) => Promise<void>) | null = null;
+export function configureRefreshTokenStore(store: ((refreshToken: string, epoch?: number) => Promise<void>) | null): void { keepRefreshToken = store; }
 /**
  * Renews the access token. 0.8.2 servers rotate the refresh token too (`{ token, refreshToken }`): the new one is
  * stored before this returns, otherwise the phone would be signed out when the original one expires (180 days).
  * Older servers answer only `{ token }` and the stored refresh token stays.
+ * 0.8.3 `epoch`: the session epoch read with the session (local.sessionEpoch); the store skips it after a sign-out.
  */
-export async function refreshToken(base: string, refresh: string): Promise<{ token: string; refreshToken?: string }> {
+export async function refreshToken(base: string, refresh: string, epoch?: number): Promise<{ token: string; refreshToken?: string }> {
   const answer = await request<{ token: string; refreshToken?: unknown }>(base, '/api/mobile/refresh', undefined, { refreshToken: refresh });
   const rotated = typeof answer.refreshToken === 'string' && answer.refreshToken ? answer.refreshToken : undefined;
   if (rotated && keepRefreshToken) {
     // The renewed access token still works for this call; the failure is only logged.
-    try { await keepRefreshToken(rotated); } catch (error) { console.warn('Saving the new refresh token failed:', error); }
+    try { await keepRefreshToken(rotated, epoch); } catch (error) { console.warn('Saving the new refresh token failed:', error); }
   }
   return { token: answer.token, ...(rotated ? { refreshToken: rotated } : {}) };
 }

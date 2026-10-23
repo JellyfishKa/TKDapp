@@ -29,6 +29,27 @@ export function applicationEntries(collections: Collections, eventId: unknown): 
   return (collections.eventEntries || []).filter(entry => sameId(entry.eventId ?? entry.event_id, eventId) && !INACTIVE_ENTRY_STATUSES.includes(asText(entry.status)));
 }
 
+/** Server refusals (TKDsite 0.8.3) for an athlete who cannot get a new tournament entry; same wording. */
+export const ATHLETE_INACTIVE_ENTRY = 'Спортсмен не занимается: сначала верните его в занимающиеся';
+export const ATHLETE_ANONYMIZED_ENTRY = 'Данные спортсмена удалены по запросу: в заявку его не добавить';
+
+/** Why the athlete cannot be in an application (not active / personal data deleted); null when they can. A missing status counts as active. */
+export function entryBlockReason(athlete: Entity | undefined): string | null {
+  if (!athlete) return null;
+  const status = asText(athlete.status);
+  if (status && status !== 'active') return ATHLETE_INACTIVE_ENTRY;
+  return athlete.anonymizedAt ?? athlete.anonymized_at ? ATHLETE_ANONYMIZED_ENTRY : null;
+}
+
+/**
+ * Entries of the draw sheet, its check, the application summary and the tariff usage: `applicationEntries` without
+ * the athletes who are not active or were anonymized (results and performances still use `applicationEntries`).
+ */
+export function sheetEntries(collections: Collections, eventId: unknown): Entity[] {
+  const athletes = collections.athletes || [];
+  return applicationEntries(collections, eventId).filter(entry => entryBlockReason(athletes.find(row => sameId(row.id, entry.athleteId ?? entry.athlete_id))) === null);
+}
+
 /** Discipline rows of one entry (snapshot `entryDisciplines`, camelCase first). */
 export function entryDisciplines(collections: EntryCollections, entryId: unknown): EntryDiscipline[] {
   return (collections.entryDisciplines || [])
@@ -132,15 +153,24 @@ export function suggestForAthlete(athlete: Entity | undefined, options: readonly
 }
 
 // ---- deadline ----
-/** True after the event's registration deadline (ISO instant, end of the day). */
+/** Federation time is Moscow (UTC+3, no daylight saving): the calendar day «today» for tournament rules. */
+export const federationDay = (now: Date = new Date()) => new Date(now.getTime() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+
+/** True after the event's registration deadline (ISO instant; a plain YYYY-MM-DD is the end of that day in Moscow). */
 export function deadlinePassed(event: Entity | undefined, now: Date = new Date()): boolean {
   const deadline = field(event, 'registrationDeadline');
   if (!deadline) return false;
-  const at = new Date(deadline).getTime();
+  const at = new Date(/^\d{4}-\d{2}-\d{2}$/.test(deadline) ? `${deadline}T23:59:59.999+03:00` : deadline).getTime();
   return Number.isFinite(at) && at < now.getTime();
 }
 export function canEditApplication(role: Role | string, event: Entity | undefined, now: Date = new Date()): boolean {
   return role === 'federation_admin' || !deadlinePassed(event, now);
+}
+/** `event.entry.disciplines.set` is refused for such an athlete until the tournament starts (from the first day it is allowed: history, results). */
+export function disciplinesBlockReason(athlete: Entity | undefined, event: Entity | undefined, now: Date = new Date()): string | null {
+  const reason = entryBlockReason(athlete);
+  const start = /^\d{4}-\d{2}-\d{2}/.exec(asText(event?.startsOn ?? event?.starts_on))?.[0];
+  return reason && start && federationDay(now) < start ? reason : null;
 }
 export const isLocalId = (value: unknown) => asText(value).startsWith('local:');
 
@@ -151,8 +181,10 @@ export function entryFormOf(collections: EntryCollections, entry: Entity): Entry
   return { disciplines: rows.map(r => r.discipline), weightCategory: rows.find(r => r.discipline === 'sparring')?.weightCategory || '', judge: entry.judge === true };
 }
 /** `event.entry.disciplines.set` for the outbox (entity = the entry, so its version travels as baseVersion). */
-export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { role: Role | string; event?: Entity; options?: readonly WeightOption[]; now?: Date }): CommandDraft {
+export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { role: Role | string; event?: Entity; options?: readonly WeightOption[]; now?: Date; athlete?: Entity }): CommandDraft {
   if (isLocalId(entry.id)) return { ok: false, error: 'Заявка ещё не отправлена на сервер. Обновите данные и попробуйте снова.' };
+  const blocked = disciplinesBlockReason(context.athlete, context.event, context.now);
+  if (blocked) return { ok: false, error: blocked };
   if (!canEditApplication(context.role, context.event, context.now)) return { ok: false, error: 'Срок подачи заявок истёк. Изменить заявку может только администратор федерации.' };
   const weight = form.weightCategory.trim();
   const sparring = form.disciplines.includes('sparring');

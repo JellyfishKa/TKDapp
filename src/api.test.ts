@@ -129,6 +129,14 @@ describe('refresh token rotation (0.8.2)', () => {
     expect(kept).toEqual(['refresh-2']);
   });
 
+  it('0.8.3: hands the session epoch of the caller to the store (it skips a renewal of a cleared session)', async () => {
+    const kept: Array<[string, number | undefined]> = [];
+    configureRefreshTokenStore(async (value, epoch) => { kept.push([value, epoch]); });
+    answer({ token: 'access-2', refreshToken: 'refresh-2' });
+    await refreshToken('https://x.ru', 'refresh-1', 7);
+    expect(kept).toEqual([['refresh-2', 7]]);
+  });
+
   it('an older server answering only { token } keeps the stored refresh token', async () => {
     const kept: string[] = [];
     configureRefreshTokenStore(async value => { kept.push(value); });

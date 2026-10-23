@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { currentPeriod, monthRoster, shiftPeriod, statusLabels } from '../monthlyPayments';
 import { useNavigation } from '../navigation';
@@ -13,7 +13,12 @@ export function MonthlyPaymentsPanel({ collections }: { collections: Collections
   const [period, setPeriod] = useState(currentPeriod());
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
-  const rows = monthRoster(collections, period, search);
+  // 0.8.3: the roster (a payment per athlete) is built once per data and month; typing only filters it by name.
+  const roster = useMemo(() => monthRoster(collections, period), [collections, period]);
+  const rows = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase('ru');
+    return query ? roster.filter(row => entityName(row.athlete).toLocaleLowerCase('ru').includes(query)) : roster;
+  }, [roster, search]);
   const count = (status: keyof typeof statusLabels) => rows.filter(row => row.payment.status === status).length;
   const move = (offset: number) => { setPeriod(shiftPeriod(period, offset)); setLimit(PAGE); };
 

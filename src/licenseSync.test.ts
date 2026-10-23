@@ -16,6 +16,7 @@ vi.mock('./local', () => ({
   putMeta: async (key: string, value: string) => { state.meta.set(key, value); },
   deleteMeta: async (key: string) => { state.meta.delete(key); },
   appliedMetaKey: (id: string) => `applied:${id}`,
+  readAppliedIds: async () => new Set([...state.meta.keys()].filter(key => key.startsWith('applied:')).map(key => key.slice('applied:'.length))),
   readCollections: async () => ({}),
   readConflicts: async () => [...state.conflicts],
   storeCollections: async () => {},

@@ -23,7 +23,7 @@ export function AthletesScreen({ data, add, onAthletePress, onAddAthlete, onOpen
   const { accent } = useUiTheme();
   const editor = data.staff.role !== 'coach';
   const unassigned = editor ? unassignedCount(data.collections, data.staff.role) : 0;
-  const pending = editor ? pendingNewAthletes(data.outbox || []) : [];
+  const pending = editor ? pendingNewAthletes(data.outbox || [], data.applied) : [];
   const waiting = pending.filter(item => !item.groupId).length;
   return <View>
     <ScreenHeader title="Спортсмены" purpose={editor ? 'Кто занимается и в каких группах. Нажмите на имя, чтобы открыть карточку спортсмена.' : 'Спортсмены ваших групп. Нажмите на имя, чтобы открыть карточку спортсмена.'} />
