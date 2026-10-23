@@ -1,5 +1,5 @@
 // Pure view-model helpers for the screens (no React Native imports, unit-tested).
-import { pendingAttendanceFor } from '../offlineQueue';
+import { attendanceKey, canonicalLessonId, pendingAttendanceFor } from '../offlineQueue';
 import { unassignedAthletes } from '../athletes/athleteStats';
 import { activeRoster, lessonRoster } from '../training';
 import { asText, Collections, Command, Entity, Role, sameId, Staff } from '../types';
@@ -8,6 +8,11 @@ import { isCancelled } from '../lessonRules';
 import { lessonGuests, type GuestRow } from '../guestVisits';
 
 const id = (e: Entity) => asText(e.id);
+
+/** 0.8.2: changes still to send — the outbox without commands the server already applied (they wait for the next snapshot). */
+export function unsentCount(data: { outbox: Command[]; applied?: string[] }): number {
+  return Math.max(0, data.outbox.length - (data.applied?.length || 0));
+}
 
 export function roleLabel(role: Role | string | undefined): string {
   return role === 'coach' ? 'Тренер' : role === 'club_leader' ? 'Руководитель клуба' : role === 'federation_admin' ? 'Администратор федерации' : asText(role);
@@ -103,9 +108,13 @@ function timed(lesson: Entity): Timed | null {
   return { lesson, start, end: Number.isFinite(parsedEnd) && parsedEnd > start ? parsedEnd : start + DEFAULT_LENGTH_MS };
 }
 
+/** 0.8.2: a lesson starting today within this time counts as «the lesson now» (coaches open attendance before the start). */
+const SOON_MS = 60 * 60 * 1000;
+
 /**
- * Lesson chosen when nothing (or nothing valid) is selected: the lesson in progress, otherwise the most recent
- * one that has started, otherwise the nearest upcoming one. Lessons without a valid start are a last resort.
+ * Lesson chosen when nothing (or nothing valid) is selected: the lesson in progress, otherwise one starting today
+ * within the hour, otherwise the most recent one that has started, otherwise the nearest upcoming one.
+ * Lessons without a valid start are a last resort.
  */
 export function defaultLesson(lessons: Entity[], now = new Date()): Entity | undefined {
   const at = now.getTime();
@@ -113,7 +122,8 @@ export function defaultLesson(lessons: Entity[], now = new Date()): Entity | und
   const running = valid.filter(item => item.start <= at && at < item.end).sort((a, b) => b.start - a.start)[0];
   const started = valid.filter(item => item.start <= at).sort((a, b) => b.start - a.start)[0];
   const upcoming = valid.filter(item => item.start > at).sort((a, b) => a.start - b.start)[0];
-  return (running || started || upcoming)?.lesson || lessons.find(lesson => timed(lesson) === null);
+  const soon = upcoming && upcoming.start - at <= SOON_MS && new Date(upcoming.start).toDateString() === now.toDateString() ? upcoming : undefined;
+  return (running || soon || started || upcoming)?.lesson || lessons.find(lesson => timed(lesson) === null);
 }
 
 /** Lesson chips: the default lesson first, then the others by distance from now (nearest first); undated lessons last. */
@@ -157,36 +167,61 @@ export type LessonCard = { lesson: Entity; group?: Entity; place?: Entity; start
 const DEFAULT_LENGTH_MS = 90 * 60 * 1000;
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-/** Today's lessons of my groups (sorted by time) and, if there are none left today, the next few upcoming ones. */
+/**
+ * Today's lessons of my groups (sorted by time) and, if there are none left today, the next few upcoming (not cancelled) ones.
+ * 0.8.2: only lessons of today and the upcoming horizon get a roster; memberships, attendance and pending marks are indexed
+ * once per call (the snapshot carries every lesson and mark ever, the old per-lesson scans took seconds on Hermes).
+ */
 export function homeLessons(collections: Collections, staff: Staff, outbox: Command[], idMappings: Record<string, string> | undefined, now = new Date(), upcomingDays = 14, upcomingLimit = 3): { today: LessonCard[]; upcoming: LessonCard[] } {
   const groups = myGroups(collections, staff);
   const groupIds = new Set(groups.map(id));
   const athletes = collections.athletes || [];
-  const memberships = collections.memberships || [];
-  const attendance = collections.attendance || [];
   const points = collections.points || [];
-  const pendingAttendance = outbox.filter(c => c.type === 'attendance.upsert');
   const horizon = new Date(now); horizon.setHours(0, 0, 0, 0); horizon.setDate(horizon.getDate() + upcomingDays + 1);
 
-  const cards = (collections.lessons || []).flatMap(lesson => {
+  const windowed = (collections.lessons || []).flatMap(lesson => {
     if (!groupIds.has(asText(lesson.groupId))) return [];
     const start = new Date(asText(lesson.startsAt));
     if (Number.isNaN(start.getTime())) return [];
+    return sameDay(start, now) || (start > now && start < horizon) ? [{ lesson, start }] : [];
+  });
+  if (!windowed.length) return { today: [], upcoming: [] };
+
+  const membersOf = new Map<string, Set<string>>();
+  for (const m of collections.memberships || []) {
+    if (m.active === false) continue;
+    const key = asText(m.groupId);
+    const set = membersOf.get(key) || new Set<string>();
+    set.add(asText(m.athleteId));
+    membersOf.set(key, set);
+  }
+  const marks = new Map<string, Map<string, Entity>>(windowed.map(({ lesson }) => [id(lesson), new Map<string, Entity>()]));
+  for (const a of collections.attendance || []) {
+    const byAthlete = marks.get(asText(a.lessonId));
+    if (byAthlete && !byAthlete.has(asText(a.athleteId))) byAthlete.set(asText(a.athleteId), a);
+  }
+  const lookup = (local: string) => idMappings?.[local] || null;
+  const pending = new Map<string, boolean>();
+  for (const c of outbox) { const key = attendanceKey(c, lookup); if (key !== null) pending.set(key, c.payload.present === true); }
+  const present = (lessonId: unknown, athleteId: unknown) => pending.get(`${canonicalLessonId(lessonId, lookup)}:${athleteId}`) ?? marks.get(asText(lessonId))?.get(asText(athleteId))?.present === true;
+
+  const cards = windowed.map(({ lesson, start }) => {
     const parsedEnd = new Date(asText(lesson.endsAt));
     const end = Number.isNaN(parsedEnd.getTime()) || parsedEnd <= start ? new Date(start.getTime() + DEFAULT_LENGTH_MS) : parsedEnd;
     const group = groups.find(g => sameId(g.id, lesson.groupId));
-    const members = athletes.filter(a => memberships.some(m => sameId(m.athleteId, a.id) && sameId(m.groupId, lesson.groupId) && m.active !== false));
-    const present = (a: Entity) => isPresent(attendance, pendingAttendance, idMappings, lesson.id, a.id);
-    const roster = lessonRoster(lesson, athletes, activeRoster(members, present));
-    const marked = roster.filter(present).length;
+    const memberIds = membersOf.get(asText(lesson.groupId));
+    const members = memberIds ? athletes.filter(a => memberIds.has(asText(a.id))) : [];
+    const presentHere = (a: Entity) => present(lesson.id, a.id);
+    const roster = lessonRoster(lesson, athletes, activeRoster(members, presentHere));
+    const marked = roster.filter(presentHere).length;
     const state: LessonState = end < now ? 'past' : start <= now ? 'now' : 'soon';
     const card: LessonCard = { lesson, group, place: points.find(p => sameId(p.id, group?.pointId)), start, end, state, marked, total: roster.length, conducted: lesson.conducted === true || lesson.conductedBy != null, cancelled: isCancelled(lesson) };
-    return [card];
+    return card;
   }).sort((a, b) => a.start.getTime() - b.start.getTime());
 
   const today = cards.filter(c => sameDay(c.start, now));
   const todayLeft = today.some(c => c.state !== 'past' && !c.cancelled);
-  const upcoming = todayLeft ? [] : cards.filter(c => c.start > now && !sameDay(c.start, now) && c.start < horizon).slice(0, upcomingLimit);
+  const upcoming = todayLeft ? [] : cards.filter(c => c.start > now && !sameDay(c.start, now) && c.start < horizon && !c.cancelled).slice(0, upcomingLimit);
   return { today, upcoming };
 }
 

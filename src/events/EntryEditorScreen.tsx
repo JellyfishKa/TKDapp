@@ -75,7 +75,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
     {sparring ? <Section title="Весовая категория для масоги" hint={weight !== null ? `Последний вес спортсмена: ${String(weight).replace('.', ',')} кг.` : 'Вес спортсмена не записан. Его можно указать в профиле.'}>
       {editable && options.length ? <Chips label="Категории турнира" value={options.some(o => o.value === form.weightCategory) ? form.weightCategory : ''} onChange={value => change({ weightCategory: value })}
         items={options.map(o => ({ value: o.value, label: o.value, testID: `entry-weight-option-${o.value}` }))} /> : null}
-      {editable ? <Field testID="entry-weight-input" label="Весовая категория" value={form.weightCategory} onChangeText={value => change({ weightCategory: value })} maxLength={100}
+      {editable ? <Field testID="entry-weight-input" label="Весовая категория" value={form.weightCategory} onChangeText={value => change({ weightCategory: value })} maxLength={32}
         placeholder="например, -42 кг" hint={options.length ? 'Выберите категорию выше или впишите свою.' : 'У турнира нет списка категорий — впишите категорию из положения.'} />
         : <Text style={s.strong}>{form.weightCategory || 'не указана'}</Text>}
       {editable && suggestion && suggestion !== form.weightCategory

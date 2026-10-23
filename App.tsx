@@ -1,17 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { acceptInvite, guardianLinkCode, inviteGuardian, login, normalizeServerUrl, refreshToken } from './src/api';
+import { acceptInvite, configureRefreshTokenStore, guardianLinkCode, inviteGuardian, login, normalizeServerUrl, refreshToken } from './src/api';
 import { submitInvite, validateInvitePassword } from './src/invitePassword';
 import { cleanupReportCache } from './src/reports';
-import { checkPin, clearAccount, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readOutbox, readProfile, readSavedFederation, savePin, saveProfile, saveSession, signOutAccount, UnsentChangesError } from './src/local';
+import { checkPin, clearAccount, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readProfile, readSavedFederation, savePin, saveProfile, saveRefreshToken, saveSession, signOutAccount, UnsentChangesError } from './src/local';
 import { configureErrorReporting, conflictSummary, flushErrors, installGlobalHandlers, recordError } from './src/errorReporting';
 import { ErrorBoundary } from './src/ErrorBoundary';
 import { AboutScreen } from './src/AboutScreen';
 import { ClientErrorsScreen } from './src/ClientErrorsScreen';
-import { acceptBootstrap, AppData, bootstrap, discardConflict, loadData, newCommand, queueCommand, retryConflict, synchronize, syncIdle } from './src/sync';
+import { acceptBootstrap, AppData, bootstrap, createSyncRetry, discardConflict, loadData, newCommand, queueCommand, readUnsent, retryConflict, synchronize, syncIdle } from './src/sync';
 import { asText, Entity, Federation, sameId, Tab } from './src/types';
 import { describeProblem, OFFLINE_SIGN_IN_MESSAGE, ProblemInfo } from './src/errors';
 import { createTrailingDebounce } from './src/writeQueue';
@@ -28,6 +28,7 @@ import { MoreScreen } from './src/screens/MoreScreen';
 import { AccountScreen, FederationReportsScreen, SetupScreen, SyncScreen, ThemeScreen } from './src/screens/MoreRoutes';
 import { AddAthleteWizard, AthleteCard, UnassignedAthletes, pendingNewAthletes } from './src/athletes';
 import { StaffScreen } from './src/staff/StaffScreen';
+import { resetTrainingFilters } from './src/TrainingManagement';
 import { ReportsScreen } from './src/schedule/ReportsScreen';
 import { EntryForms } from './src/screens/EntryForms';
 import { AcceptPaymentScreen } from './src/screens/AcceptPaymentScreen';
@@ -44,13 +45,15 @@ import { DaysOffScreen } from './src/schedule/DaysOffScreen';
 import { LicenseScreen } from './src/screens/LicenseScreen';
 import { licenseRefusal, newLicenseConflicts } from './src/license';
 import { LicenseContext } from './src/licenseContext';
-import { selectAttendance } from './src/screens/model';
+import { selectAttendance, unsentCount } from './src/screens/model';
 import type { FormInit, FormKind } from './src/screens/shared';
 
 /** Route screens that bring their own ScrollView and header; the overlay must not wrap them in another one. */
 const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'federationApplication', 'entryEditor', 'results']);
 /** The silent sync after taps waits this long after the last tap, so a burst of taps is sent in one sync. */
 const SILENT_REFRESH_DELAY_MS = 1800;
+/** While the app is open the screens are redrawn once a minute, so «Сегодня» and «Идёт сейчас» follow the clock. */
+const CLOCK_TICK_MS = 60_000;
 /** Message shown (and thrown to the caller) when a change could not be written to the phone's database. */
 const SAVE_FAILED = 'Изменение не сохранилось на телефоне. Попробуйте нажать ещё раз.';
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -64,6 +67,8 @@ function signInError(error: unknown): string {
 // 0.8.0 error reports: queued in the encrypted local database, sent after a successful sync (src/errorReporting.ts).
 configureErrorReporting({ storage: { get: getMeta, put: putMeta }, platform: Platform.OS, osVersion: String(Platform.Version) });
 installGlobalHandlers();
+// 0.8.2: a refresh token rotated by the server is stored by every caller of refreshToken() (sync, exports, guest search).
+configureRefreshTokenStore(saveRefreshToken);
 
 export default function App() {
   // «Перезапустить» on the error screen remounts the whole interface; the data on the phone stays.
@@ -121,6 +126,16 @@ function AppContent() {
     if (current) void refreshRef.current(current, true);
   }, SILENT_REFRESH_DELAY_MS);
   useEffect(() => () => silentRefresh.current?.cancel(), []);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  /** 0.8.2: after a failed sync with changes still on the phone, one more silent sync after 30 s, 1, 2, then every 5 min. */
+  const retry = useRef<ReturnType<typeof createSyncRetry> | null>(null);
+  if (!retry.current) retry.current = createSyncRetry(() => {
+    const current = dataRef.current;
+    if (current && phaseRef.current === 'ready') void refreshRef.current(current, true);
+  });
+  /** Bumped on return to the app and once a minute while it is open: redraws the screens that read the clock. */
+  const [, setClock] = useState(0);
   // Android back: pop the stack first, then return to «Сегодня», then let Android leave the app.
   const nav = useNavigationStack(() => { if (phase === 'ready' && tab !== 'today') { setTab('today'); return true; } return false; });
   // Error reports name the current screen and scrub the names and contacts found in the data on the phone.
@@ -169,7 +184,17 @@ function AppContent() {
     const noteFailure = (error: unknown) => {
       if (!describeProblem(error).offline && (error as { status?: unknown } | null)?.status !== 401) void recordError('sync', error);
     };
+    // 0.8.2: after a failure the counts follow what did reach the server, and changes still waiting are retried later
+    // (not after a refused session: that needs signing in again).
+    const failed = async (error: unknown) => {
+      try {
+        const local = await loadData(current.federation, current.staff);
+        setData(local);
+        if (local.outbox.length && (error as { status?: unknown } | null)?.status !== 401 && AppState.currentState !== 'background') retry.current?.failed();
+      } catch (reloadError) { console.warn('Reloading local data failed:', reloadError); }
+    };
     const synced = (next: AppData, token: string) => {
+      retry.current?.stop();
       setData(next); setSyncProblem(null);
       const known = new Set(current.conflicts.map(conflict => conflict.id));
       const refused = next.conflicts.filter(conflict => !known.has(conflict.id));
@@ -182,8 +207,8 @@ function AppContent() {
     try { synced(await synchronize(session.base, session.token, current, { manual: !silent }), session.token); }
     catch (error) {
       if ((error as Error & { status?: number }).status === 401 && session.refreshToken) {
-        try { const renewed = await refreshToken(session.base, session.refreshToken); await saveSession(session.base, renewed.token); synced(await synchronize(session.base, renewed.token, current, { manual: !silent }), renewed.token); } catch (refreshError) { noteFailure(refreshError); report(refreshError); }
-      } else { noteFailure(error); if (!silent) report(error); }
+        try { const renewed = await refreshToken(session.base, session.refreshToken); await saveSession(session.base, renewed.token, renewed.refreshToken); synced(await synchronize(session.base, renewed.token, current, { manual: !silent }), renewed.token); } catch (refreshError) { noteFailure(refreshError); report(refreshError); await failed(refreshError); }
+      } else { noteFailure(error); if (!silent) report(error); await failed(error); }
     }
     finally {
       setSyncing(false); syncLock.current = false;
@@ -192,6 +217,24 @@ function AppContent() {
   }, []);
   refreshRef.current = refresh;
   useEffect(() => { if (phase === 'ready' && data) void refresh(data, true); }, [phase]);
+  // 0.8.2: back in the app (often with the connection back too): send what waits and redraw for the current time.
+  useEffect(() => {
+    let minute: ReturnType<typeof setInterval> | null = null;
+    const tick = () => setClock(n => n + 1);
+    const startClock = () => { if (minute === null) minute = setInterval(tick, CLOCK_TICK_MS); };
+    const stopClock = () => { if (minute !== null) clearInterval(minute); minute = null; };
+    let last = AppState.currentState;
+    if (last !== 'background') startClock();
+    const subscription = AppState.addEventListener('change', next => {
+      if (next === 'active' && last !== 'active') {
+        tick(); startClock();
+        const current = dataRef.current;
+        if (current && phaseRef.current === 'ready') void refreshRef.current(current, true);
+      } else if (next === 'background') { stopClock(); retry.current?.stop(); }
+      last = next;
+    });
+    return () => { subscription.remove(); stopClock(); retry.current?.stop(); };
+  }, []);
   useEffect(() => {
     if (!selectedLesson.startsWith('local:') || (data?.collections.lessons || []).some(lesson => sameId(lesson.id, selectedLesson))) return;
     void getMeta(`idmap:${selectedLesson}`).then(mapped => { if (mapped) setSelectedLesson(current => current === selectedLesson ? mapped : current); });
@@ -266,12 +309,12 @@ function AppContent() {
   function startScanner() { setScanner(true); if (!cameraPermission?.granted) void requestCameraPermission(); }
   /** Stops the post-tap sync and waits for a running one, so nothing writes this account's data back afterwards. */
   async function settleSync() {
-    silentRefresh.current?.cancel();
+    silentRefresh.current?.cancel(); retry.current?.stop();
     while (syncLock.current) await wait(100);
     await syncIdle();
   }
   function leaveToSignIn(nextPhase: 'login' | 'connect') {
-    nav.reset(); setData(null); setTab('today'); setSelectedGroup(''); setSelectedLesson('');
+    nav.reset(); setData(null); setTab('today'); setSelectedGroup(''); setSelectedLesson(''); resetTrainingFilters();
     // The next person must not see the previous user's e-mail, password or PIN.
     setEmail(''); setPassword(''); setPin(''); setOnlineError(''); setSyncProblem(null);
     setPhase(nextPhase);
@@ -303,7 +346,7 @@ function AppContent() {
     if (!data) return;
     await settleSync();
     await refresh(dataRef.current || data);
-    const left = await readOutbox().catch(() => data.outbox);
+    const left = await readUnsent().catch(() => data.outbox);
     if (left.length) { Alert.alert('Не всё отправлено', `Ждут отправки: ${left.length}. Проверьте интернет и попробуйте ещё раз.`); return; }
     await signOutOfAccount();
   }
@@ -396,7 +439,9 @@ function AppContent() {
     }
   }
 
-  const status = syncing ? { text: 'Отправляем…', dot: colors.info } : data.conflicts.length ? { text: `Требуют решения: ${data.conflicts.length}`, dot: colors.danger } : data.outbox.length ? { text: `Не отправлено: ${data.outbox.length}`, dot: '#C98A12' } : { text: 'Всё отправлено', dot: colors.success };
+  // Changes the server already applied (waiting only for the next snapshot) are not «unsent».
+  const unsent = unsentCount(data);
+  const status = syncing ? { text: 'Отправляем…', dot: colors.info } : data.conflicts.length ? { text: `Требуют решения: ${data.conflicts.length}`, dot: colors.danger } : unsent ? { text: `Не отправлено: ${unsent}`, dot: '#C98A12' } : { text: 'Всё отправлено', dot: colors.success };
 
   return <UiThemeProvider accent={accent} secondary={secondary}><NavigationProvider value={nav}><LicenseContext.Provider value={{ license: data.license || null, outbox: data.outbox }}>
     <View style={s.app}>

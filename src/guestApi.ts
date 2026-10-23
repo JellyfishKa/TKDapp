@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from './api';
+import { UNEXPECTED_ANSWER_MESSAGE, fetchWithTimeout } from './api';
 import type { GuestCandidate } from './guestVisits';
 
 // 0.8.0 guest search (online only): GET /api/mobile/athletes/guest-search?q=… — active athletes of the whole
@@ -20,9 +20,16 @@ export async function fetchGuests(base: string, token: string, query: string): P
   const response = await fetchWithTimeout(`${base}/api/mobile/athletes/guest-search?q=${encodeURIComponent(query.trim())}`, {
     headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
   });
-  const json = await response.json().catch(() => ({}));
+  const parsed = await response.json().then(value => ({ value }), () => null);
+  const json = parsed?.value ?? {};
   if (!response.ok) {
     const error = new Error(json.error || `Ошибка сервера (${response.status})`) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
+  }
+  // 0.8.2: a 2xx page that is not JSON (a Wi-Fi login page) is not «никого не нашли» — same rule as request() in api.ts.
+  if (!parsed) {
+    const error = new Error(UNEXPECTED_ANSWER_MESSAGE) as Error & { status?: number };
     error.status = response.status;
     throw error;
   }

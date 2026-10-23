@@ -17,6 +17,8 @@ type Props = {
 const withAll = (items: Entity[]) => [{ value: '', label: 'Все' }, ...items.map(item => ({ value: asText(item.id), label: entityName(item) }))];
 
 const filterMemory: Record<string, unknown> = {};
+/** 0.8.2: sign-out / federation change — the next user must not see the previous user's search and filters. */
+export function resetTrainingFilters() { for (const key of Object.keys(filterMemory)) delete filterMemory[key]; }
 /** useState that outlives the component for this app session; `override` (when given) wins over the memory. */
 function useRemembered<T>(key: string, fallback: T, override?: T): [T, (value: T) => void] {
   const [value, setValue] = useState<T>(() => {
@@ -70,8 +72,10 @@ export function TrainingManagement({ collections, staff, accent, onCommand, onAt
   }
   const listTitle = unassigned ? 'Спортсмены без группы' : rosterOnly && selectedGroup ? `Состав группы «${entityName(selectedGroup)}»` : staff.role === 'federation_admin' ? 'Все спортсмены федерации' : 'Ваши спортсмены';
   const hasAthletes = (collections.athletes || []).length > 0;
-  const formerTitle = staff.role === 'coach' ? 'Ушли из ваших групп' : 'Занимаются в другом клубе';
-  const formerLine = staff.role === 'coach' ? 'Больше не занимается в ваших группах' : 'Занимается в группе другого клуба';
+  // 0.8.2: a club leader's list also holds former members who train nowhere now (not only those of another club).
+  const elsewhereOnly = staff.role !== 'coach' && former.every(athlete => athlete.placedElsewhere === true);
+  const formerTitle = elsewhereOnly ? 'Занимаются в другом клубе' : 'Ушли из ваших групп';
+  const formerLine = (athlete: Entity) => staff.role !== 'coach' && athlete.placedElsewhere === true ? 'Занимается в группе другого клуба' : 'Больше не занимается в ваших группах';
   return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><View>
     <Section title="Кто в какой группе" hint="Выберите зал и группу, затем нажмите «В группу» рядом со спортсменом. Один спортсмен может ходить в несколько групп.">
       <Chips label="1. Клуб" items={withAll(clubs)} value={clubId} onChange={value => { setClub(value); setPoint(''); setGroup(''); setRosterOnly(false); }} />
@@ -119,10 +123,10 @@ export function TrainingManagement({ collections, staff, accent, onCommand, onAt
         <Text style={[s.listTitle, { marginTop: 0, marginBottom: 0, flex: 1 }]}>{formerTitle}: {former.length}</Text>
         <Text style={s.groups}>{formerOpen ? 'Свернуть' : 'Показать'}</Text>
       </Pressable>
-      <Text style={s.help}>{staff.role === 'coach' ? 'Их посещения ваших занятий сохранены. Сейчас они не занимаются в ваших группах.' : 'Раньше занимались в ваших группах, сейчас — в группе другого клуба. История посещений сохранена.'}</Text>
+      <Text style={s.help}>{staff.role === 'coach' ? 'Их посещения ваших занятий сохранены. Сейчас они не занимаются в ваших группах.' : elsewhereOnly ? 'Раньше занимались в ваших группах, сейчас — в группе другого клуба. История посещений сохранена.' : 'Раньше занимались в ваших группах. История посещений сохранена, данные меняет их клуб или администратор.'}</Text>
       {formerOpen ? former.map(athlete => <Card key={asText(athlete.id)} style={s.row}>
-        <Pressable testID={`athlete-row-${asText(athlete.id)}`} accessibilityRole={onAthletePress ? 'button' : undefined} accessibilityLabel={`${entityName(athlete)}. ${formerLine}`} accessibilityHint={onAthletePress ? 'Открывает карточку спортсмена' : undefined} disabled={!onAthletePress} onPress={() => onAthletePress?.(athlete)} style={s.nameArea}>
-          <View style={{ flex: 1 }}><Text style={s.name}>{entityName(athlete)}</Text><Text style={s.groups}>{formerLine}</Text></View>
+        <Pressable testID={`athlete-row-${asText(athlete.id)}`} accessibilityRole={onAthletePress ? 'button' : undefined} accessibilityLabel={`${entityName(athlete)}. ${formerLine(athlete)}`} accessibilityHint={onAthletePress ? 'Открывает карточку спортсмена' : undefined} disabled={!onAthletePress} onPress={() => onAthletePress?.(athlete)} style={s.nameArea}>
+          <View style={{ flex: 1 }}><Text style={s.name}>{entityName(athlete)}</Text><Text style={s.groups}>{formerLine(athlete)}</Text></View>
           {onAthletePress ? <Icon name="chevron" color={colors.muted} size={18} /> : null}
         </Pressable>
       </Card>) : null}

@@ -24,6 +24,8 @@ vi.mock('./local', () => ({
   removeOutbox: async (id: string) => { state.outbox = state.outbox.filter(command => command.id !== id); },
   getMeta: async (key: string) => state.meta.get(key) || null,
   putMeta: async (key: string, value: string) => { state.meta.set(key, value); },
+  deleteMeta: async (key: string) => { state.meta.delete(key); },
+  appliedMetaKey: (id: string) => `applied:${id}`,
   readCollections: async () => ({}),
   readConflicts: async () => [...state.conflicts],
   readFingerprints: async () => ({}),
@@ -72,7 +74,7 @@ vi.mock('./schedule/scheduleSync', () => ({
   },
 }));
 
-import { loadData, retryConflict, synchronize } from './sync';
+import { acceptBootstrap, createSyncRetry, loadData, readUnsent, retryConflict, synchronize, SYNC_RETRY_DELAYS_MS } from './sync';
 
 beforeEach(() => { state.outbox = []; state.meta.clear(); state.sent = []; state.conflicts = []; state.rejectParent = false; state.rejectLesson = false; state.attendanceVersion.clear(); state.attendanceAppliedIds.clear(); state.beforeSend = null; state.externalEdit = false; state.calls = []; state.scheduleError = null; state.changesError = null; });
 
@@ -305,4 +307,112 @@ describe('scheduled lessons throttle', () => {
 it('skips the schedule request without a token', async () => {
   await synchronize('https://fed.example', '', previous);
   expect(state.calls).toEqual(['changes:']);
+});
+
+describe('applied commands wait for the snapshot (0.8.2)', () => {
+  const sale: Command = { id: 'sale', type: 'equipment.sale', payload: { athleteId: 7, item: 'Пояс', amountKopecks: 50000, method: 'cash' } };
+  const tick = mark('tick', 9, true);
+  const offline = () => new Error('Network request timed out');
+
+  it('keeps applied commands projected and never re-sends them when the snapshot fails', async () => {
+    state.outbox = [tick, sale];
+    state.changesError = offline();
+    await expect(synchronize('https://fed.example', 'token', previous)).rejects.toThrow('Network request timed out');
+    expect(state.sent.map(command => command.id)).toEqual(['tick', 'sale']);
+    expect(state.outbox.map(command => command.id)).toEqual(['tick', 'sale']);
+    expect(state.meta.get('applied:tick')).toBe('1');
+    expect(state.meta.get('applied:sale')).toBe('1');
+
+    const view = await loadData(previous.federation, previous.staff);
+    expect(view.applied).toEqual(['tick', 'sale']);
+    expect(view.collections.attendance).toContainEqual(expect.objectContaining({ lessonId: '4', athleteId: 9, present: true }));
+    expect(view.collections.charges).toContainEqual(expect.objectContaining({ id: localIdFor('sale'), kind: 'equipment', paidKopecks: 50000 }));
+    expect(await readUnsent()).toEqual([]);
+
+    // Still offline: nothing is sent again.
+    await expect(synchronize('https://fed.example', 'token', previous)).rejects.toThrow();
+    expect(state.sent).toHaveLength(2);
+
+    state.changesError = null;
+    const synced = await synchronize('https://fed.example', 'token', previous);
+    expect(state.sent).toHaveLength(2);
+    expect(state.outbox).toEqual([]);
+    expect(state.meta.has('applied:tick')).toBe(false);
+    expect(state.meta.has('applied:sale')).toBe(false);
+    expect(synced.applied).toBeUndefined();
+  });
+
+  it('sends a newer toggle after an applied one without re-sending it', async () => {
+    state.outbox = [mark('first', 9, true)];
+    state.changesError = offline();
+    await expect(synchronize('https://fed.example', 'token', previous)).rejects.toThrow();
+    state.outbox.push(mark('second', 9, false));
+    expect((await readUnsent()).map(command => command.id)).toEqual(['second']);
+    state.changesError = null;
+    await synchronize('https://fed.example', 'token', previous);
+    expect(state.sent.map(command => [command.id, command.baseVersion])).toEqual([['first', 0], ['second', 1]]);
+    expect(state.conflicts).toEqual([]);
+    expect(state.outbox).toEqual([]);
+  });
+
+  it('still removes commands whose result is stored at once, and keeps a refused one as a conflict', async () => {
+    state.outbox = [{ id: 'membership', type: 'groupMembership.upsert', baseVersion: 0, payload: { groupId: 3, athleteId: 7, active: true } }, mark('stale', 9, true)];
+    state.attendanceVersion.set('4:9', 3);
+    state.changesError = offline();
+    await expect(synchronize('https://fed.example', 'token', previous)).rejects.toThrow();
+    expect(state.outbox).toEqual([]);
+    expect(state.conflicts.map(conflict => conflict.id)).toEqual(['stale']);
+    expect(state.meta.has('applied:membership')).toBe(false);
+  });
+
+  it('a stored bootstrap clears applied commands too', async () => {
+    state.outbox = [sale, mark('waiting', 10, true)];
+    state.meta.set('applied:sale', '1');
+    await acceptBootstrap({ federation: previous.federation, staff: previous.staff, collections: {}, cursor: '5' });
+    expect(state.outbox.map(command => command.id)).toEqual(['waiting']);
+    expect(state.meta.has('applied:sale')).toBe(false);
+  });
+});
+
+describe('sync retry after a failure (0.8.2)', () => {
+  it('waits 30 s, 1, 2, then 5 minutes, and starts over after stop()', () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn();
+      const retry = createSyncRetry(run);
+      const expectRunAfter = (ms: number) => {
+        retry.failed();
+        vi.advanceTimersByTime(ms - 1);
+        expect(run).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(run).toHaveBeenCalledTimes(1);
+        run.mockClear();
+      };
+      expect(SYNC_RETRY_DELAYS_MS).toEqual([30_000, 60_000, 120_000, 300_000]);
+      expectRunAfter(30_000);
+      expectRunAfter(60_000);
+      expectRunAfter(120_000);
+      expectRunAfter(300_000);
+      expectRunAfter(300_000);
+      retry.failed();
+      expect(retry.scheduled).toBe(true);
+      retry.stop();
+      expect(retry.scheduled).toBe(false);
+      vi.advanceTimersByTime(10 * 60_000);
+      expect(run).not.toHaveBeenCalled();
+      expectRunAfter(30_000);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a new failure replaces the planned try instead of adding another', () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn();
+      const retry = createSyncRetry(run, [1000, 2000]);
+      retry.failed();
+      retry.failed();
+      vi.advanceTimersByTime(5000);
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
 });

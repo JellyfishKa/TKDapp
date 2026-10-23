@@ -57,9 +57,13 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   if (!athlete) return <View style={ui.screen}><View style={ui.content}><ScreenHeader title="Спортсмен" purpose="Карточка спортсмена." onBack={onBack} />
     <Text style={ui.strong}>Спортсмен не найден</Text><Text style={ui.help}>Возможно, он ещё не загружен. Обновите данные и откройте карточку снова.</Text></View></View>;
 
-  const editor = canEditAthletes(role);
-  /** Coach looking at an athlete who left the coach's groups (kept only for the attendance history). */
-  const former = isFormerForCoach(collections, athlete, role);
+  const placement = placeState(collections, athlete, role);
+  /**
+   * Coach looking at an athlete who left the coach's groups (kept only for the attendance history); 0.8.2: also a club
+   * leader looking at a former member or one who trains in another club (name only, the server refuses changes).
+   */
+  const former = isFormerForCoach(collections, athlete, role) || (role === 'club_leader' && (placement === 'former' || placement === 'elsewhere'));
+  const editor = canEditAthletes(role) && !former;
   const age = ageOn(athlete.birthDate); const inactive = athleteStatus(athlete) === 'inactive';
   const place = athletePoint(collections, athlete); const groups = athleteGroups(collections, athlete.id);
   const history = membershipHistory(collections, athlete.id); const coaches = athleteCoaches(collections, athlete.id);
@@ -126,7 +130,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   const groupChoices = groupsHall
     ? [...groupsOfPoint(collections, groupsHall.id), ...liveGroups(collections, athlete.id).filter(g => !sameId(g.pointId, groupsHall.id))]
     : live(collections.groups);
-  const elsewhere = placeState(collections, athlete, role) === 'elsewhere';
+  const elsewhere = placement === 'elsewhere';
 
   return <View style={ui.screen}>
     <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
@@ -148,7 +152,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
         {place.club ? <Text style={ui.help}>{entityName(place.club)}</Text> : null}
         {groups.length ? groups.map(g => <View key={asText(g.group.id)} style={ui.row}><Text style={ui.text}>{nameWithArchive(g.group)}</Text>
           {g.pointName && !sameId(g.point?.id, place.point?.id) ? <Text style={ui.help}>{g.pointName}</Text> : null}</View>)
-          : <Text style={ui.help}>{former ? 'Больше не занимается в ваших группах. Его посещения ваших занятий сохранены.' : elsewhere ? 'Занимается в группе другого клуба.' : 'Не состоит ни в одной группе.'}</Text>}
+          : <Text style={ui.help}>{elsewhere ? 'Занимается в группе другого клуба.' : former ? 'Больше не занимается в ваших группах. Его посещения ваших занятий сохранены.' : 'Не состоит ни в одной группе.'}</Text>}
         {history.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: historyOpen }} onPress={() => setHistoryOpen(!historyOpen)} style={ui.link}>
           <Text style={[ui.strong, { color: colors.ink }]}>{historyOpen ? '▾' : '›'} История групп ({history.length})</Text></Pressable> : null}
         {historyOpen ? history.map((h, index) => <View key={`${h.groupId}:${h.startsAt}:${index}`} style={ui.row}><Text style={ui.text}>{h.groupName}</Text>
@@ -257,7 +261,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
       </Section> : null}
       {editor && mode !== 'details' && !isAnonymized(athlete) ? <Btn testID="athlete-details-edit" accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
       {editor && pending ? <Text style={ui.help}>Предыдущее изменение ещё не отправлено. Изменить данные или зал снова можно, когда оно уйдёт на сервер.</Text> : null}
-      {!editor ? <Text style={ui.help}>Данные спортсмена меняет руководитель клуба или администратор.</Text> : null}
+      {!editor ? <Text style={ui.help}>{former && canEditAthletes(role) ? 'Спортсмен не в ваших группах: его данные меняет его клуб или администратор.' : 'Данные спортсмена меняет руководитель клуба или администратор.'}</Text> : null}
       {mode === 'view' ? <AnonymizeBlock athlete={athlete} role={role} accent={accent} onCommand={onCommand} /> : null}
     </ScrollView></View>;
 }

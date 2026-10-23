@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { OrgKind, STALE_VERSION_MESSAGE, archiveEntity, createClub, createGroup, createPoint, createSchedule, parseOrgConflict, restoreEntity, updateClub, updateGroup, updatePoint, updateSchedule } from './api';
 import { withSession } from './EventTools';
@@ -31,8 +31,11 @@ export function OrganizationSetup({ role, collections, accent, onChanged }: Prop
   const tree = orgTree(collections, showArchive);
   const patch = (next: Partial<Form>) => setForm(current => ({ ...current, ...next }));
 
+  // `busy` state updates only after a re-render; the ref stops a fast double tap from creating a club, hall or group twice.
+  const runLock = useRef(false);
   async function run(action: (base: string, token: string) => Promise<string | void>, conflictAction?: 'update' | 'archive', onCascade?: () => void): Promise<boolean> {
-    if (busy) return false;
+    if (busy || runLock.current) return false;
+    runLock.current = true;
     setBusy(true); setError(''); setNotice('');
     try {
       const done = await withSession(action);
@@ -45,7 +48,7 @@ export function OrganizationSetup({ role, collections, accent, onChanged }: Prop
       else if (conflict?.kind === 'stale') { setError(STALE_VERSION_MESSAGE); await onChanged().catch(() => undefined); }
       else setError(asText((e as Error).message));
       return false;
-    } finally { setBusy(false); }
+    } finally { runLock.current = false; setBusy(false); }
   }
 
   function startEdit(node: OrgNode) {

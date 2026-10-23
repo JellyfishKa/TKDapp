@@ -288,13 +288,18 @@ describe('app killed around the outbox', () => {
 
     app = await startApp();
     // The command reached the server before the kill; the half-written snapshot never became visible.
-    expect(h.fake.outboxIds()).toEqual([]);
+    // 0.8.2: the applied command stays in the outbox (marked applied) until a snapshot is stored, so the tick still shows.
+    expect(h.fake.outboxIds()).toEqual([command.id]);
+    expect(h.fake.meta(`applied:${command.id}`)).toBe('1');
     expect(h.fake.records('lessons')).toHaveLength(1);
     expect(h.fake.records('athletes')).toHaveLength(ATHLETES.length);
     expect(h.fake.records('attendance')).toEqual([]);
+    expect(present(await app.sync.loadData(data.federation, data.staff))).toEqual([2]);
     data = await app.sync.synchronize(BASE, 'token', await app.sync.loadData(data.federation, data.staff));
     expect(present(data)).toEqual([2]);
     expect(h.server.executed).toEqual([command.id]);
+    expect(h.fake.outboxIds()).toEqual([]);
+    expect(h.fake.meta(`applied:${command.id}`)).toBeUndefined();
   });
 });
 

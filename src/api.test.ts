@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STALE_VERSION_MESSAGE, UNEXPECTED_ANSWER_MESSAGE, archiveEntity, changes, fetchWithTimeout, normalizeServerUrl, parseOrgConflict, restoreEntity, sendCommands, updateGroup, updateSchedule } from './api';
+import { STALE_VERSION_MESSAGE, UNEXPECTED_ANSWER_MESSAGE, archiveEntity, changes, configureRefreshTokenStore, fetchWithTimeout, normalizeServerUrl, parseOrgConflict, refreshToken, restoreEntity, sendCommands, updateGroup, updateSchedule } from './api';
 import { describeProblem } from './errors';
 
 describe('federation server address', () => {
@@ -114,5 +114,37 @@ describe('request limits and unexpected answers (0.8.1)', () => {
     await expect(sendCommands('https://x.ru', 't', [])).resolves.toEqual({});
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 502, json: async () => { throw new SyntaxError('Unexpected token <'); } })));
     await expect(sendCommands('https://x.ru', 't', [])).rejects.toMatchObject({ status: 502, message: 'Ошибка сервера (502)' });
+  });
+});
+
+describe('refresh token rotation (0.8.2)', () => {
+  afterEach(() => { vi.unstubAllGlobals(); configureRefreshTokenStore(null); });
+  const answer = (body: unknown) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => body })));
+
+  it('stores the new refresh token before handing back the renewed access token', async () => {
+    const kept: string[] = [];
+    configureRefreshTokenStore(async value => { kept.push(value); });
+    answer({ token: 'access-2', refreshToken: 'refresh-2' });
+    await expect(refreshToken('https://x.ru', 'refresh-1')).resolves.toEqual({ token: 'access-2', refreshToken: 'refresh-2' });
+    expect(kept).toEqual(['refresh-2']);
+  });
+
+  it('an older server answering only { token } keeps the stored refresh token', async () => {
+    const kept: string[] = [];
+    configureRefreshTokenStore(async value => { kept.push(value); });
+    answer({ token: 'access-2' });
+    await expect(refreshToken('https://x.ru', 'refresh-1')).resolves.toEqual({ token: 'access-2' });
+    answer({ token: 'access-3', refreshToken: null });
+    await expect(refreshToken('https://x.ru', 'refresh-1')).resolves.toEqual({ token: 'access-3' });
+    expect(kept).toEqual([]);
+  });
+
+  it('a failed save does not lose the renewed access token', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    configureRefreshTokenStore(async () => { throw new Error('keystore unavailable'); });
+    answer({ token: 'access-2', refreshToken: 'refresh-2' });
+    await expect(refreshToken('https://x.ru', 'refresh-1')).resolves.toMatchObject({ token: 'access-2' });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

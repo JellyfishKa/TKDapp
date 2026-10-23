@@ -40,6 +40,8 @@ export async function saveSession(base: string, token: string, refreshToken?: st
   await SecureStore.setItemAsync(TOKEN, token);
   if (refreshToken) await SecureStore.setItemAsync(REFRESH, refreshToken);
 }
+/** 0.8.2: keeps the refresh token a rotating server sent with a renewed access token (the old one stops working). */
+export async function saveRefreshToken(refreshToken: string): Promise<void> { await SecureStore.setItemAsync(REFRESH, refreshToken); }
 export async function hasPin(): Promise<boolean> { return !!(await SecureStore.getItemAsync(PIN_HASH)); }
 async function pinDigest(pin: string, salt: string): Promise<string> { return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `${salt}:${pin}`); }
 export async function savePin(pin: string): Promise<void> {
@@ -188,6 +190,11 @@ export async function readOutbox(): Promise<Command[]> {
   const rows = await (await openLocal()).getAllAsync<{ data: string }>('SELECT data FROM outbox ORDER BY rowid');
   return rows.map(row => JSON.parse(row.data) as Command);
 }
+/**
+ * 0.8.2: meta key marking an outbox command the server already applied; it stays in the outbox (and on screen) until
+ * the next stored snapshot holds its result (src/sync.ts). Such commands are not «unsent».
+ */
+export function appliedMetaKey(commandId: string): string { return `applied:${commandId}`; }
 export async function removeOutbox(id: string): Promise<void> {
   const db = await openLocal();
   await writeLocked(() => db.runAsync('DELETE FROM outbox WHERE id = ?', id));
@@ -227,13 +234,14 @@ export class UnsentChangesError extends Error {
 /**
  * «Выйти из аккаунта»: forgets the token, the refresh token and the PIN and removes this user's data from the
  * phone, but keeps the server address, the database key and the federation theme. Refuses with
- * UnsentChangesError while the outbox has changes, so nothing unsent is lost. Refused changes («Требуют решения»)
+ * UnsentChangesError while the outbox has unsent changes, so nothing unsent is lost. Refused changes («Требуют решения»)
  * are dropped: the caller warns about them first.
  */
 export async function signOutAccount(): Promise<void> {
   const db = await openLocal();
   await writeLocked(async () => {
-    const waiting = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM outbox');
+    // Applied commands waiting only for the next snapshot are already on the server: they do not block signing out.
+    const waiting = await db.getFirstAsync<{ count: number }>("SELECT COUNT(*) AS count FROM outbox WHERE NOT EXISTS (SELECT 1 FROM meta WHERE meta.key = 'applied:' || outbox.id)");
     const count = Number(waiting?.count ?? 0);
     if (count > 0) throw new UnsentChangesError(count);
     // Data before secrets: if the app stops halfway, the next start finds no profile and asks to sign in again.

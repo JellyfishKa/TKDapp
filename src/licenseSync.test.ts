@@ -14,6 +14,8 @@ vi.mock('./local', () => ({
   removeOutbox: async (id: string) => { state.outbox = state.outbox.filter(command => command.id !== id); },
   getMeta: async (key: string) => state.meta.get(key) || null,
   putMeta: async (key: string, value: string) => { state.meta.set(key, value); },
+  deleteMeta: async (key: string) => { state.meta.delete(key); },
+  appliedMetaKey: (id: string) => `applied:${id}`,
   readCollections: async () => ({}),
   readConflicts: async () => [...state.conflicts],
   storeCollections: async () => {},

@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { AppData } from '../sync';
 import { foregroundOn } from '../theme';
 import { entityName } from '../types';
 import { live } from '../archive';
 import { Button, colors, CounterTile, date, Empty, longDay, radius, Row, Section, space, time, type, useUiTheme } from '../ui';
-import { greeting, homeLessons, LessonCard, roleLabel, unassignedCount } from './model';
+import { greeting, homeLessons, LessonCard, roleLabel, unassignedCount, unsentCount } from './model';
 import { cancelledText } from '../schedule/daysOff';
 
 type Props = {
@@ -22,7 +22,9 @@ type Props = {
 
 /** «Сегодня»: today's lessons of my groups, what needs attention, frequent actions. */
 export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAttendance, onOpenUnassigned, onOpenSync, onNewAthlete, onOpenPayments, onOpenEvents }: Props) {
-  const { today, upcoming } = homeLessons(data.collections, data.staff, data.outbox, data.idMappings, now);
+  // 0.8.2: the screen stays mounted under the attendance overlay; recompute only when the data changes or a minute passes.
+  const minute = Math.floor(now.getTime() / 60000);
+  const { today, upcoming } = useMemo(() => homeLessons(data.collections, data.staff, data.outbox, data.idMappings, now), [data.collections, data.staff, data.outbox, data.idMappings, minute]);
   const editor = data.staff.role !== 'coach';
   const hasGroups = live(data.collections.groups).length > 0;
   const heroIndex = today.findIndex(c => c.state !== 'past' && !c.cancelled);
@@ -47,7 +49,7 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
     <Section title="Требует внимания">
       <View style={s.tiles}>
         {editor ? <CounterTile testID="today-unassigned" label="Без группы" value={unassigned} hint="Нужно назначить группу" tone="warning" onPress={onOpenUnassigned} /> : null}
-        <CounterTile label="Ждут отправки" value={data.outbox.length} hint="Ещё не дошли до сервера" tone="warning" onPress={onOpenSync} />
+        <CounterTile label="Ждут отправки" value={unsentCount(data)} hint="Ещё не дошли до сервера" tone="warning" onPress={onOpenSync} />
         <CounterTile label="Требуют решения" value={data.conflicts.length} hint="Сервер не принял изменения" tone="error" onPress={onOpenSync} />
       </View>
     </Section>

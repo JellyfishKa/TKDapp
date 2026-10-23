@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { commandLabel, entryStatusLabel, greeting, homeLessons, myGroups, roleLabel, selectAttendance, unassignedCount } from './model';
-import type { Collections, Staff } from '../types';
+import { commandLabel, entryStatusLabel, greeting, homeLessons, myGroups, roleLabel, selectAttendance, unassignedCount, type LessonCard, type LessonState } from './model';
+import { asText, sameId, type Collections, type Command, type Entity, type Staff } from '../types';
+import { pendingAttendanceFor } from '../offlineQueue';
+import { activeRoster, lessonRoster } from '../training';
+import { isCancelled } from '../lessonRules';
 
 const coach: Staff = { id: 5, fullName: 'Петров Пётр', role: 'coach', groupIds: [1] };
 const at = (h: number, m = 0, day = 19) => new Date(2026, 9, day, h, m).toISOString();
@@ -47,6 +50,112 @@ describe('home screen model', () => {
   });
 });
 
+/** The pre-0.8.2 homeLessons (roster for every lesson ever, linear scans), with cancelled lessons left out of «upcoming». */
+function referenceHomeLessons(collections: Collections, staff: Staff, outbox: Command[], idMappings: Record<string, string> | undefined, now: Date, upcomingDays = 14, upcomingLimit = 3) {
+  const groups = myGroups(collections, staff);
+  const groupIds = new Set(groups.map(g => asText(g.id)));
+  const athletes = collections.athletes || []; const memberships = collections.memberships || []; const attendance = collections.attendance || []; const points = collections.points || [];
+  const pendingAttendance = outbox.filter(c => c.type === 'attendance.upsert');
+  const isPresent = (lessonId: unknown, athleteId: unknown) => {
+    const pending = pendingAttendanceFor(pendingAttendance, lessonId, athleteId, local => idMappings?.[local] || null);
+    return pending !== null ? pending : attendance.find(a => sameId(a.athleteId, athleteId) && sameId(a.lessonId, lessonId))?.present === true;
+  };
+  const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const horizon = new Date(now); horizon.setHours(0, 0, 0, 0); horizon.setDate(horizon.getDate() + upcomingDays + 1);
+  const cards = (collections.lessons || []).flatMap(lesson => {
+    if (!groupIds.has(asText(lesson.groupId))) return [];
+    const start = new Date(asText(lesson.startsAt));
+    if (Number.isNaN(start.getTime())) return [];
+    const parsedEnd = new Date(asText(lesson.endsAt));
+    const end = Number.isNaN(parsedEnd.getTime()) || parsedEnd <= start ? new Date(start.getTime() + 90 * 60 * 1000) : parsedEnd;
+    const group = groups.find(g => sameId(g.id, lesson.groupId));
+    const members = athletes.filter(a => memberships.some(m => sameId(m.athleteId, a.id) && sameId(m.groupId, lesson.groupId) && m.active !== false));
+    const present = (a: Entity) => isPresent(lesson.id, a.id);
+    const roster = lessonRoster(lesson, athletes, activeRoster(members, present));
+    const state: LessonState = end < now ? 'past' : start <= now ? 'now' : 'soon';
+    const card: LessonCard = { lesson, group, place: points.find(p => sameId(p.id, group?.pointId)), start, end, state, marked: roster.filter(present).length, total: roster.length, conducted: lesson.conducted === true || lesson.conductedBy != null, cancelled: isCancelled(lesson) };
+    return [card];
+  }).sort((a, b) => a.start.getTime() - b.start.getTime());
+  const today = cards.filter(c => sameDay(c.start, now));
+  const todayLeft = today.some(c => c.state !== 'past' && !c.cancelled);
+  const upcoming = todayLeft ? [] : cards.filter(c => c.start > now && !sameDay(c.start, now) && c.start < horizon && !c.cancelled).slice(0, upcomingLimit);
+  return { today, upcoming };
+}
+
+describe('home lessons (0.8.2 performance rewrite)', () => {
+  const rich: Collections = {
+    ...base,
+    groups: [...base.groups!, { id: 3, name: 'Чужая', pointId: 10 }],
+    athletes: [...base.athletes!, { id: 11, fullName: 'Ушёл', status: 'inactive' }, { id: 12, fullName: 'Индивидуал' }],
+    memberships: [...base.memberships!, { id: '1:11', groupId: 1, athleteId: 11 }, { id: '3:12', groupId: 3, athleteId: 12 }, { id: '2:7', groupId: 2, athleteId: 7 }],
+    lessons: [
+      ...base.lessons!,
+      { id: 110, groupId: 1, startsAt: at(12), endsAt: at(11), cancelledAt: '2026-10-18T10:00:00Z', cancelReason: 'Праздник' },
+      { id: 111, groupId: 1, startsAt: at(18, 0, 20), cancelled: true },
+      { id: 112, groupId: 1, startsAt: at(18, 0, 22), athleteId: 12 },
+      { id: 113, groupId: 3, startsAt: at(15) },
+      { id: 114, groupId: 1, startsAt: at(18, 0, 1) },
+      { id: 115, groupId: 1, startsAt: at(18, 0, 1).replace('2026-10', '2026-12') },
+      { id: 116, groupId: 1, startsAt: 'bad' },
+      { id: 'local:c9', groupId: 1, startsAt: at(20, 0, 19), conductedBy: 5 },
+      { id: 117, groupId: 2, startsAt: at(7, 0, 23), endsAt: at(8, 0, 23) },
+    ],
+    attendance: [
+      ...base.attendance!,
+      { id: 'b', lessonId: 100, athleteId: 8, present: false },
+      { id: 'c', lessonId: 100, athleteId: 11, present: true },
+      { id: 'd', lessonId: 114, athleteId: 7, present: true },
+      { id: 'e', lessonId: 900, athleteId: 7, present: true },
+      { id: 'f', lessonId: 112, athleteId: 12, present: true },
+    ],
+  };
+  const outbox: Command[] = [
+    { id: 'p1', type: 'attendance.upsert', payload: { lessonId: 100, athleteId: 8, present: true } },
+    { id: 'p2', type: 'attendance.upsert', payload: { lessonId: 100, athleteId: 7, present: false } },
+    { id: 'p3', type: 'lesson.create', payload: { groupId: 1 } },
+    { id: 'p4', type: 'attendance.upsert', payload: { lessonId: 'local:c9', athleteId: 7, present: true } },
+    { id: 'p5', type: 'attendance.upsert', payload: { lessonId: 100, athleteId: 7, present: true } },
+    { id: 'p6', type: 'attendance.upsert', payload: { lessonId: 'local:c8', athleteId: 8, present: true } },
+  ];
+  const mappings = { 'local:c8': 'local:c9' };
+  const admin: Staff = { ...coach, role: 'federation_admin', groupIds: [] };
+  const twoGroups: Staff = { ...coach, groupIds: [1, 2] };
+
+  it('returns the same cards as the old full scan for every staff and time of day', () => {
+    for (const staff of [coach, twoGroups, admin]) {
+      for (const now of [new Date(2026, 9, 19, 8), new Date(2026, 9, 19, 18, 30), new Date(2026, 9, 19, 21), new Date(2026, 9, 19, 22), new Date(2026, 9, 20, 23, 59), new Date(2026, 9, 24, 12), new Date(2026, 11, 31, 12)]) {
+        for (const ids of [undefined, mappings]) expect(homeLessons(rich, staff, outbox, ids, now)).toEqual(referenceHomeLessons(rich, staff, outbox, ids, now));
+      }
+    }
+    expect(homeLessons(rich, coach, outbox, mappings, new Date(2026, 9, 19, 18, 30)).today.find(c => c.lesson.id === 100)).toMatchObject({ marked: 3, total: 3 });
+  });
+  it('keeps a cancelled lesson in «today» but never offers it as upcoming', () => {
+    const { today, upcoming } = homeLessons(rich, coach, [], undefined, new Date(2026, 9, 19, 22));
+    expect(today.find(c => c.lesson.id === 110)).toMatchObject({ cancelled: true });
+    expect(upcoming.map(c => c.lesson.id)).toEqual([103, 112]);
+  });
+  it('builds the home screen for a season of lessons and marks quickly', () => {
+    // Bug hunt 2026-10-22: 300 athletes, 12 groups, 26 weeks (936 lessons, 23 400 marks) took 10 s for an admin on desktop V8.
+    const day = 24 * 60 * 60 * 1000; const today = new Date(2026, 9, 19, 12).getTime();
+    const big: Collections = { groups: [], points: [{ id: 10, name: 'Зал' }], athletes: [], memberships: [], lessons: [], attendance: [] };
+    for (let g = 1; g <= 12; g++) big.groups!.push({ id: g, name: `Группа ${g}`, pointId: 10 });
+    for (let a = 1; a <= 300; a++) { big.athletes!.push({ id: a, fullName: `Спортсмен ${a}` }); big.memberships!.push({ id: `${a}`, groupId: (a % 12) + 1, athleteId: a }); }
+    let lessonId = 1;
+    for (let week = -20; week < 6; week++) for (let g = 1; g <= 12; g++) for (const offset of [0, 2, 4]) {
+      const lesson = { id: lessonId++, groupId: g, startsAt: new Date(today + (week * 7 + offset) * day).toISOString() };
+      big.lessons!.push(lesson);
+      for (const athlete of big.memberships!.filter(m => m.groupId === g)) big.attendance!.push({ id: `${lesson.id}:${athlete.athleteId}`, lessonId: lesson.id, athleteId: athlete.athleteId, present: lesson.id % 3 !== 0 });
+    }
+    expect(big.lessons).toHaveLength(936);
+    expect(big.attendance).toHaveLength(23400);
+    const startedAt = performance.now();
+    const view = homeLessons(big, admin, [], undefined, new Date(today));
+    const elapsed = performance.now() - startedAt;
+    expect(view.today.length).toBeGreaterThan(0);
+    expect(elapsed).toBeLessThan(1000); // ~10 ms after the fix; generous bound so slow CI never flakes.
+  });
+});
+
 describe('attendance selection', () => {
   it('defaults to the first group and the lesson in progress', () => {
     const view = selectAttendance(base, [], undefined, '', '', new Date(2026, 9, 19, 18, 30));
@@ -61,6 +170,18 @@ describe('attendance selection', () => {
   });
   it('falls back to the nearest upcoming lesson when none has started', () => {
     expect(selectAttendance(base, [], undefined, '1', '', new Date(2026, 9, 19, 8, 0)).activeLesson?.id).toBe(101);
+  });
+  it('prefers a lesson starting within the hour today over last week\'s one', () => {
+    // 17:50 on 21.10: 100 (19.10) has started long ago, 103 starts at 18:00 today.
+    expect(selectAttendance(base, [], undefined, '1', '', new Date(2026, 9, 21, 17, 50)).activeLesson?.id).toBe(103);
+    expect(selectAttendance(base, [], undefined, '1', '', new Date(2026, 9, 21, 16, 30)).activeLesson?.id).toBe(100);
+    // The lesson in progress still wins over the next one.
+    const back2back: Collections = { ...base, lessons: [...base.lessons!, { id: 106, groupId: 1, startsAt: at(19, 0), endsAt: at(20, 0) }] };
+    expect(selectAttendance(back2back, [], undefined, '1', '', new Date(2026, 9, 19, 18, 30)).activeLesson?.id).toBe(100);
+  });
+  it('does not jump to tomorrow\'s lesson before midnight', () => {
+    const late: Collections = { ...base, lessons: [...base.lessons!, { id: 107, groupId: 1, startsAt: new Date(2026, 9, 20, 0, 15).toISOString() }] };
+    expect(selectAttendance(late, [], undefined, '1', '', new Date(2026, 9, 19, 23, 40)).activeLesson?.id).toBe(100);
   });
   it('shows the default lesson first and the rest nearest to now', () => {
     const view = selectAttendance(base, [], undefined, '1', '', new Date(2026, 9, 19, 18, 30));

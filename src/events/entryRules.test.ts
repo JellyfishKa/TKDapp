@@ -117,6 +117,11 @@ describe('event.entry.disciplines.set', () => {
     expect(buildDisciplinesSet(entry, { disciplines: ['tul'], weightCategory: '', judge: false }, { role: 'federation_admin', event, now: late }).ok).toBe(true);
     expect(buildDisciplinesSet({ ...entry, id: 'local:abc' }, { disciplines: ['tul'], weightCategory: '', judge: false }, { role: 'coach', event, now }).ok).toBe(false);
   });
+  it('keeps the weight category within the server limit of 32 characters', () => {
+    expect(buildDisciplinesSet(entry, { disciplines: ['sparring'], weightCategory: ` ${'в'.repeat(32)} `, judge: false }, { role: 'coach', event, now }).ok).toBe(true);
+    expect(buildDisciplinesSet(entry, { disciplines: ['sparring'], weightCategory: 'в'.repeat(33), judge: false }, { role: 'coach', event, now }))
+      .toEqual({ ok: false, error: 'Весовая категория слишком длинная.' });
+  });
   it('reads the form back from the snapshot', () => {
     const form = entryFormOf({ entryDisciplines: [{ id: '15:sparring', entryId: 15, discipline: 'sparring', weightCategory: '-42 кг' }] }, { ...entry, judge: true });
     expect(form).toEqual({ disciplines: ['sparring'], weightCategory: '-42 кг', judge: true });

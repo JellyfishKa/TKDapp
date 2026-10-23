@@ -120,11 +120,16 @@ function cancelInside(collections: Collections, lessons: Entity[], dayOff: Entit
   const now = Date.now();
   return setCancelled(lessons, lesson => (!only || only.has(lesson)) && cancelledByDayOff(collections, dayOff, lesson, marked, now), asText(dayOff.title), actor);
 }
-/** Lessons the day off cancelled come back; those inside another active day off are cancelled by that one (server: restoreDayOffLessons). */
-function restoreInside(collections: Collections, lessons: Entity[], dayOff: Entity, actor?: Staff): Entity[] {
+/**
+ * Lessons the day off cancelled come back; those inside another active day off are cancelled by that one (server: restoreDayOffLessons).
+ * 0.8.2: only lessons that have not started — past holiday lessons stay cancelled when a day off is edited or archived.
+ */
+function restoreInside(collections: Collections, lessons: Entity[], dayOff: Entity, actor?: Staff, now = Date.now()): Entity[] {
   const restored = new Set<string>();
   let next = setCancelled(lessons, lesson => {
-    const hit = isCancelled(lesson) && !isConducted(lesson) && asText(lesson.cancelReason) === asText(dayOff.title) && dayOffCovers(collections, dayOff, lesson);
+    const start = Date.parse(asText(lesson.startsAt));
+    const hit = Number.isFinite(start) && start > now
+      && isCancelled(lesson) && !isConducted(lesson) && asText(lesson.cancelReason) === asText(dayOff.title) && dayOffCovers(collections, dayOff, lesson);
     if (hit) restored.add(asText(lesson.id));
     return hit;
   }, null);

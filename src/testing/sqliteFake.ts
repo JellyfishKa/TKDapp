@@ -144,6 +144,10 @@ export function createSqliteFake(options: { busyMode?: BusyMode } = {}) {
         if (sql === 'PRAGMA cipher_version') return { cipher_version: '4.6.1 community' } as T;
         if (sql === 'SELECT value FROM meta WHERE key = ?') { const value = view().meta.get(String(args[0])); return (value === undefined ? null : { value }) as T | null; }
         if (sql === 'SELECT COUNT(*) AS count FROM outbox') return { count: view().outbox.size } as T;
+        if (sql === "SELECT COUNT(*) AS count FROM outbox WHERE NOT EXISTS (SELECT 1 FROM meta WHERE meta.key = 'applied:' || outbox.id)") {
+          const store = view();
+          return { count: [...store.outbox.keys()].filter(id => !store.meta.has(`applied:${id}`)).length } as T;
+        }
         throw new Error(`sqliteFake: unsupported getFirst: ${sql}`);
       },
       async getAllAsync<T>(source: string): Promise<T[]> {

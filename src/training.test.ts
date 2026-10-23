@@ -103,10 +103,14 @@ describe('former members in a coach\'s list', () => {
   it('lists them separately as «Ушли из ваших групп» for coaches only', () => {
     expect(formerAthletes(collections, 'coach').map(a => a.id)).toEqual([3]);
     expect(formerAthletes(collections, 'coach', 'аверин')).toEqual([]);
-    expect(formerAthletes(collections, 'club_leader')).toEqual([]);
+    expect(formerAthletes(collections, 'federation_admin')).toEqual([]);
   });
-  it('keeps them as «без группы» for club leaders, who can assign a group', () => {
-    expect(trainingAthletes(collections, '', '', true, false, 'club_leader').map(a => a.id)).toEqual([3]);
-    expect(unassignedAthletes(collections, '', false, 'club_leader').map(item => item.athlete.id)).toEqual([3]);
+  it('keeps them as «без группы» for club leaders only while their home hall is the leader\'s (0.8.2 server rule)', () => {
+    const own = { ...collections, points: [{ id: 10, clubId: 1 }], athletes: [collections.athletes[0], { ...collections.athletes[1], homePointId: 10 }] };
+    expect(trainingAthletes(own, '', '', true, false, 'club_leader').map(a => a.id)).toEqual([3]);
+    expect(unassignedAthletes(own, '', false, 'club_leader').map(item => item.athlete.id)).toEqual([3]);
+    // No hall of the leader: the server sends the name only and refuses changes → «Ушли из ваших групп».
+    expect(trainingAthletes(collections, '', '', true, false, 'club_leader')).toEqual([]);
+    expect(formerAthletes(collections, 'club_leader').map(a => a.id)).toEqual([3]);
   });
 });

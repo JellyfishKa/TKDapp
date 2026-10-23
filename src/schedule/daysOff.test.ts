@@ -138,6 +138,17 @@ describe('days off', () => {
     expect(state).toEqual({ 1: 'идёт', 2: 'Новый год', 3: 'Болезнь тренера', 4: 'идёт', 5: 'идёт' });
   });
 
+  it('0.8.2: dayoff.archive / dayoff.update offline keep past holiday lessons cancelled, like the server', () => {
+    vi.setSystemTime(new Date(2027, 0, 3, 12)); // 03.01.2027: lessons 1 and 3 (31.12) and 2 (02.01) have passed
+    const c = base();
+    c.daysOff = [wide];
+    c.lessons = c.lessons!.map(lesson => [1, 2, 3].includes(Number(lesson.id)) ? { ...lesson, cancelledAt: '2026-10-20T10:00:00Z', cancelReason: 'Новогодние каникулы' } : lesson);
+    for (const cmd of [command('dayoff.archive', { dayOffId: 40 }), command('dayoff.update', { dayOffId: 40, dateFrom: '2026-12-31', dateTo: '2027-01-08', title: 'Новогодние каникулы' })]) {
+      const projected = projectPending(c, [cmd], () => null, coach);
+      expect(projected.lessons!.filter(isCancelled).map(lesson => lesson.id)).toEqual([1, 2, 3]);
+    }
+  });
+
   it('dayoff.update offline moves the cancellations to the new range and title', () => {
     const c = base();
     c.daysOff = [north];

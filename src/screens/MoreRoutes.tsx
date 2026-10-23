@@ -8,11 +8,11 @@ import { plural } from '../orgRules';
 import type { AppData } from '../sync';
 import { Conflict, Federation } from '../types';
 import { blockStyles, Button, Card, colors, confirmAction, Empty, Notice, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
-import { commandLabel, roleLabel } from './model';
+import { commandLabel, roleLabel, unsentCount } from './model';
 
 /** «Отправка данных»: what is still on the phone and what the server refused. */
 export function SyncScreen({ data, syncing, onSync, onRetry, onDiscard, onBack }: { data: AppData; syncing: boolean; onSync: () => void; onRetry: (c: Conflict) => void; onDiscard: (c: Conflict) => void; onBack: () => void }) {
-  const waiting = data.outbox.length;
+  const waiting = unsentCount(data);
   return <View>
     <ScreenHeader title="Отправка данных" purpose="Приложение работает без интернета: отметки сохраняются на телефоне и отправляются на сервер, когда появится связь." onBack={onBack} />
     <Card>
@@ -75,7 +75,7 @@ type AccountProps = {
 };
 
 export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogout, onSendAndLogout, onBack }: AccountProps) {
-  const waiting = data.outbox.length;
+  const waiting = unsentCount(data);
   const refused = data.conflicts.length;
   return <View>
     <ScreenHeader title="Аккаунт" purpose="Кто вошёл в приложение и к какой федерации подключён телефон." onBack={onBack} />
@@ -95,8 +95,8 @@ export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogo
         'Выйти', onLogout)} />}
     </Section> : null}
     <Section title="Сменить федерацию" hint="Все данные этой федерации будут удалены с телефона. Изменения, которые ещё не отправлены, пропадут.">
-      {data.outbox.length ? <Notice tone="warning" title={`Не отправлено изменений: ${data.outbox.length}`} detail="Сначала отправьте их в разделе «Отправка данных»." /> : null}
-      <Button title="Выйти и сменить федерацию" kind="danger" onPress={() => confirmAction('Удалить данные с телефона?', data.outbox.length ? `${data.outbox.length} ${plural(data.outbox.length, ['неотправленное изменение будет потеряно', 'неотправленных изменения будут потеряны', 'неотправленных изменений будут потеряны'])}.` : 'Чтобы снова работать, нужно будет подключиться и войти.', 'Удалить и выйти', onSignOut)} />
+      {waiting ? <Notice tone="warning" title={`Не отправлено изменений: ${waiting}`} detail="Сначала отправьте их в разделе «Отправка данных»." /> : null}
+      <Button title="Выйти и сменить федерацию" kind="danger" onPress={() => confirmAction('Удалить данные с телефона?', waiting ? `${waiting} ${plural(waiting, ['неотправленное изменение будет потеряно', 'неотправленных изменения будут потеряны', 'неотправленных изменений будут потеряны'])}.` : 'Чтобы снова работать, нужно будет подключиться и войти.', 'Удалить и выйти', onSignOut)} />
     </Section>
   </View>;
 }

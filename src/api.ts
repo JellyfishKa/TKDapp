@@ -137,7 +137,23 @@ export async function createEventCharge(base: string, token: string, entryId: nu
 export async function remindEventCharge(base: string, token: string, chargeId: number): Promise<{ data: { balanceKopecks: number; recipients?: Array<{ status: string; error?: string }> } }> {
   return request(base, `/api/mobile/events/charges/${chargeId}/remind`, token, {});
 }
-export async function refreshToken(base: string, refresh: string): Promise<{ token: string }> { return request(base, '/api/mobile/refresh', undefined, { refreshToken: refresh }); }
+/** Where a rotated refresh token is kept (App sets the secure store), so every caller of refreshToken() persists it. */
+let keepRefreshToken: ((refreshToken: string) => Promise<void>) | null = null;
+export function configureRefreshTokenStore(store: ((refreshToken: string) => Promise<void>) | null): void { keepRefreshToken = store; }
+/**
+ * Renews the access token. 0.8.2 servers rotate the refresh token too (`{ token, refreshToken }`): the new one is
+ * stored before this returns, otherwise the phone would be signed out when the original one expires (180 days).
+ * Older servers answer only `{ token }` and the stored refresh token stays.
+ */
+export async function refreshToken(base: string, refresh: string): Promise<{ token: string; refreshToken?: string }> {
+  const answer = await request<{ token: string; refreshToken?: unknown }>(base, '/api/mobile/refresh', undefined, { refreshToken: refresh });
+  const rotated = typeof answer.refreshToken === 'string' && answer.refreshToken ? answer.refreshToken : undefined;
+  if (rotated && keepRefreshToken) {
+    // The renewed access token still works for this call; the failure is only logged.
+    try { await keepRefreshToken(rotated); } catch (error) { console.warn('Saving the new refresh token failed:', error); }
+  }
+  return { token: answer.token, ...(rotated ? { refreshToken: rotated } : {}) };
+}
 /** `have=` asks a 0.8.0 server for collection fingerprints (older servers ignore it). */
 export async function bootstrap(base: string, token: string): Promise<Bootstrap> {
   return request(base, '/api/mobile/bootstrap?have=', token, undefined, 'GET', SLOW_REQUEST_TIMEOUT_MS);

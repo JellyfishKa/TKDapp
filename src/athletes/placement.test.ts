@@ -70,6 +70,22 @@ describe('0.8.1 placement rules', () => {
     const back = projectPending(base, [{ id: 'c1', type: 'groupMembership.upsert', payload: { groupId: 100, athleteId: 5, active: true } }]);
     expect(placeState(back, yan, 'club_leader')).toBe('grouped');
   });
+  it('0.8.2: a leader\'s former member (name only, ended membership, no hall of the leader) is former, not «без группы»', () => {
+    const left: Collections = { ...base, athletes: [...base.athletes!, { id: 8, fullName: 'Ушёл Денис', familyId: 55, adminNote: null }],
+      memberships: [...base.memberships!, { id: '101:8', groupId: 101, athleteId: 8, active: false }] };
+    const denis = left.athletes![7];
+    expect(placeState(left, denis, 'club_leader')).toBe('former');
+    expect(ids(unassignedAthletes(left, '', true, 'club_leader').map(item => item.athlete))).not.toContain('8');
+    expect(ids(trainingAthletes(left, '', '', false, true, 'club_leader'))).not.toContain('8');
+    expect(ids(formerAthletes(left, 'club_leader'))).toEqual(['5', '8']);
+    expect(registerEntries(left, new Date(2026, 9, 21), 'club_leader').map(entry => entry.id)).not.toContain('8');
+    // An ended membership with a home hall of the leader's club (archived too) is still the leader's «без группы».
+    expect(placeState(left, base.athletes![2], 'club_leader')).toBe('unassigned');
+    // Only inactive rows in an archived group of the leader: the membership is still active on the server → not former.
+    expect(placeState(left, base.athletes![1], 'club_leader')).toBe('unassigned');
+    // The administrator keeps every athlete editable.
+    expect(placeState(left, denis, 'federation_admin')).toBe('unassigned');
+  });
   it('a coach: athletes without a membership in the coach\'s groups are former, never «без группы»', () => {
     expect(unassignedAthletes(base, '', true, 'coach')).toEqual([]);
     expect(ids(formerAthletes(base, 'coach'))).toEqual(['2', '3', '4', '5', '7']);

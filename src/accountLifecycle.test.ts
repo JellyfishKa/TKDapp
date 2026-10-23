@@ -97,6 +97,24 @@ describe('leaving the account', () => {
     expect(await local.hasPin()).toBe(true);
   });
 
+  it('«Выйти из аккаунта» does not wait for applied changes that only wait for the next snapshot (0.8.2)', async () => {
+    const local = await signedIn();
+    await local.enqueue({ id: 'applied-tap', type: 'attendance.upsert', payload: { lessonId: 1, athleteId: 1, present: true } });
+    await local.putMeta(local.appliedMetaKey('applied-tap'), '1');
+    await local.enqueue({ id: 'waiting-tap', type: 'attendance.upsert', payload: { lessonId: 1, athleteId: 2, present: true } });
+    await expect(local.signOutAccount()).rejects.toMatchObject({ count: 1 });
+    await local.removeOutbox('waiting-tap');
+    await local.signOutAccount();
+    expect(h.fake.outboxIds()).toEqual([]);
+    expect(await local.getSession()).toBeNull();
+  });
+
+  it('a refresh token rotated by the server replaces the stored one (0.8.2)', async () => {
+    const local = await signedIn();
+    await local.saveRefreshToken('refresh-2');
+    expect(await local.getSession()).toEqual({ base: 'https://tkd.test', token: 'access', refreshToken: 'refresh-2' });
+  });
+
   it('«Выйти из аккаунта» removes data, session and PIN but keeps the server, the key and the federation theme', async () => {
     const local = await signedIn();
     const key = h.secure.get('tkdapp.sqlcipher.key');

@@ -157,7 +157,8 @@ export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { r
   const weight = form.weightCategory.trim();
   const sparring = form.disciplines.includes('sparring');
   if (sparring && !weight) return { ok: false, error: 'Для масоги укажите весовую категорию.' };
-  if (weight.length > 100) return { ok: false, error: 'Весовая категория слишком длинная.' };
+  // 0.8.2: the server refuses more than 32 characters (TKDsite services/events.js), so the outbox must not take them.
+  if (weight.length > 32) return { ok: false, error: 'Весовая категория слишком длинная.' };
   const category = (context.options || []).find(o => o.value === weight);
   const disciplines = DISCIPLINES.filter(code => form.disciplines.includes(code)).map(discipline => discipline === 'sparring'
     ? { discipline, weightCategory: weight, ...(category?.categoryId != null && !isLocalId(category.categoryId) ? { categoryId: category.categoryId } : {}) }

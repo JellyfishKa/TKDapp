@@ -12,11 +12,14 @@ import { Collections, Command, Entity, Role, asText, entityName, sameId } from '
 //   servers: an active membership in a live group outside the leader's clubs) and the viewer is not a coach (a coach
 //   only gets the athletes of the coach's own groups; those without a place there LEFT the coach's groups).
 // - «Без зала» = «без группы» and no hall.
+// - 0.8.2: club leaders also get FORMER members of their groups by name only (only inactive membership rows, home
+//   hall outside the leader's clubs). The server refuses any change to them, so they are 'former', not «без группы».
 
 export type PlaceState = 'grouped' | 'unassigned' | 'elsewhere' | 'former';
 export type PlaceFilter = { clubId?: string; pointId?: string };
 
-type Index = { byAthlete: Map<string, Entity[]>; groups: Map<string, Entity>; points: Map<string, Entity> };
+/** `memberRows`: athlete → has an active membership row (archived groups too); athletes without rows are absent. */
+type Index = { byAthlete: Map<string, Entity[]>; memberRows: Map<string, boolean>; groups: Map<string, Entity>; points: Map<string, Entity> };
 const indexes = new WeakMap<Collections, Index>();
 
 /** Live memberships by athlete, groups and halls by id; built once per collections object (lists of 1000+ athletes). */
@@ -25,14 +28,15 @@ function indexOf(collections: Collections): Index {
   if (cached) return cached;
   const groups = new Map((collections.groups || []).map(group => [asText(group.id), group] as const));
   const points = new Map((collections.points || []).map(point => [asText(point.id), point] as const));
-  const byAthlete = new Map<string, Entity[]>();
+  const byAthlete = new Map<string, Entity[]>(); const memberRows = new Map<string, boolean>();
   for (const membership of collections.memberships || []) {
-    if (membership.active === false || isArchived(groups.get(asText(membership.groupId)))) continue;
     const key = asText(membership.athleteId);
+    memberRows.set(key, memberRows.get(key) === true || membership.active !== false);
+    if (membership.active === false || isArchived(groups.get(asText(membership.groupId)))) continue;
     const list = byAthlete.get(key);
     if (list) list.push(membership); else byAthlete.set(key, [membership]);
   }
-  const index = { byAthlete, groups, points };
+  const index = { byAthlete, memberRows, groups, points };
   indexes.set(collections, index);
   return index;
 }
@@ -68,6 +72,11 @@ export function placeState(collections: Collections, athlete: Entity, role?: Rol
   if (liveMemberships(collections, athlete.id).length) return 'grouped';
   if (role === 'coach') return 'former';
   if (athlete.placedElsewhere === true) return 'elsewhere';
+  if (role === 'club_leader') {
+    // The server's rule (allowedAthlete): no active membership in the leader's groups and no home hall of the leader's clubs.
+    const { memberRows, points } = indexOf(collections);
+    if (memberRows.get(asText(athlete.id)) === false && !points.has(asText(athlete.homePointId))) return 'former';
+  }
   return 'unassigned';
 }
 export function isWithoutGroup(collections: Collections, athlete: Entity, role?: Role | string): boolean {
