@@ -174,3 +174,7 @@ export function dateTimeInputToDate(input: string): Date | null {
 }
 export const dateInputError = 'Введите дату в виде ДД.ММ.ГГГГ, например 15.11.2026';
 export const dateTimeInputError = 'Введите дату и время в виде ДД.ММ.ГГГГ ЧЧ:ММ, например 19.10.2026 18:00';
+/** 0.8.5: local Date → «ДД.ММ.ГГГГ ЧЧ:ММ» for prefilling a date-time input (inverse of dateTimeInputToDate). */
+export function dateTimeInputOf(d: Date): string {
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}

@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { readableAccent, foregroundOn } from '../theme';
 import { Icon, IconName } from './Icon';
+import { statusToneColors, StatusTone } from './Blocks';
 import { colors, radius, tint, type } from './tokens';
 import { useUiTheme } from './UiTheme';
 
@@ -15,12 +16,14 @@ type RowProps = {
   badge?: number;
   /** Highlight the `right` text as an action (accent color) instead of a value. */
   rightIsAction?: boolean;
+  /** 0.8.5: show `right` as a colored status chip (payments: paid / debt / partial / unpaid). */
+  rightTone?: StatusTone;
   accessibilityHint?: string;
   testID?: string;
 };
 
 /** List row. Tappable rows show a chevron and get a 56 dp minimum height. */
-export function Row({ title, subtitle, right, onPress, selected, icon, badge, rightIsAction, accessibilityHint, testID }: RowProps) {
+export function Row({ title, subtitle, right, onPress, selected, icon, badge, rightIsAction, rightTone, accessibilityHint, testID }: RowProps) {
   const { accent } = useUiTheme();
   const label = [title, subtitle, right, badge ? `${badge}` : ''].filter(Boolean).join(', ');
   return <Pressable
@@ -38,7 +41,8 @@ export function Row({ title, subtitle, right, onPress, selected, icon, badge, ri
       {subtitle ? <Text style={s.sub}>{subtitle}</Text> : null}
     </View>
     {badge ? <View style={[s.badge, { backgroundColor: colors.danger }]}><Text style={[s.badgeText, { color: foregroundOn(colors.danger) }]}>{badge}</Text></View> : null}
-    {right ? <Text style={[s.right, rightIsAction && { color: readableAccent(accent) }]}>{right}</Text> : null}
+    {right && rightTone ? <Text style={[s.right, s.chip, { color: statusToneColors[rightTone][1], backgroundColor: statusToneColors[rightTone][0] }]}>{right}</Text>
+      : right ? <Text style={[s.right, rightIsAction && { color: readableAccent(accent) }]}>{right}</Text> : null}
     {onPress ? <Icon name="chevron" color={colors.muted} size={18} /> : null}
   </Pressable>;
 }
@@ -49,6 +53,7 @@ const s = StyleSheet.create({
   title: { color: colors.ink, fontSize: type.body, fontWeight: '700', lineHeight: 21 },
   sub: { color: colors.muted, fontSize: type.small, marginTop: 3, lineHeight: 19 },
   right: { color: colors.muted, fontSize: type.small, fontWeight: '700', maxWidth: 140, textAlign: 'right' },
+  chip: { borderRadius: radius.s, paddingHorizontal: 8, paddingVertical: 4, overflow: 'hidden', textAlign: 'center' },
   badge: { minWidth: 24, height: 24, paddingHorizontal: 6, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontSize: type.caption, fontWeight: '800' },
 });

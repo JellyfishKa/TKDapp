@@ -429,7 +429,8 @@ function AppContent() {
       case 'federationReports': return <FederationReportsScreen onBack={nav.back} />;
       case 'account': return <AccountScreen data={data} server={server} syncing={syncing} onSync={() => void refresh(data)} onSignOut={() => void changeFederation()}
         onLogout={() => void signOutOfAccount()} onSendAndLogout={() => void sendThenSignOut()} onBack={nav.back} />;
-      case 'staff': return <StaffScreen base={server} role={data.staff.role} collections={data.collections} accent={accent} staffId={data.staff.id} staffName={data.staff.fullName} onCommand={(type, payload) => add(type, payload)} onChanged={async () => { await refresh(data); }} onBack={nav.back} />;
+      case 'staff': return <StaffScreen base={server} role={data.staff.role} collections={data.collections} accent={accent} staffId={data.staff.id} staffName={data.staff.fullName} onCommand={(type, payload) => add(type, payload)} onChanged={async () => { await refresh(data); }} onBack={nav.back}
+        pending={data.outbox.filter(command => !data.applied?.includes(command.id))} />;
       case 'athlete': return <AthleteCard key={String(route.athleteId)} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
         onRequestVkCode={familyId => void showLinkCode(familyId)} onOpenGroupAssignment={athlete => { setAthletesFocus(athletesFocusFor(data.collections, athlete)); nav.reset(); setTab('athletes'); }}
         onOpenProfile={athleteId => nav.navigate({ name: 'athleteProfile', athleteId })} />;
@@ -496,7 +497,7 @@ function AppContent() {
             onOpenEvents={() => setTab('events')} />} /> : null}
           {tab === 'athletes' ? <AthletesScreen data={data} add={add} onAthletePress={a => nav.navigate({ name: 'athlete', athleteId: a.id })} onAddAthlete={openAddAthlete} onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })} focus={athletesFocus} /> : null}
           {tab === 'events' ? <EventsScreen data={data} add={add} openForm={openForm} invite={invite} selectedCompetition={selectedCompetition} onSelectCompetition={setSelectedCompetition} selectedCamp={selectedCamp} onSelectCamp={setSelectedCamp} /> : null}
-          {tab === 'payments' ? <PaymentsScreen data={data} openForm={openForm} onChanged={async () => { await refresh(data); }} /> : null}
+          {tab === 'payments' ? <PaymentsScreen data={data} add={add} openForm={openForm} onChanged={async () => { await refresh(data); }} /> : null}
           {tab === 'more' ? <MoreScreen data={data} navigate={nav.navigate} server={server} /> : null}
         </ScrollView>
         <BottomNav items={navItems} active={tab} onChange={setTab} />

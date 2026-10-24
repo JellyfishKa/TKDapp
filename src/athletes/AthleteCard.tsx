@@ -3,8 +3,9 @@ import { BackHandler, Linking, Modal, Pressable, ScrollView, Text, View } from '
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
 import { live, nameWithArchive } from '../archive';
 import { formatReceiptAmount, receiptAmount } from '../websitePayments';
-import { ScreenHeader, dateTime, maskDateInput, serviceLabel } from '../ui';
-import { buildAssignPoint, buildAthleteUpdate, buildMembershipToggle, toDateInput } from './athleteForm';
+import { ScreenHeader, StatusChip, dateTime, maskDateInput, periodLabel, serviceLabel } from '../ui';
+import { athletePaymentStatus, toneChips } from '../paymentStatus';
+import { buildAssignPoint, buildAthleteUpdate, buildFamilyUpdate, buildMembershipToggle, toDateInput } from './athleteForm';
 import {
   ageLabel, ageOn, athleteBalance, athleteCoaches, athleteEvents, athleteGroups, athletePoint, athleteStatus, attendanceByMonth, canEditAthletes,
   familyOf, familyTitle, formatKopecks, formatRuDate, groupCoaches, groupsOfPoint, isFormerForCoach, lastVisits, membershipHistory, monthLabel, paymentsByMonth,
@@ -13,7 +14,7 @@ import {
 import { AssignPicker } from './AssignPicker';
 import { athleteHall, liveGroups, placeState } from './placement';
 import { useNavigation } from '../navigation';
-import { athleteSettlements, methodLabel } from '../monthlyPayments';
+import { athleteSettlements, currentPeriod, methodLabel } from '../monthlyPayments';
 import { equipmentPurchases, isEquipmentCharge } from '../equipmentSales';
 import { Btn, Chip, Field, OnCommand, Section, colors, confirmAction, ui, useCommandRunner } from './athleteUi';
 import { currentGrade, field } from '../register/profileRules';
@@ -30,7 +31,7 @@ export type AthleteCardProps = {
   /** Opens «Профиль и аттестация» (register data and grade exams) of this athlete. */
   onOpenProfile?: (athleteId: string | number) => void;
 };
-type Mode = 'view' | 'details' | 'groups' | 'hall';
+type Mode = 'view' | 'details' | 'groups' | 'hall' | 'family';
 
 /** Full-screen athlete card. Editors (admin, club leader) can change data, hall and groups; coaches only read. */
 export function AthleteCard({ athleteId, collections, role, accent, onCommand, onBack, onRequestVkCode, onOpenGroupAssignment, onOpenProfile }: AthleteCardProps) {
@@ -38,6 +39,8 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   const [historyOpen, setHistoryOpen] = useState(false); const [allPayments, setAllPayments] = useState(false); const [allAttendance, setAllAttendance] = useState(false);
   const [name, setName] = useState(''); const [birth, setBirth] = useState(''); const [status, setStatus] = useState<'active' | 'inactive'>('active'); const [inactiveFrom, setInactiveFrom] = useState('');
   const [reason, setReason] = useState(''); const [notice, setNotice] = useState('');
+  /** 0.8.5: «Изменить контакты» of the parents. */
+  const [familyName, setFamilyName] = useState(''); const [familyPhone, setFamilyPhone] = useState(''); const [familyEmail, setFamilyEmail] = useState('');
   /** Receipt being voided (administrator) and the reason typed for it. */
   const [voiding, setVoiding] = useState(''); const [voidReason, setVoidReason] = useState('');
   const nav = useNavigation();
@@ -49,7 +52,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   // Android back closes «Изменить данные» / «Изменить группы» first (newest BackHandler listener runs first,
   // before the navigation stack's one). The hall picker is a Modal and closes through onRequestClose.
   useEffect(() => {
-    if (mode !== 'details' && mode !== 'groups') return;
+    if (mode !== 'details' && mode !== 'groups' && mode !== 'family') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { setError(''); setMode('view'); return true; });
     return () => subscription.remove();
   }, [mode, setError]);
@@ -74,6 +77,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   const events = athleteEvents(collections, athlete.id); const results = athleteResults(collections, athlete.id); const family = familyOf(collections, athlete);
   const settlements = athleteSettlements(billing, athlete.id);
   const purchases = equipmentPurchases(collections, athlete.id);
+  const monthStatus = athletePaymentStatus(collections, athlete.id, currentPeriod());
   const phone = asText(family?.phone).trim(); const tel = phoneHref(phone);
   const pending = athlete.pendingSync === true;
   // Technical grade (latest valid exam) and sport rank («НЕТ» = no rank) shown under the name.
@@ -94,6 +98,14 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
     const send = async () => { if (await run([draft])) { setMode('view'); setNotice(''); setSavedNotice(true); } };
     if (draft.ok && leaving) confirmAction('Отметить, что не занимается?', `${entityName(athlete!)} будет скрыт из списков. Причина: «${reason.trim()}». Вернуть можно в любой момент.`, 'Да, не занимается', () => void send());
     else await send();
+  }
+  function openFamily() {
+    setFamilyName(asText(family?.representativeName).trim()); setFamilyPhone(asText(family?.phone).trim()); setFamilyEmail(asText(family?.email).trim());
+    setError(''); setMode('family');
+  }
+  async function saveFamily() {
+    if (!family) return;
+    if (await run([buildFamilyUpdate(family, { representativeName: familyName, phone: familyPhone, email: familyEmail })])) { setMode('view'); setNotice('Контакты родителей сохранены.'); }
   }
   async function toggleGroup(group: Entity, active: boolean) {
     const send = async () => { if (await run([buildMembershipToggle(collections, group.id, athlete!.id, active)])) setNotice(active ? `Добавлен в группу «${entityName(group)}».` : `Убран из группы «${entityName(group)}».`); };
@@ -144,7 +156,25 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
       {savedNotice && pending ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">Изменения сохранены на телефоне и отправятся на сервер, когда будет интернет.</Text>
         : pending ? <Text style={ui.help}>Есть изменения, которые ещё не отправлены на сервер.</Text> : null}
       {notice ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">{notice}</Text> : null}
-      {error && mode !== 'details' ? <Text style={ui.error}>{error}</Text> : null}
+      {error && mode !== 'details' && mode !== 'family' ? <Text style={ui.error}>{error}</Text> : null}
+      {/* 0.8.5: the administrator's note (read-only here) for the administrator and the club leader. */}
+      {(role === 'federation_admin' || role === 'club_leader') && asText(athlete.adminNote).trim()
+        ? <View testID="athlete-card-admin-note" style={ui.card}><Text style={ui.label}>Заметка администратора</Text><Text style={ui.text}>{asText(athlete.adminNote).trim()}</Text></View> : null}
+      {/* 0.8.5: name, birth date and status are edited right under the name (the form used to be at the very bottom). */}
+      {mode === 'details' ? <Section title="Изменить данные">
+        <Field label="Фамилия и имя" value={name} onChangeText={setName} autoCapitalize="words" />
+        <Field label="Дата рождения (ДД.ММ.ГГГГ)" value={birth} onChangeText={text => setBirth(maskDateInput(text))} keyboardType="numbers-and-punctuation" placeholder="05.03.2015" maxLength={10} />
+        <Text style={ui.label}>Статус</Text>
+        <View style={ui.chips}><Chip testID="athlete-status-active" label="Занимается" selected={status === 'active'} accent={accent} onPress={() => setStatus('active')} /><Chip testID="athlete-status-inactive" label="Не занимается" selected={status === 'inactive'} accent={accent} onPress={() => setStatus('inactive')} /></View>
+        {status === 'inactive' ? <Field label="Не занимается с (ДД.ММ.ГГГГ, пусто — сегодня)" value={inactiveFrom} onChangeText={text => setInactiveFrom(maskDateInput(text))} keyboardType="numbers-and-punctuation" maxLength={10} /> : null}
+        {status === 'inactive' && !inactive ? <Field testID="athlete-inactive-reason" label="Почему спортсмен больше не занимается?" value={reason}
+          onChangeText={text => { setReason(text); if (text.trim()) setError(''); }} placeholder="Например: переехал, перешёл в другой клуб" multiline maxLength={1000} /> : null}
+        {error ? <Text style={ui.error}>{error}</Text> : null}
+        <Btn testID="athlete-details-save" kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Сохранить'} disabled={busy} onPress={() => void saveDetails()} />
+        <Btn kind="quiet" accent={accent} title="Отмена" onPress={() => { setError(''); setMode('view'); }} />
+      </Section> : null}
+      {editor && mode !== 'details' && !isAnonymized(athlete) ? <Btn testID="athlete-details-edit" accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
+      {editor && pending ? <Text style={ui.help}>Предыдущее изменение ещё не отправлено. Изменить данные или зал снова можно, когда оно уйдёт на сервер.</Text> : null}
       {onOpenProfile && !former ? <Btn testID="athlete-card-profile" accent={accent} title="Профиль и аттестация" accessibilityLabel={`Профиль и аттестация: ${entityName(athlete)}`} onPress={() => onOpenProfile(athlete.id)} /> : null}
 
       <Section title="Зал и группы">
@@ -187,6 +217,14 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
       </Section>
 
       <Section title="Оплаты">
+        {/* 0.8.5: is this month paid in full (subscription + no open equipment / tournament bills) and where the money came from. */}
+        <View testID="athlete-card-month-status" style={ui.card}>
+          <View style={ui.rowLine}><Text style={ui.strong}>{periodLabel(monthStatus.period, true)}</Text><StatusChip label={monthStatus.label} tone={toneChips[monthStatus.tone]} /></View>
+          {monthStatus.tone !== 'full' ? <Text style={ui.text}>{monthStatus.headline}</Text> : null}
+          {monthStatus.payment.paid ? <Text style={ui.help}>Откуда деньги: {monthStatus.sourcesText}</Text> : null}
+          {monthStatus.debts.length ? <><Text style={[ui.label, { marginTop: 8 }]}>Другие долги</Text>
+            {monthStatus.debts.map(debt => <Text key={debt.label} style={ui.text}>• {debt.label}: {formatKopecks(debt.amount)}</Text>)}</> : null}
+        </View>
         <View style={ui.card}><Text style={ui.help}>Осталось оплатить</Text><Text style={[ui.title, { color: balance.due > 0 ? colors.danger : colors.ok }]}>{formatKopecks(balance.due)}</Text>
           {balance.reconciliationRequired ? <Text style={[ui.help, { color: colors.warn }]}>Есть старый платёж с сайта, который нужно сверить. Сумма может быть меньше.</Text> : null}
           {balance.invalidCharges ? <Text style={[ui.help, { color: colors.warn }]}>Некоторые суммы не распознаны — проверьте их на сайте.</Text> : null}</View>
@@ -240,27 +278,27 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
 
       <Section title="Родители">
         {family ? <><Text style={ui.text}>{familyTitle(family)}</Text><Text style={ui.help}>{phone || 'Телефон не указан'}</Text>
+          {asText(family.email).trim() ? <Text style={ui.help}>{asText(family.email).trim()}</Text> : null}
+          {family.pendingSync === true ? <Text style={ui.help}>Новые контакты ждут отправки на сервер.</Text> : null}
           {tel ? <Btn kind="primary" accent={accent} title={`Позвонить ${phone}`} accessibilityLabel={`Позвонить родителю по номеру ${phone}`} onPress={() => void call()} /> : null}
-          {onRequestVkCode && family.id != null ? <Btn accent={accent} title="Код для родителя в VK" onPress={() => onRequestVkCode(family.id)} /> : null}</>
+          {onRequestVkCode && family.id != null ? <Btn accent={accent} title="Код для родителя в VK" onPress={() => onRequestVkCode(family.id)} /> : null}
+          {/* 0.8.5: the administrator and the athlete's club leader fix the parents' name, phone and e-mail (also offline). */}
+          {editor && mode === 'family' ? <View testID="family-edit-form" style={ui.card}>
+            <Field testID="family-edit-name" label="Родитель или представитель" value={familyName} onChangeText={setFamilyName} autoCapitalize="words" placeholder="Иванова Мария" maxLength={255} />
+            <Field testID="family-edit-phone" label="Телефон" value={familyPhone} onChangeText={setFamilyPhone} keyboardType="phone-pad" placeholder="+7 900 123-45-67" maxLength={32} />
+            <Field testID="family-edit-email" label="E-mail родителя (необязательно)" value={familyEmail} onChangeText={setFamilyEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="ivanova@mail.ru" maxLength={254} />
+            {error ? <Text style={ui.error}>{error}</Text> : null}
+            <Btn testID="family-edit-save" kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Сохранить контакты'} disabled={busy} onPress={() => void saveFamily()} />
+            <Btn kind="quiet" accent={accent} title="Отмена" onPress={() => { setError(''); setMode('view'); }} />
+          </View> : null}
+          {editor && mode !== 'family' && !isAnonymized(athlete) && !asText(family.id).startsWith('local:') ? <Btn testID="family-edit-open" accent={accent}
+            title={family.pendingSync === true ? 'Изменить контакты · ждёт отправки' : 'Изменить контакты'} disabled={family.pendingSync === true}
+            accessibilityLabel={`Изменить контакты родителей: ${familyTitle(family)}`} onPress={openFamily} /> : null}</>
           : <Text style={ui.help}>Семья не указана.</Text>}
       </Section>
 
       <ConsentBlock athlete={athlete} collections={collections} role={role} accent={accent} onCommand={onCommand} former={former} />
 
-      {mode === 'details' ? <Section title="Изменить данные">
-        <Field label="Фамилия и имя" value={name} onChangeText={setName} autoCapitalize="words" />
-        <Field label="Дата рождения (ДД.ММ.ГГГГ)" value={birth} onChangeText={text => setBirth(maskDateInput(text))} keyboardType="numbers-and-punctuation" placeholder="05.03.2015" maxLength={10} />
-        <Text style={ui.label}>Статус</Text>
-        <View style={ui.chips}><Chip testID="athlete-status-active" label="Занимается" selected={status === 'active'} accent={accent} onPress={() => setStatus('active')} /><Chip testID="athlete-status-inactive" label="Не занимается" selected={status === 'inactive'} accent={accent} onPress={() => setStatus('inactive')} /></View>
-        {status === 'inactive' ? <Field label="Не занимается с (ДД.ММ.ГГГГ, пусто — сегодня)" value={inactiveFrom} onChangeText={text => setInactiveFrom(maskDateInput(text))} keyboardType="numbers-and-punctuation" maxLength={10} /> : null}
-        {status === 'inactive' && !inactive ? <Field testID="athlete-inactive-reason" label="Почему спортсмен больше не занимается?" value={reason}
-          onChangeText={text => { setReason(text); if (text.trim()) setError(''); }} placeholder="Например: переехал, перешёл в другой клуб" multiline maxLength={1000} /> : null}
-        {error ? <Text style={ui.error}>{error}</Text> : null}
-        <Btn testID="athlete-details-save" kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Сохранить'} disabled={busy} onPress={() => void saveDetails()} />
-        <Btn kind="quiet" accent={accent} title="Отмена" onPress={() => { setError(''); setMode('view'); }} />
-      </Section> : null}
-      {editor && mode !== 'details' && !isAnonymized(athlete) ? <Btn testID="athlete-details-edit" accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
-      {editor && pending ? <Text style={ui.help}>Предыдущее изменение ещё не отправлено. Изменить данные или зал снова можно, когда оно уйдёт на сервер.</Text> : null}
       {!editor ? <Text style={ui.help}>{former && canEditAthletes(role) ? 'Спортсмен не в ваших группах: его данные меняет его клуб или администратор.' : 'Данные спортсмена меняет руководитель клуба или администратор.'}</Text> : null}
       {mode === 'view' ? <AnonymizeBlock athlete={athlete} role={role} accent={accent} onCommand={onCommand} /> : null}
     </ScrollView></View>;

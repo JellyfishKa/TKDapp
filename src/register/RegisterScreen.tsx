@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Entity, Role, asText, entityName, sameId } from '../types';
 import { live } from '../archive';
 import { Chips, CounterTile, Empty, Field, ScreenHeader, colors, radius, space, type } from '../ui';
@@ -40,6 +40,13 @@ export function RegisterScreen({ collections, role, accent, onCommand, onBack, s
   const [includeInactive, setIncludeInactive] = useState(false);
   const [noConsent, setNoConsent] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+  // 0.8.5: Android «Назад» closes the open profile first and keeps the filters (the newest listener runs before the
+  // navigation stack's one, which would close «Ведомость» as a whole).
+  useEffect(() => {
+    if (!openId) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { setOpenId(null); return true; });
+    return () => subscription.remove();
+  }, [openId]);
 
   const entries = useMemo(() => registerEntries(collections, new Date(), role), [collections, role]);
   // 0.8.1: a choice whose chips are no longer shown (archived after a sync, one item left) counts as «Все»:

@@ -2,7 +2,8 @@
 import { attendanceKey, canonicalLessonId, pendingAttendanceFor } from '../offlineQueue';
 import { unassignedAthletes } from '../athletes/athleteStats';
 import { activeRoster, lessonRoster } from '../training';
-import { asText, Collections, Command, Entity, Role, sameId, Staff } from '../types';
+import { asText, Collections, Command, Conflict, Entity, entityName, Role, sameId, Staff } from '../types';
+import { chargeLabel, dateTime, moneyKopecks, periodLabel } from '../ui/format';
 import { live } from '../archive';
 import { isCancelled } from '../lessonRules';
 import { lessonGuests, type GuestRow } from '../guestVisits';
@@ -23,8 +24,12 @@ export function greeting(now: Date): string {
   return h >= 5 && h < 12 ? 'Доброе утро' : h >= 12 && h < 17 ? 'Добрый день' : h >= 17 && h < 23 ? 'Добрый вечер' : 'Доброй ночи';
 }
 
-/** Human names for outbox command types (shown in «Требуют решения»). */
-export function commandLabel(type: string): string {
+/**
+ * Human names for outbox command types (shown in «Требуют решения»). 0.8.5: `payload` tells apart the variants of one
+ * type (coach.club.set with `assigned: false` takes a club away from its leader).
+ */
+export function commandLabel(type: string, payload?: Record<string, unknown>): string {
+  if (type === 'coach.club.set' && payload?.assigned === false) return 'Снятие руководителя клуба';
   const labels: Record<string, string> = {
     'attendance.upsert': 'Отметка посещения',
     'lesson.create': 'Новое занятие',
@@ -62,8 +67,47 @@ export function commandLabel(type: string): string {
     'athlete.anonymize': 'Удаление персональных данных спортсмена',
     'coach.group.set': 'Назначение тренера группы',
     'coach.club.set': 'Назначение тренера клуба',
+    // 0.8.5
+    'family.update': 'Изменение контактов родителей',
+    'event.archive': 'Турнир в архив',
+    'event.restore': 'Возврат турнира из архива',
+    'charge.cancel': 'Отмена счёта',
   };
   return labels[type] || type;
+}
+
+/**
+ * 0.8.5: what a refused change was about, from its payload: «Иванов Иван · занятие 19.10.2026 18:00 · 2 750 ₽».
+ * Unknown references are skipped; '' when nothing can be named.
+ */
+export function conflictSubject(collections: Collections, command: Command): string {
+  const p = command.payload || {};
+  const find = (name: keyof Collections, value: unknown) => value == null || value === '' ? undefined : (collections[name] || []).find(row => sameId(row.id, value));
+  const named = (row: Entity | undefined) => row ? entityName(row) : '';
+  const athleteKey = p.athleteId ?? (command.type.startsWith('athlete.') ? command.entityId : undefined);
+  const lesson = find('lessons', p.lessonId);
+  const settlement = find('settlements', p.settlementId);
+  const charge = find('charges', p.chargeId ?? settlement?.chargeId);
+  // 0.8.5: family.update names the family (its parent) even when only the phone or e-mail changed.
+  const family = find('families', p.familyId ?? (command.type.startsWith('family.') ? command.entityId : undefined));
+  const parts = [
+    asText(p.fullName).trim() || named(find('athletes', athleteKey ?? charge?.athleteId)),
+    asText(p.representativeName).trim() || asText(family?.representativeName).trim(),
+    // 0.8.5: coach assignment and club leader removal name the person and the club.
+    asText(p.staffName).trim(),
+    named(find('clubs', p.clubId)),
+    lesson ? `занятие ${dateTime(lesson.startsAt)}`.trim() : p.startsAt ? `занятие ${dateTime(p.startsAt)}`.trim() : '',
+    named(find('groups', p.groupId ?? lesson?.groupId)),
+    asText(p.title).trim() || named(find('events', p.eventId)),
+    charge ? chargeLabel(charge) : '',
+    p.periodStart ? periodLabel(p.periodStart) : '',
+    Number(p.amountKopecks) > 0 ? moneyKopecks(p.amountKopecks) : settlement ? moneyKopecks(settlement.amountKopecks) : '',
+  ];
+  return [...new Set(parts.filter(Boolean))].join(' · ');
+}
+/** 0.8.5: «Отправить ещё раз» helps only when the record changed meanwhile (version conflict) or a tariff place frees up. */
+export function canRetryConflict(conflict: Conflict): boolean {
+  return conflict.result.status === 'conflict' || conflict.result.code === 'LICENSE_LIMIT' || conflict.result.code === 'LICENSE_FEATURE';
 }
 
 /** Plain-language status of a tournament / camp entry. */

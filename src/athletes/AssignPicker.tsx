@@ -26,7 +26,7 @@ export function AssignPicker({ collections, accent, title, athleteName, initialP
     <ScrollView contentContainerStyle={[ui.content, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
       <ScreenHeader title={title} purpose="Выберите зал и, если нужно, группу." onBack={onCancel} />
       {athleteName ? <Text style={ui.strong}>{athleteName}</Text> : null}
-      <Text style={ui.help}>Сначала выберите зал, затем группу. Группу можно не выбирать — тогда спортсмен останется в списке «Не распределены» этого зала.</Text>
+      <Text style={ui.help}>Сначала выберите зал, затем группу. Группу можно не выбирать — тогда спортсмен останется в списке «Без группы» этого зала.</Text>
       <Text style={ui.label}>1. Зал</Text>
       {clubs.length ? clubs.map(club => <View key={club.clubName}><Text style={ui.help}>{club.clubName}</Text><View style={ui.chips}>
         {club.points.map(p => <Chip key={asText(p.id)} testID={`assign-hall-${asText(p.id)}`} label={entityName(p)} selected={sameId(p.id, pointId)} accent={accent} onPress={() => { setPoint(asText(p.id)); setGroup(''); }} />)}

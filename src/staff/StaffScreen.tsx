@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { getSession as getStoredSession } from '../local';
 import { foregroundOn, readableAccent } from '../theme';
-import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
+import { Collections, Command, Entity, Role, asText, entityName, sameId } from '../types';
 import { live } from '../archive';
 import { StaffMember, createInvite, fetchStaff, grantClub, grantStaffGroup, grantStaffPoint, revokeStaffGroup, setStaffActive } from './staffApi';
 import { EMAIL_PATTERN, canCoach, canReceiveGrants, groupCoaches, inviteShareMessage, leaderClubNames, memberGroupIds, roleLabel, staffHalls } from './staffLogic';
-import { CoachTarget, CommandDraft, clubCoachState, coachClubCommand, coachGroupCommand, isGroupCoach } from './coachAssignment';
+import { CoachTarget, CommandDraft, clubCoachState, coachClubCommand, coachGroupCommand, isGroupCoach, leaderClubRemoval, pendingLeaderRemoval } from './coachAssignment';
 import { ScreenHeader } from '../ui';
 
 type Session = { base: string; token: string };
@@ -30,6 +30,8 @@ export type StaffScreenProps = {
   onCommand?: (type: string, payload: Record<string, unknown>) => Promise<void>;
   /** Name of the signed-in staff member for «Я тренер этой группы». */
   staffName?: string;
+  /** 0.8.5: commands saved on the phone and not sent yet (a leader's removal from a club shows «ждёт отправки»). */
+  pending?: Command[];
 };
 
 const ink = '#15293B';
@@ -59,7 +61,7 @@ export function GroupCoaches({ groupId, collections, staff }: { groupId: string 
   </View>;
 }
 
-export function StaffScreen({ base, role, collections, accent, staffId, onChanged, onBack, getSession = getStoredSession, onCommand, staffName }: StaffScreenProps) {
+export function StaffScreen({ base, role, collections, accent, staffId, onChanged, onBack, getSession = getStoredSession, onCommand, staffName, pending = [] }: StaffScreenProps) {
   const points = live(collections.points);
   const groups = live(collections.groups);
   const clubs = live(collections.clubs);
@@ -179,6 +181,13 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
     if (coach) send();
     else void confirm('Снять со всех групп клуба?', `${member.fullName || member.email} больше не будет тренером групп клуба «${entityName(club)}». Отметки посещений сохранятся.`, 'Снять').then(ok => { if (ok) send(); });
   }
+  /** 0.8.5: the administrator takes a club away from its leader (coach.club.set with assigned: false), also offline. */
+  function removeLeader(member: StaffMember, club: Entity) {
+    const name = member.fullName || member.email;
+    void confirm('Снять руководителя клуба?', `${name} больше не будет руководителем клуба «${entityName(club)}». Отметки посещений и оплаты сохранятся. Назначить снова можно в любой момент.`, 'Снять').then(ok => {
+      if (ok) void assign([leaderClubRemoval(targetOf(member), asText(club.id))], `${name} больше не руководитель клуба «${entityName(club)}».`, member.id);
+    });
+  }
   function toggleActive(member: StaffMember) {
     const next = !member.active;
     void confirm(next ? 'Включить сотрудника?' : 'Отключить сотрудника?', next ? `${member.fullName} снова сможет входить в приложение.` : `${member.fullName} не сможет входить в приложение. Данные и отметки сохранятся, включить можно снова.`, next ? 'Включить' : 'Отключить').then(ok => {
@@ -210,22 +219,30 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
         </> : null}
         <Text style={s.label}>Зал</Text>
         {points.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips}>{points.map(p => chip(asText(p.id), entityName(p), sameId(p.id, selectedPoint), () => setPointId(asText(p.id)), `staff-hall-${asText(p.id)}`))}</ScrollView> : <Text style={s.help}>Залов пока нет. Создайте зал в «Ещё → Настройка клубов и залов».</Text>}
-        {hall ? button(allGranted ? 'Весь зал уже доступен' : `Дать доступ ко всему залу (${hallGroups.length} гр.)`, () => grantHall(member, hall, hallGroups, granted),
+        {hall ? button(allGranted ? 'Тренер всех групп зала' : `Назначить тренером всех групп зала (${hallGroups.length} гр.)`, () => grantHall(member, hall, hallGroups, granted),
           { disabled: allGranted || !hallGroups.length, testID: 'staff-grant-hall' }) : null}
         {scope === member.id ? feedback() : null}
+        {/* 0.8.5: a grant on a group means «тренер группы», so it is called that (was «Дать доступ / Есть доступ»). */}
         {hallGroups.map(group => <View key={asText(group.id)} style={s.groupRow}>
-          <View style={{ flex: 1 }}><Text style={s.body}>{entityName(group)}</Text><Text style={s.help}>{granted(group) ? 'Есть доступ' : 'Нет доступа'}</Text></View>
+          <View style={{ flex: 1 }}><Text style={s.body}>{entityName(group)}</Text><Text style={s.help}>{granted(group) ? 'Тренер группы: назначен' : 'Тренер группы: не назначен'}</Text></View>
           {granted(group)
-            ? button('Убрать', () => revoke(member, group), { kind: 'danger', label: `Убрать доступ к группе ${entityName(group)}`, testID: `staff-revoke-group-${asText(group.id)}` })
-            : button('Дать доступ', () => grantGroup(member, group), { kind: 'outline', label: `Дать доступ к группе ${entityName(group)}`, testID: `staff-grant-group-${asText(group.id)}` })}
+            ? button('Снять', () => revoke(member, group), { kind: 'danger', label: `Снять тренера с группы ${entityName(group)}`, testID: `staff-revoke-group-${asText(group.id)}` })
+            : button('Назначить', () => grantGroup(member, group), { kind: 'outline', label: `Назначить тренером группы ${entityName(group)}`, testID: `staff-grant-group-${asText(group.id)}` })}
         </View>)}
         {hall && !hallGroups.length ? <Text style={s.help}>В этом зале нет групп.</Text> : null}
         {role === 'federation_admin' && member.role === 'club_leader' ? <>
           <Text style={s.label}>Клубы руководителя</Text>
-          {clubs.map(club => <View key={asText(club.id)} style={s.groupRow}>
-            <Text style={[s.body, { flex: 1 }]}>{entityName(club)}</Text>
-            {member.clubIds.some(id => sameId(id, club.id)) ? <Text style={s.help}>Есть доступ</Text> : button('Дать доступ', () => void run(async current => { await grantClub(current.base, current.token, member.id, asText(club.id)); return `Доступ к клубу «${entityName(club)}» выдан.`; }, true, member.id), { kind: 'outline', label: `Дать доступ к клубу ${entityName(club)}` })}
-          </View>)}
+          {clubs.map(club => {
+            const leads = member.clubIds.some(id => sameId(id, club.id));
+            // 0.8.5: a removal saved offline waits for the sync (the club list of the leader comes from the server).
+            const removing = leads && pendingLeaderRemoval(pending, member.id, club.id);
+            return <View key={asText(club.id)} style={s.groupRow}>
+              <View style={{ flex: 1 }}><Text style={s.body}>{entityName(club)}</Text>
+                {leads ? <Text testID={`staff-leader-club-state-${asText(club.id)}`} style={s.help}>{removing ? 'Руководитель клуба: снимается · ждёт отправки' : 'Руководитель клуба: назначен'}</Text> : null}</View>
+              {leads ? !removing && onCommand ? button('Снять', () => removeLeader(member, club), { kind: 'danger', label: `Снять руководителя с клуба ${entityName(club)}`, testID: `staff-unlead-club-${asText(club.id)}` }) : null
+                : button('Назначить', () => void run(async current => { await grantClub(current.base, current.token, member.id, asText(club.id)); return `Доступ к клубу «${entityName(club)}» выдан.`; }, true, member.id), { kind: 'outline', label: `Назначить руководителем клуба ${entityName(club)}` })}
+            </View>;
+          })}
         </> : null}
       </> : <Text style={s.help}>{member.active ? 'Доступ к группам выдаётся только тренерам и руководителям клубов.' : 'Сотрудник отключён. Включите его, чтобы назначить тренером.'}</Text>}
       {role === 'federation_admin' && !self && member.role !== 'federation_admin' ? button(member.active ? 'Отключить сотрудника' : 'Включить сотрудника', () => toggleActive(member), { kind: member.active ? 'danger' : 'outline' }) : null}
@@ -271,12 +288,14 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
   // Group coaches with the queued assignments applied (the loaded list is the server's state before them).
   const coachList = staff && onCommand ? staff.map(member => ({ ...member, groupIds: memberGroupIds(member, collections) })) : staff || undefined;
   const inactiveCount = (staff || []).filter(member => !member.active).length;
+  // 0.8.5: the administrator invites coaches and club leaders alike; a club leader invites only coaches.
+  const inviteTitle = role === 'federation_admin' ? 'Пригласить сотрудника' : 'Пригласить тренера';
 
   return <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
     <ScreenHeader title="Тренеры и доступ" purpose={manager ? 'Кто работает в клубе и какие залы и группы ему доступны.' : 'Тренеры ваших групп.'} onBack={onBack} />
 
     {manager ? <>
-      {button(inviting ? 'Скрыть приглашение' : 'Пригласить тренера', () => setInviting(value => !value), { kind: inviting ? 'outline' : 'primary' })}
+      {button(inviting ? 'Скрыть приглашение' : inviteTitle, () => setInviting(value => !value), { kind: inviting ? 'outline' : 'primary' })}
       {inviting ? <View style={s.panel}>
         <Text style={s.help}>Сотрудник получит сообщение с кодом и пошаговой инструкцией.</Text>
         {input('ФИО', inviteName, setInviteName)}
@@ -299,7 +318,7 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
 
     {manager && mode === 'people' ? <>
       {staff === null && !error ? <Text style={s.help}>Загружаем список…</Text> : null}
-      {staff !== null && !visibleStaff.length ? <View style={s.empty}><Text style={s.name}>Сотрудников пока нет</Text><Text style={s.help}>Нажмите «Пригласить тренера», чтобы добавить первого.</Text></View> : null}
+      {staff !== null && !visibleStaff.length ? <View style={s.empty}><Text style={s.name}>Сотрудников пока нет</Text><Text style={s.help}>Нажмите «{inviteTitle}», чтобы добавить первого.</Text></View> : null}
       {visibleStaff.map(person)}
       {inactiveCount ? button(showInactive ? 'Скрыть отключённых' : `Показать отключённых (${inactiveCount})`, () => setShowInactive(value => !value), { kind: 'outline' }) : null}
     </> : null}

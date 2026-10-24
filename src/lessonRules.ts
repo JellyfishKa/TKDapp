@@ -120,3 +120,21 @@ export function lessonTallies(collections: Collections, now: number | Date = Dat
   }
   return tallies;
 }
+
+/**
+ * 0.8.5: usual length of a group's lesson for the manual lesson form: the most common `durationMinutes` of the group's
+ * live schedule slots (the shorter one on a tie); 60 when the group has no usable slot.
+ */
+export function usualLessonMinutes(collections: Collections, groupId: unknown): number {
+  const counts = new Map<number, number>();
+  for (const slot of collections.schedules || []) {
+    if (asText(slot.groupId) !== asText(groupId) || slot.archivedAt || slot.archived_at || slot.active === false) continue;
+    const minutes = Number(slot.durationMinutes);
+    if (Number.isInteger(minutes) && minutes >= 15 && minutes <= 300) counts.set(minutes, (counts.get(minutes) || 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 60;
+}
+/** 0.8.5: start offered by the manual lesson form: the next full hour from now (local time). */
+export function nextFullHour(now = new Date()): Date {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1, 0);
+}

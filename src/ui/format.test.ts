@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { chargeAmountText, chargeDiscount, chargeLabel, chargeTitle, date, dateTime, dayShort, dateInputToIso, dateTimeInputToDate, disciplineLabel, isoToDateInput, kopecksToInput, maskDateInput, maskDateTimeInput, money, moneyKopecks, periodLabel, serviceLabel } from './format';
+import { chargeAmountText, chargeDiscount, chargeLabel, chargeTitle, date, dateTime, dayShort, dateInputToIso, dateTimeInputOf, dateTimeInputToDate, disciplineLabel, isoToDateInput, kopecksToInput, maskDateInput, maskDateTimeInput, money, moneyKopecks, periodLabel, serviceLabel } from './format';
 
 const flat = (text: string) => text.replace(/ /g, ' ');
 
@@ -119,4 +119,10 @@ it('shows base price, discount and the discounted total of a charge', () => {
   expect(chargeAmountText({ id: 4, amountKopecks: 150000 })).toBe(`1${nb}500${nb}₽`);
   // Strings from pg and a missing amount (falls back to base − discount).
   expect(chargeDiscount({ id: 5, baseKopecks: '350000', discountKopecks: '50000' })).toEqual({ base: 350000, discount: 50000, amount: 300000 });
+});
+
+it('0.8.5: prefills a date-time input that reads back to the same moment', () => {
+  const at = new Date(2026, 9, 4, 9, 5);
+  expect(dateTimeInputOf(at)).toBe('04.10.2026 09:05');
+  expect(dateTimeInputToDate(dateTimeInputOf(at))).toEqual(at);
 });

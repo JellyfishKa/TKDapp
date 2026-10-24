@@ -3,12 +3,13 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { athleteStatus, isFormerForCoach } from '../athletes/athleteStats';
 import { EventTools } from '../EventTools';
 import { canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
+import { buildEventArchive, isEventArchived, visibleEvents } from '../events/eventArchive';
 import { resultsOpen } from '../events/resultRules';
 import { useNavigation } from '../navigation';
 import { ApplicationSize } from './LicenseScreen';
 import type { AppData } from '../sync';
 import { asText, Entity, entityName, sameId } from '../types';
-import { blockStyles, Button, Card, colors, date, Empty, id, radius, Row, ScreenHeader, Section, space, touch, type, useUiTheme } from '../ui';
+import { blockStyles, Button, Card, colors, confirmAction, date, Empty, id, Notice, radius, Row, ScreenHeader, Section, space, touch, type, useUiTheme } from '../ui';
 import { entryStatusLabel } from './model';
 import type { AddCommand, OpenForm } from './shared';
 
@@ -34,9 +35,23 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
   const athletes = collections.athletes || [];
   const applications = collections.eventEntries || [];
   const charges = collections.charges || [];
-  const competitions = (collections.events || []).filter(e => e.type === 'competition');
+  // 0.8.5: archived tournaments are hidden behind «Показать архив».
+  const [showArchive, setShowArchive] = useState(false);
+  const allCompetitions = (collections.events || []).filter(e => e.type === 'competition');
+  const archivedCount = allCompetitions.filter(isEventArchived).length;
+  const competitions = visibleEvents(allCompetitions, showArchive && archivedCount > 0);
   const camps = (collections.events || []).filter(e => e.type === 'camp');
   const selectedEventEntity = competitions.find(c => id(c) === selectedCompetition) || competitions[0];
+  const archived = isEventArchived(selectedEventEntity);
+  const canManage = !!selectedEventEntity && canManageEvent(data.staff.role, selectedEventEntity);
+  const archiveDraft = selectedEventEntity ? buildEventArchive(data.staff.role, selectedEventEntity, !archived) : null;
+  function toggleArchive(event: Entity, archive: boolean) {
+    const draft = buildEventArchive(data.staff.role, event, archive);
+    if (!draft.ok) return;
+    const send = () => { add(draft.type, draft.payload, draft.entity).catch(noop); };
+    if (archive) confirmAction('Убрать турнир в архив?', `«${entityName(event)}» пропадёт из списка турниров. Новые заявки и результаты будут закрыты. Заявку и результаты можно будет посмотреть в архиве, вернуть турнир можно в любой момент.`, 'Убрать в архив', send);
+    else confirmAction('Вернуть турнир из архива?', `«${entityName(event)}» снова появится в списке, заявки и результаты откроются.`, 'Вернуть', send, false);
+  }
   const selectedCampEntity = camps.find(c => id(c) === selectedCamp) || camps[0];
   const campEntries = applications.filter(a => selectedCampEntity && sameId(a.eventId, selectedCampEntity.id));
   // 0.8.4: an entry taken out of the application («Снят с заявки») is not shown anywhere on the tournament.
@@ -48,15 +63,17 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
     return entryCharges.length > 0 && entryCharges.every(c => Number(c.paidKopecks || 0) >= Number(c.amountKopecks || 0));
   });
   const waiting = eventApplications.filter(a => a.status !== 'verified');
-  const resultsStarted = resultsOpen(selectedEventEntity);
+  const resultsStarted = resultsOpen(selectedEventEntity) && !archived;
   const athleteName = (athleteId: unknown) => { const athlete = athletes.find(s => sameId(s.id, athleteId)); return athlete ? entityName(athlete) : `Спортсмен № ${asText(athleteId)}`; };
 
   return <View>
     <ScreenHeader title="Турниры и сборы" purpose="Заявки спортсменов, выступления и результаты." />
     <Button title="Новый турнир" icon="plus" large onPress={() => openForm('competition')} style={{ marginTop: 8 }} />
 
-    <Section title="Турниры" count={competitions.length || undefined} hint={competitions.length > 1 ? 'Нажмите на турнир, чтобы открыть его заявки.' : undefined}>
-      {competitions.length ? competitions.map(c => <Row key={id(c)} title={entityName(c)} subtitle={[isFederationEvent(c) ? FEDERATION_EVENT_LABEL : '', date(c.startsOn), asText(c.location)].filter(Boolean).join(', ')} selected={sameId(selectedEventEntity?.id, c.id)} onPress={() => onSelectCompetition(id(c))} />)
+    <Section title="Турниры" count={competitions.length || undefined} hint={competitions.length > 1 ? 'Нажмите на турнир, чтобы открыть его заявки.' : undefined}
+      action={archivedCount ? showArchive ? 'Скрыть архив' : `Показать архив (${archivedCount})` : undefined} onAction={archivedCount ? () => setShowArchive(value => !value) : undefined}>
+      {competitions.length ? competitions.map(c => <Row key={id(c)} title={entityName(c)} subtitle={[isEventArchived(c) ? 'в архиве' : '', isFederationEvent(c) ? FEDERATION_EVENT_LABEL : '', date(c.startsOn), asText(c.location)].filter(Boolean).join(', ')} selected={sameId(selectedEventEntity?.id, c.id)} onPress={() => onSelectCompetition(id(c))} />)
+        : archivedCount ? <Empty title="Действующих турниров нет" detail={`В архиве: ${archivedCount}. Нажмите «Показать архив», чтобы посмотреть их.`} />
         : <Empty title="Турниров пока нет" detail="Создайте турнир кнопкой «Новый турнир». Без интернета он сохранится на телефоне и отправится позже." />}
     </Section>
 
@@ -64,6 +81,12 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
       <Text accessibilityRole="header" style={s.eventTitle}>{entityName(selectedEventEntity)}</Text>
       {eventOwnerLine(collections, selectedEventEntity) ? <Text testID="event-owner" style={blockStyles.help}>{eventOwnerLine(collections, selectedEventEntity)}</Text> : null}
       <ApplicationSize eventId={selectedEventEntity.id} />
+      {/* 0.8.5: an archived tournament opens read-only; whoever can edit it may bring it back. */}
+      {archived ? <View testID="event-archived">
+        <Notice tone="info" title={selectedEventEntity.pendingSync === true ? 'Турнир в архиве · ждёт отправки' : 'Турнир в архиве'} detail="Новые заявки и результаты закрыты. Заявку и результаты можно посмотреть." />
+        {canManage ? <Button testID="event-restore" title={selectedEventEntity.pendingSync === true ? 'Ждёт отправки' : 'Вернуть из архива'} icon="refresh" kind="outline" disabled={!archiveDraft?.ok}
+          onPress={() => toggleArchive(selectedEventEntity, false)} style={{ marginTop: space.s }} /> : null}
+      </View> : null}
       {/* 0.8.4: «Результаты» is always there (read-only before the start); from the first day it is the main button, on top. */}
       {resultsStarted ? <Button testID="results-open" title="Результаты: отметить места" icon="check" large accessibilityHint="Места спортсменов по дисциплинам, медали и файл с результатами"
         onPress={() => nav.navigate({ name: 'results', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} /> : null}
@@ -75,14 +98,14 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
       {!resultsStarted ? <Button testID="results-open" title="Результаты" icon="check" kind="outline"
         accessibilityHint={selectedEventEntity.startsOn ? `Отмечать места можно с ${date(selectedEventEntity.startsOn)}. Сейчас — список спортсменов и категории.` : 'Места спортсменов по дисциплинам'}
         onPress={() => nav.navigate({ name: 'results', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} /> : null}
-      {!resultsStarted && selectedEventEntity.startsOn ? <Text style={blockStyles.help}>{`Места отмечаются в «Результатах» с ${date(selectedEventEntity.startsOn)}.`}</Text> : null}
+      {!resultsStarted && !archived && selectedEventEntity.startsOn ? <Text style={blockStyles.help}>{`Места отмечаются в «Результатах» с ${date(selectedEventEntity.startsOn)}.`}</Text> : null}
 
       <Section title="Ждут ответа или проверки" count={waiting.length}>
         {waiting.length ? waiting.map(a => <View key={id(a)} style={s.entry}>
           <Text style={s.entryName}>{athleteName(a.athleteId)}</Text>
           <Text style={s.entryStatus}>{entryStatusLabel(a.status)}</Text>
-          {a.status === 'invited' ? <Button title="Отправить приглашение в VK" kind="outline" onPress={() => void invite(a)} /> : null}
-          {a.status === 'guardian_confirmed' ? <Button title="Проверить заявку" icon="check" onPress={() => add('event.entry.verify', { entryId: a.id }).catch(noop)} /> : null}
+          {a.status === 'invited' && !archived ? <Button title="Отправить приглашение в VK" kind="outline" onPress={() => void invite(a)} /> : null}
+          {a.status === 'guardian_confirmed' && !archived ? <Button title="Проверить заявку" icon="check" onPress={() => add('event.entry.verify', { entryId: a.id }).catch(noop)} /> : null}
         </View>) : <Text style={blockStyles.help}>Все заявки проверены.</Text>}
       </Section>
 
@@ -92,9 +115,15 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
         {selectedEventEntity.paymentRequired ? <Text style={blockStyles.help}>Участвуют только проверенные и оплаченные заявки. После обновления данных сервер пересчитает список.</Text> : null}
       </Section>
 
-      <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} canEditOrganizerEmail={data.staff.role !== 'coach' && canManageEvent(data.staff.role, selectedEventEntity)} canEdit={canManageEvent(data.staff.role, selectedEventEntity)} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
+      <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} canEditOrganizerEmail={data.staff.role !== 'coach' && canManage && !archived} canEdit={canManage && !archived} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
 
-      <AddAthletes title="Добавить спортсмена в заявку" candidates={entryCandidates(collections, data.staff, selectedEventEntity)} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />
+      {archived ? null : <AddAthletes title="Добавить спортсмена в заявку" candidates={entryCandidates(collections, data.staff, selectedEventEntity)} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />}
+
+      {/* 0.8.5: a finished or wrongly created tournament goes to the archive (also offline); not before it reaches the server. */}
+      {canManage && !archived && !asText(selectedEventEntity.id).startsWith('local:') ? <View style={{ marginTop: space.l }}>
+        <Button testID="event-archive" title={selectedEventEntity.pendingSync === true ? 'Убрать в архив · ждёт отправки' : 'Убрать турнир в архив'} kind="danger" disabled={!archiveDraft?.ok}
+          accessibilityHint="Турнир пропадёт из списка, новые заявки и результаты закроются" onPress={() => toggleArchive(selectedEventEntity, true)} />
+      </View> : null}
     </Card> : null}
 
     <Section title="Летние сборы" count={camps.length || undefined} action="Новые сборы" onAction={() => openForm('camp')}>

@@ -57,7 +57,8 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
     <Section title="Быстрые действия">
       <Row icon="today" title="Отметить посещение" subtitle="Выбрать группу и занятие" onPress={onOpenAttendance} />
       {editor ? <Row testID="today-add-athlete" icon="athletes" title="Добавить спортсмена" subtitle="Новая семья и ребёнок" onPress={onNewAthlete} /> : null}
-      <Row icon="payments" title="Принять оплату" subtitle="Счета за турниры и сборы" onPress={onOpenPayments} />
+      {/* 0.8.5: the tab takes subscriptions and equipment too, not only event bills. */}
+      <Row icon="payments" title="Принять оплату" subtitle="Абонемент, экипировка, счета" onPress={onOpenPayments} />
       <Row icon="events" title="Турниры и сборы" subtitle="Заявки и результаты" onPress={onOpenEvents} />
     </Section>
   </View>;

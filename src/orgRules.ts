@@ -56,7 +56,7 @@ export function cascadeQuestion(collections: Collections, kind: OrgKind, id: unk
   const count = childrenOf(collections, kind, id).filter(row => !isArchived(row)).length;
   if (count > 0 && kind === 'club') return `В клубе ${count} ${plural(count, ['зал', 'зала', 'залов'])} — убрать в архив вместе с ними?`;
   if (count > 0 && kind === 'point') return `В зале ${count} ${plural(count, ['группа', 'группы', 'групп'])} — убрать в архив вместе с ними?`;
-  if (count > 0 && kind === 'group') return `В группе ${count} ${plural(count, ['занятие', 'занятия', 'занятий'])} в расписании — убрать в архив вместе с ними?`;
+  if (count > 0 && kind === 'group') return `У группы есть время в расписании (${count}) — убрать в архив вместе с ним?`; // 0.8.5: a slot is «время в расписании»
   return 'Внутри ещё есть действующие залы, группы или расписание — убрать в архив вместе с ними?';
 }
 

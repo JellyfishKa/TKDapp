@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { EventBilling } from '../EventBilling';
 import { equipmentTotals, isEquipmentCharge } from '../equipmentSales';
@@ -8,14 +8,15 @@ import { useNavigation } from '../navigation';
 import type { AppData } from '../sync';
 import { asText, entityName, sameId } from '../types';
 import { WebsitePayments } from '../WebsitePaymentsPanel';
-import { Button, chargeAmountText, chargeDiscount, chargeLabel, colors, date, Empty, id, kopecksToInput, moneyKopecks, radius, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
+import { Button, Chips, chargeAmountText, chargeDiscount, chargeLabel, colors, date, Empty, id, kopecksToInput, moneyKopecks, radius, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
 import { MonthlyPaymentsPanel } from './MonthlyPaymentsPanel';
-import type { OpenForm } from './shared';
+import type { AddCommand, OpenForm } from './shared';
 
+type Segment = 'monthly' | 'bills' | 'equipment' | 'site';
 const settleableKinds = ['event', 'camp', 'travel', 'lodging', 'monthly_subscription', 'annual_membership', 'single_group_lesson', 'individual_lesson'];
 
 /** «Оплаты»: outstanding bills, accepting cash/transfer for event bills, creating event bills, website payments. */
-export function PaymentsScreen({ data, openForm, onChanged }: { data: AppData; openForm: OpenForm; onChanged: () => Promise<void> }) {
+export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppData; add?: AddCommand; openForm: OpenForm; onChanged: () => Promise<void> }) {
   const { accent } = useUiTheme();
   const collections = data.collections;
   const athletes = collections.athletes || [];
@@ -27,6 +28,15 @@ export function PaymentsScreen({ data, openForm, onChanged }: { data: AppData; o
   const equipment = leader ? equipmentTotals(collections) : null;
   const outstanding = charges.filter(c => !c.reconciliationRequired).reduce((n, c) => n + Math.max(0, Number(c.amountKopecks || 0) - Number(c.paidKopecks || 0)), 0);
   const toCheck = charges.filter(c => c.reconciliationRequired).length;
+  // 0.8.5: one long feed became four segments; «Абонементы» is what staff open the tab for most often.
+  const [segment, setSegment] = useState<Segment>('monthly');
+  const online = featureOn(data.license, 'onlinePayments');
+  const segments: Array<{ value: Segment; label: string; testID: string }> = [
+    { value: 'monthly', label: 'Абонементы', testID: 'payments-segment-monthly' }, { value: 'bills', label: 'Счета', testID: 'payments-segment-bills' },
+    { value: 'equipment', label: 'Экипировка', testID: 'payments-segment-equipment' },
+    ...(online ? [{ value: 'site' as const, label: 'Сайт', testID: 'payments-segment-site' }] : []),
+  ];
+  const shown: Segment = segment === 'site' && !online ? 'monthly' : segment;
 
   return <View>
     <ScreenHeader title="Оплаты" purpose="Кто сколько должен и что уже оплачено." />
@@ -36,18 +46,20 @@ export function PaymentsScreen({ data, openForm, onChanged }: { data: AppData; o
       <Text style={s.summaryHint}>{toCheck ? `Без ${toCheck} ${plural(toCheck, ['старого платежа, который', 'старых платежей, которые', 'старых платежей, которые'])} нужно сверить вручную.` : 'Сумма по всем неоплаченным счетам.'}</Text>
     </View>
 
-    <MonthlyPaymentsPanel collections={collections} />
+    <Chips items={segments} value={shown} onChange={setSegment} />
 
-    <Section title="Экипировка" hint="Добок, пояс, защита: только наличные или перевод.">
+    {shown === 'monthly' ? <MonthlyPaymentsPanel collections={collections} /> : null}
+
+    {shown === 'equipment' ? <Section title="Экипировка" hint="Добок, пояс, защита: только наличные или перевод.">
       <Button title="Продажа экипировки" kind="outline" onPress={() => nav.navigate({ name: 'equipmentSale' })} accessibilityHint="Выбор спортсмена и запись продажи" testID="equipment-sale-open-tab" />
       {equipment ? <View style={s.totals}>
         <Text style={s.totalsLine}>Сегодня: наличные {moneyKopecks(equipment.today.cash)} · перевод {moneyKopecks(equipment.today.transfer)}</Text>
         <Text style={s.totalsLine}>За месяц: наличные {moneyKopecks(equipment.month.cash)} · перевод {moneyKopecks(equipment.month.transfer)}</Text>
         <Text style={s.summaryHint}>{equipment.count ? `Продаж в этом месяце: ${equipment.count}. Отменённые не учитываются.` : 'В этом месяце продаж ещё не было.'}</Text>
       </View> : null}
-    </Section>
+    </Section> : null}
 
-    <Section title="Счета" count={charges.length || undefined} hint={charges.length ? 'Счёт можно открыть и отметить оплату наличными или переводом.' : undefined}>
+    {shown === 'bills' ? <><Section title="Счета" count={charges.length || undefined} hint={charges.length ? 'Счёт можно открыть и отметить оплату наличными или переводом.' : undefined}>
       {charges.length ? charges.map(c => {
         const athlete = athletes.find(a => sameId(a.id, c.athleteId));
         const due = Math.max(0, Number(c.amountKopecks || 0) - Number(c.paidKopecks || 0));
@@ -62,9 +74,9 @@ export function PaymentsScreen({ data, openForm, onChanged }: { data: AppData; o
       }) : <Empty title="Счетов пока нет" detail="Счета появятся здесь после обновления данных. Счёт за турнир или сборы можно выставить ниже." />}
     </Section>
 
-    <View style={s.block}><EventBilling collections={collections} accent={accent} onChanged={onChanged} /></View>
+    <View style={s.block}><EventBilling collections={collections} accent={accent} onChanged={onChanged} role={data.staff.role} onCommand={add} /></View></> : null}
     {/* 0.8.0: website payments and their reconciliation are a feature of the individual tariff. */}
-    {featureOn(data.license, 'onlinePayments') ? <View style={s.block}><WebsitePayments collections={collections} role={data.staff.role} accent={accent} /></View> : null}
+    {shown === 'site' ? <View style={s.block}><WebsitePayments collections={collections} role={data.staff.role} accent={accent} /></View> : null}
   </View>;
 }
 

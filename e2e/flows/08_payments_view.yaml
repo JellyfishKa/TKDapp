@@ -14,13 +14,23 @@ env:
 - extendedWaitUntil:
     visible: "Осталось получить"
     timeout: 10000
+# 0.8.5: the tab is split into segments (default «Абонементы»); bills are under «Счета».
+- tapOn:
+    id: "payments-segment-bills"
 # Discounted monthly charge of a large-family child (3 500 − 750 = 2 750).
 - scrollUntilVisible:
     element: '.*3.500.₽.·.скидка.750.₽.→.2.750.₽.*'
     direction: DOWN
     timeout: 60000
 - assertVisible: '.*Иванов(а)? (Артём|Софья).*3.500.₽.·.скидка.750.₽.→.2.750.₽.*'
-# Website receipts (slow scrolling: a fling skips short headers).
+# Website receipts are under «Сайт» (slow scrolling: a fling skips short headers).
+- scrollUntilVisible:
+    element:
+      id: "payments-segment-site"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "payments-segment-site"
 - scrollUntilVisible:
     element: 'Иванов Артём, Оплачено на сайте: 2.750.₽.*'
     direction: DOWN

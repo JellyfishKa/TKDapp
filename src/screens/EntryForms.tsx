@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { localIdFor } from '../offlineQueue';
+import { nextFullHour, usualLessonMinutes } from '../lessonRules';
 import { eligibleIndividualAthlete } from '../training';
 import { Collections, Entity, Role, entityName, sameId } from '../types';
 import { buildEventCreate, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { live } from '../archive';
-import { blockStyles, Button, Chips, chargeLabel, colors, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputToDate, disciplineLabel, Field, id, maskDateInput, maskDateTimeInput, ScreenHeader, space } from '../ui';
+import { blockStyles, Button, Chips, chargeLabel, colors, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputOf, dateTimeInputToDate, disciplineLabel, Field, id, maskDateInput, maskDateTimeInput, ScreenHeader, space } from '../ui';
 import type { AddCommand, FormInit, FormKind } from './shared';
 
 type Props = {
@@ -55,7 +56,8 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   const groups = live(collections.groups);
   const [error, setError] = useState('');
   const [lessonStart, setLessonStart] = useState('');
-  const [lessonEnd, setLessonEnd] = useState('');
+  /** 0.8.5: the end is the start plus a chosen length (the group's usual one by default) instead of a second typed date. */
+  const [lessonMinutes, setLessonMinutes] = useState(60);
   const [individualAthlete, setIndividualAthlete] = useState('');
   const [eventName, setEventName] = useState('');
   const [eventStart, setEventStart] = useState('');
@@ -80,6 +82,8 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
     if (!form) return;
     setError('');
     if (form === 'individualLesson') setIndividualAthlete('');
+    // 0.8.5: a manual lesson starts prefilled (today, next full hour, the group's usual length) on every opening.
+    if (form === 'lesson' || form === 'individualLesson') { setLessonStart(dateTimeInputOf(nextFullHour())); setLessonMinutes(usualLessonMinutes(collections, selectedGroupEntity?.id)); }
     if (form === 'performance') { setPerformanceEntry(init.performanceEntry || ''); setCategory(''); setDojang(''); }
     // A new competition / camp starts empty: the previous event's name and dates must not be saved a second time.
     if (form === 'competition' || form === 'camp') { setEventScope(''); setEventName(''); setEventStart(''); setEventEnd(''); setEventPlace(''); setEventCapacity(''); }
@@ -87,11 +91,14 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
     if (form === 'settlement') { setSettlementCharge(init.settlementCharge || ''); setSettlementAmount(init.settlementAmount || ''); }
   }, [openCount]);
 
-  const groupChips = <Chips label="Группа" items={groups.map(g => ({ value: id(g), label: entityName(g) }))} value={selectedGroupEntity ? id(selectedGroupEntity) : ''} onChange={value => { onSelectGroup(value); setIndividualAthlete(''); }} />;
+  const groupChips = <Chips label="Группа" items={groups.map(g => ({ value: id(g), label: entityName(g) }))} value={selectedGroupEntity ? id(selectedGroupEntity) : ''} onChange={value => { onSelectGroup(value); setIndividualAthlete(''); setLessonMinutes(usualLessonMinutes(collections, value)); }} />;
+  const lessonStartDate = dateTimeInputToDate(lessonStart);
+  const lessonEndDate = lessonStartDate ? new Date(lessonStartDate.getTime() + lessonMinutes * 60000) : null;
+  const durations = [...new Set([usualLessonMinutes(collections, selectedGroupEntity?.id), 45, 60, 90, 120, lessonMinutes])].sort((a, b) => a - b);
 
   function save() {
     if (form === 'lesson' || form === 'individualLesson') {
-      const start = dateTimeInputToDate(lessonStart); const end = dateTimeInputToDate(lessonEnd);
+      const start = lessonStartDate; const end = lessonEndDate;
       if (!start || !end) { setError(dateTimeInputError); return; }
       if (!selectedGroupEntity || end <= start || (form === 'individualLesson' && !eligibleIndividualAthlete(individualAthlete, groupRoster))) { setError('Проверьте группу, спортсмена и время: конец занятия должен быть позже начала.'); return; }
       add('lesson.create', { groupId: selectedGroupEntity.id, ...(form === 'individualLesson' ? { athleteId: Number(individualAthlete) } : {}), startsAt: start.toISOString(), endsAt: end.toISOString() }, undefined, commandId => onLessonQueued(localIdFor(commandId))).catch(noop);
@@ -135,7 +142,8 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
             ? <Chips label="Спортсмен" items={groupRoster.map(a => ({ value: id(a), label: entityName(a) }))} value={individualAthlete} onChange={setIndividualAthlete} />
             : <Text style={blockStyles.help}>В этой группе нет спортсменов. Выберите другую группу.</Text>) : null}
           <Field label="Начало" value={lessonStart} onChangeText={text => setLessonStart(maskDateTimeInput(text))} keyboardType="numeric" maxLength={16} placeholder="19.10.2026 18:00" hint="Дата и время: ДД.ММ.ГГГГ ЧЧ:ММ" />
-          <Field label="Конец" value={lessonEnd} onChangeText={text => setLessonEnd(maskDateTimeInput(text))} keyboardType="numeric" maxLength={16} placeholder="19.10.2026 19:30" />
+          <Chips<string> label="Длительность" items={durations.map(minutes => ({ value: String(minutes), label: `${minutes} мин`, testID: `lesson-duration-${minutes}` }))} value={String(lessonMinutes)} onChange={value => setLessonMinutes(Number(value))} />
+          <Text style={blockStyles.help}>{lessonEndDate ? `Конец: ${dateTimeInputOf(lessonEndDate)}` : 'Конец посчитается, когда начало будет указано полностью.'}</Text>
         </> : null}
 
         {(form === 'competition' || form === 'camp') ? <>

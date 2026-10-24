@@ -3,6 +3,7 @@ import { projectDayOff, setCancelled } from './schedule/daysOff';
 import { projectResult } from './events/resultRules';
 import { projectConsentCommand } from './consents/consentRules';
 import { projectCoachCommand } from './staff/coachAssignment';
+import { projectEventArchive } from './events/eventArchive';
 import { sameId, type Collections, type Command, type Entity, type Staff } from './types';
 
 export function localIdFor(commandId: string): string { return `local:${commandId}`; }
@@ -10,6 +11,8 @@ export function localIdFor(commandId: string): string { return `local:${commandI
 /** Payload keys of athlete.profile.update (= PROFILE_FIELDS of the server and of src/register/profileRules). */
 const PROFILE_KEYS = ['lastName', 'firstName', 'patronymic', 'sex', 'sportsPassportNo', 'sportRank', 'sportRankDate', 'department',
   'weightKg', 'weightMeasuredOn', 'medicalValidUntil', 'insuranceValidUntil'] as const;
+/** 0.8.5: payload keys of family.update. */
+const FAMILY_KEYS = ['representativeName', 'phone', 'email'] as const;
 /** The phone's local calendar day, 'YYYY-MM-DD'. */
 function localToday(): string {
   const now = new Date();
@@ -215,6 +218,18 @@ export function projectPending(collections: Collections, commands: Command[], lo
     } else if (command.type === 'coach.group.set' || command.type === 'coach.club.set') {
       // 0.8.1: a coach assignment shows at once (group coaches, «Тренеры и доступ»); the snapshot replaces it after sync.
       projected.staffGrants = projectCoachCommand(projected, command);
+    } else if (command.type === 'family.update') {
+      // 0.8.5: new parent contacts show at once in the athlete card; '' clears a field (the e-mail).
+      const familyId = command.payload.familyId ?? command.entityId;
+      const changes = Object.fromEntries(FAMILY_KEYS.filter(key => key in command.payload).map(key => [key, command.payload[key] === '' ? null : command.payload[key]]));
+      projected.families = (projected.families || []).map(family => sameId(family.id, familyId) ? { ...family, ...changes, pendingSync: true } : family);
+    } else if (command.type === 'event.archive' || command.type === 'event.restore') {
+      // 0.8.5: the tournament leaves (or comes back to) the list at once; the server's archivedAt replaces it after sync.
+      projected.events = projectEventArchive(projected.events || [], command);
+    } else if (command.type === 'charge.cancel') {
+      // 0.8.5: a wrong bill stops being a debt at once (only unpaid bills are cancelled).
+      const chargeId = command.payload.chargeId ?? command.entityId;
+      projected.charges = (projected.charges || []).map(c => sameId(c.id, chargeId) ? { ...c, status: 'cancelled', cancelReason: command.payload.reason ?? null, pendingSync: true } : c);
     } else if (command.type === 'settlement.void') {
       const target = (projected.settlements || []).find(s => sameId(s.id, command.payload.settlementId));
       if (!target || target.voided === true) continue;

@@ -65,6 +65,10 @@ describe('«Проверка протокола»', () => {
     expect(groupProtocolProblems([{ kind: 'birth', fullName: 'А', detail: '' }, { kind: 'discipline', fullName: 'Б', detail: '' }]).map(group => group.title))
       .toEqual(['В протоколе другая дата рождения', 'Не та дисциплина']);
     expect(groups.every(group => group.explanation.length > 20)).toBe(true);
+    // 0.8.5: a differently spelled name comes between the birth date and the grade.
+    expect(groupProtocolProblems([{ kind: 'grade', fullName: 'В', detail: '' }, { kind: 'name', fullName: 'Б', detail: 'В протоколе: Иванов Иван' }, { kind: 'birth', fullName: 'А', detail: '' }])
+      .map(group => [group.kind, group.title])).toEqual([
+      ['birth', 'В протоколе другая дата рождения'], ['name', 'В протоколе другое ФИО — проверьте написание'], ['grade', 'Другой гуп']]);
     expect(groupProtocolProblems([])).toEqual([]);
   });
   it('problem titles and the protocol summary', () => {

@@ -4,6 +4,7 @@ import { disciplineLabel } from '../ui/format';
 import { DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode, EntryCollections, applicationEntries, athleteClubIds, entryDisciplines, isDiscipline, isLocalId } from './entryRules';
 import { NO_CLUB } from './sendRules';
 import { protocolPlacementsOf } from './protocolRules';
+import { EVENT_ARCHIVED_TEXT, isEventArchived } from '../archive';
 
 // Tournament results (0.7.0): one result per entry and discipline of the application — 1, 2, 3 place or «участие»
 // (took part, no medal). Offline commands event.result.set {entryId, discipline, placing|null, note?} and
@@ -193,6 +194,8 @@ export type ResultDraft = { ok: true; type: 'event.result.set' | 'event.result.c
  */
 export function buildResultCommand(collections: EntryCollections, entry: Entity, discipline: string, outcome: Outcome, context: { role: Role | string; event?: Entity; now?: Date }): ResultDraft {
   if (!resultsOpen(context.event, context.now)) return { ok: false, error: 'Результаты можно записать с первого дня турнира.' };
+  // 0.8.5: an archived tournament is read-only (the server closes its results).
+  if (isEventArchived(context.event)) return { ok: false, error: EVENT_ARCHIVED_TEXT };
   if (isLocalId(entry.id)) return { ok: false, error: 'Заявка ещё не отправлена на сервер. Дождитесь отправки и повторите.' };
   if (!isDiscipline(discipline)) return { ok: false, error: 'Неизвестная дисциплина.' };
   const current = resultOf(collections, entry.id, discipline);

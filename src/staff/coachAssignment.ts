@@ -19,6 +19,20 @@ export function coachClubCommand(target: CoachTarget, clubId: string | number, c
   return { type: 'coach.club.set', payload: { staffId: Number(target.id), clubId: Number(clubId), coach, ...display(target) } };
 }
 
+/**
+ * 0.8.5 «Снять» a club leader from a club (administrator only): coach.club.set { staffId, clubId, assigned: false }
+ * (no `coach` key, so projectCoachCommand leaves the coach grants alone). The phone keeps no club assignments of other
+ * staff (they come with GET /staff), so nothing is projected: the row says «ждёт отправки» until the sync.
+ */
+export function leaderClubRemoval(target: CoachTarget, clubId: string | number): CommandDraft {
+  return { type: 'coach.club.set', payload: { staffId: Number(target.id), clubId: Number(clubId), assigned: false, staffName: target.fullName } };
+}
+/** 0.8.5: the leader's removal from the club is saved on the phone and not sent yet. */
+export function pendingLeaderRemoval(outbox: readonly Command[], staffId: unknown, clubId: unknown): boolean {
+  return outbox.some(command => command.type === 'coach.club.set' && command.payload?.assigned === false
+    && sameId(command.payload.staffId, staffId) && sameId(command.payload.clubId, clubId));
+}
+
 function clubOf(collections: Collections, group: Entity): string {
   const point = (collections.points || []).find(p => sameId(p.id, group.pointId));
   return asText(point?.clubId ?? group.clubId);

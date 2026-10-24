@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { EVENT_ARCHIVED_TEXT, isEventArchived } from '../archive';
 import { OnCommand, useCommandRunner } from '../athletes/athleteUi';
 import { completeness, currentGrade, fioOf, missingText, weightOf } from '../register/profileRules';
 import { foregroundOn } from '../theme';
@@ -38,7 +39,9 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   const problems = entryProblems(athlete, grade, form.disciplines.map(discipline => ({ discipline, weightCategory: discipline === 'sparring' ? form.weightCategory : '', categoryId: null })), undefined, athlete ? athleteClubIds(collections, athlete.id).length > 0 : undefined);
   const suggestion = suggestForAthlete(athlete, options);
   const weight = athlete ? weightOf(athlete) : null;
-  const editable = canEditApplication(role, event);
+  // 0.8.5: an archived tournament is read-only.
+  const archived = isEventArchived(event);
+  const editable = !archived && canEditApplication(role, event);
   const local = isLocalId(entry.id);
   const blocked = disciplinesBlockReason(athlete, event);
   const name = athlete ? fioOf(athlete) || entityName(athlete) : `Спортсмен № ${asText(entry.athleteId)}`;
@@ -64,7 +67,8 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
       : <Notice tone="warning" title={missingText(check.missing)} detail={check.warnings.join('; ') || undefined} />
       : <Notice tone="warning" title="Спортсмена нет в данных телефона" detail="Обновите данные, потянув экран вниз на главной." />}
     {athlete ? <Button testID="entry-open-profile" kind="outline" accent={accent} title="Заполнить профиль" accessibilityHint="Паспорт, ФИО, пол, разряд, вес и аттестации" onPress={() => onOpenProfile(athlete.id)} /> : null}
-    {!editable ? <Notice tone="warning" title="Срок подачи заявок истёк" detail={`Заявки принимались до ${date(asText(event?.registrationDeadline))}. Изменить заявку может только администратор федерации.`} />
+    {archived ? <Notice tone="info" title="Турнир в архиве" detail={EVENT_ARCHIVED_TEXT} />
+      : !editable ? <Notice tone="warning" title="Срок подачи заявок истёк" detail={`Заявки принимались до ${date(asText(event?.registrationDeadline))}. Изменить заявку может только администратор федерации.`} />
       : deadlinePassed(event) ? <Notice tone="info" title="Срок подачи заявок истёк" detail="Вы администратор федерации и можете изменить заявку." /> : null}
     {blocked ? <Notice tone="warning" title={blocked} detail="До начала турнира дисциплины такого спортсмена не меняются." /> : null}
     {local ? <Notice tone="info" title="Заявка ещё не на сервере" detail="Дисциплины можно выбрать, когда заявка отправится. Обновите данные при интернете." /> : null}

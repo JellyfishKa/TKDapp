@@ -10,8 +10,8 @@ import { BackHandler } from 'react-native';
  *   navigate({ name: 'staff' });                    // «Тренеры и доступ»
  *   navigate({ name: 'reports' });                  // «Отчёты» (month report on the phone)
  *   navigate({ name: 'addAthlete' });               // «Новый спортсмен» wizard
- *   navigate({ name: 'unassigned' });               // «Не распределены»
- *   navigate({ name: 'register' });                 // «Ведомость спортсменов»
+ *   navigate({ name: 'unassigned' });               // «Без группы»
+ *   navigate({ name: 'register' });                 // «Ведомость»
  *   navigate({ name: 'athleteProfile', athleteId: 42 }); // «Профиль и аттестация»
  *   navigate({ name: 'application', eventId: 7 });  // «Заявка и лист жеребьёвки»
  *   navigate({ name: 'application', eventId: 7, clubId: '3' }); // one club's part (from the federation view)
@@ -38,7 +38,7 @@ export type Route =
   | { name: 'equipmentSale'; athleteId?: string | number }
   | { name: 'addAthlete'; pointId?: string; groupId?: string }
   | { name: 'unassigned' }
-  /** «Ведомость спортсменов» (draw-sheet data); coaches see their active members. */
+  /** «Ведомость» (draw-sheet data); coaches see their active members. */
   | { name: 'register' }
   /** Register profile and attestations of one athlete (from the athlete card). */
   | { name: 'athleteProfile'; athleteId: string | number }

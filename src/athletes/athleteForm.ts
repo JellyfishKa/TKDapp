@@ -5,7 +5,8 @@ import { dateOnly } from './athleteStats';
 
 export type ParsedDate = { iso: string; error?: undefined } | { iso?: undefined; error: string };
 export type CommandDraft = { ok: true; type: string; payload: Record<string, unknown>; entity?: Entity } | { ok: false; error: string };
-export type FamilyChoice = { mode: 'existing'; familyId: string } | { mode: 'new'; representativeName: string; phone: string };
+/** 0.8.5: `email` of a new family is optional (family.create stores it). */
+export type FamilyChoice = { mode: 'existing'; familyId: string } | { mode: 'new'; representativeName: string; phone: string; email?: string };
 export type IntakeDraft = { pointId: string; groupId?: string; fullName: string; birthDate: string; family: FamilyChoice };
 /** `reason` is required when an active athlete is switched to inactive (the server rejects it otherwise); optional for other edits. */
 export type AthleteEditDraft = { fullName: string; birthDate: string; status: 'active' | 'inactive'; inactiveFrom: string; reason?: string };
@@ -57,6 +58,11 @@ export function phoneError(phone: string): string | null {
   if (digits.length < 10 || digits.length > 15) return 'Укажите телефон полностью, например +7 900 123-45-67';
   return null;
 }
+/** 0.8.5: optional e-mail of a new family: empty is fine, otherwise it must look like an address. */
+export function emailError(email: string): string | null {
+  const text = email.trim();
+  return !text || (text.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(text)) ? null : 'Проверьте e-mail, например ivanova@mail.ru, или оставьте поле пустым';
+}
 function positiveId(value: unknown): number | null {
   const id = Number(value);
   return asText(value) !== '' && Number.isSafeInteger(id) && id > 0 ? id : null;
@@ -80,7 +86,10 @@ export function buildIntakeCommand(draft: IntakeDraft, today = new Date()): Comm
   if (representative.length < 2) return { ok: false, error: 'Введите имя родителя или представителя' };
   const phone = phoneError(draft.family.phone);
   if (phone) return { ok: false, error: phone };
-  return { ok: true, type: 'family.create', payload: { ...place, representativeName: representative, phone: draft.family.phone.trim(), athletes: [athlete] } };
+  const email = (draft.family.email || '').trim();
+  const mail = emailError(email);
+  if (mail) return { ok: false, error: mail };
+  return { ok: true, type: 'family.create', payload: { ...place, representativeName: representative, phone: draft.family.phone.trim(), ...(email ? { email } : {}), athletes: [athlete] } };
 }
 
 /** athlete.update; keeps the existing admin note because the server overwrites it with the payload value. */
@@ -100,6 +109,36 @@ export function buildAthleteUpdate(athlete: Entity, draft: AthleteEditDraft, tod
   const adminNote = typeof athlete.adminNote === 'string' ? { adminNote: athlete.adminNote } : {};
   return { ok: true, type: 'athlete.update', entity: athlete,
     payload: { athleteId: athlete.id, fullName: draft.fullName.trim(), birthDate: birth.iso, ...adminNote, status: draft.status, inactiveFrom, ...(reason ? { reason } : {}) } };
+}
+
+/** 0.8.5: «Изменить контакты» of a family (parents block of the athlete card). */
+export type FamilyEditDraft = { representativeName: string; phone: string; email: string };
+/**
+ * family.update { familyId, representativeName?, phone?, email? } with only the changed fields; an emptied e-mail is
+ * sent as '' (= remove it). A phone or e-mail is checked only when it changes, so an old odd number does not block
+ * a name fix. entity = the family, so its version travels as baseVersion.
+ */
+export function buildFamilyUpdate(family: Entity, draft: FamilyEditDraft): CommandDraft {
+  if (asText(family.id).startsWith('local:')) return { ok: false, error: 'Семья ещё не отправлена на сервер. Изменить контакты можно после отправки.' };
+  if (family.pendingSync === true) return { ok: false, error: 'Предыдущее изменение контактов ещё не отправлено' };
+  const representativeName = draft.representativeName.trim();
+  if (representativeName.length < 2) return { ok: false, error: 'Введите имя родителя или представителя' };
+  if (representativeName.length > 255) return { ok: false, error: 'Слишком длинное имя' };
+  const phone = draft.phone.trim(); const email = draft.email.trim();
+  const changes: Record<string, unknown> = {};
+  if (representativeName !== asText(family.representativeName).trim()) changes.representativeName = representativeName;
+  if (phone !== asText(family.phone).trim()) {
+    const problem = phoneError(phone);
+    if (problem) return { ok: false, error: problem };
+    changes.phone = phone;
+  }
+  if (email !== asText(family.email).trim()) {
+    const problem = emailError(email);
+    if (problem) return { ok: false, error: problem };
+    changes.email = email;
+  }
+  if (!Object.keys(changes).length) return { ok: false, error: 'Контакты не изменились' };
+  return { ok: true, type: 'family.update', payload: { familyId: family.id, ...changes }, entity: family };
 }
 
 export function buildAssignPoint(athlete: Entity, pointId: string | null): CommandDraft {

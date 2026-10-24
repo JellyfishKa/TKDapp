@@ -2,17 +2,22 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import { Alert, Text, View } from 'react-native';
 import { createEventCharge, remindEventCharge } from './api';
-import { dueDateEndIso, parseAmountKopecks } from './billingRules';
+import { CHARGE_PAID_TEXT, buildChargeCancel, chargeCancelBlock, dueDateEndIso, parseAmountKopecks } from './billingRules';
 import { deleteMeta, getMeta, getSession, putMeta } from './local';
-import { Collections, Entity, asText, entityName, sameId } from './types';
-import { Button, Card, Chips, Empty, Field, Notice, Section, UiThemeProvider, blockStyles, colors, date, dateInputError, dateInputToIso, fallbackSecondary, maskDateInput, moneyKopecks, serviceLabel, type } from './ui';
+import { Collections, Entity, Role, asText, entityName, sameId } from './types';
+import { Button, Card, Chips, Empty, Field, Notice, Section, UiThemeProvider, blockStyles, colors, confirmAction, date, dateInputError, dateInputToIso, fallbackSecondary, maskDateInput, moneyKopecks, serviceLabel, type } from './ui';
 
 type Kind = 'event' | 'camp' | 'travel' | 'lodging';
 type PendingCharge = { entryId: number; kind: Kind; amountKopecks: number; dueAt?: string; requestKey: string };
 const PENDING_KEY = 'event-charge-pending';
 const kindLabel = (kind: unknown) => serviceLabel(kind);
 
-export function EventBilling({ collections, accent, onChanged }: { collections: Collections; accent: string; onChanged: () => Promise<void> }) {
+export function EventBilling({ collections, accent, onChanged, role, onCommand }: { collections: Collections; accent: string; onChanged: () => Promise<void>;
+  /** 0.8.5: «Отменить счёт» (charge.cancel) is offered to the administrator when both are given. */
+  role?: Role; onCommand?: (type: string, payload: Record<string, unknown>, entity?: Entity) => Promise<void> }) {
+  const isAdmin = role === 'federation_admin' && !!onCommand;
+  const [cancelling, setCancelling] = useState('');
+  const [cancelReason, setCancelReason] = useState('');
   const entries = (collections.eventEntries || []).filter(entry => Number.isSafeInteger(Number(entry.id)) && Number(entry.id) > 0);
   const events = collections.events || [];
   const athletes = collections.athletes || [];
@@ -83,6 +88,15 @@ export function EventBilling({ collections, accent, onChanged }: { collections: 
     finally { busyLock.current = false; setBusy(false); }
   }
 
+  function cancelCharge(charge: Entity) {
+    if (!onCommand || !role) return;
+    const draft = buildChargeCancel(collections, charge, cancelReason, role);
+    if (!draft.ok) { setError(draft.error); return; }
+    confirmAction('Отменить счёт?', `${kindLabel(charge.kind)} · ${moneyKopecks(charge.amountKopecks)} больше не будет долгом. Причина: «${cancelReason.trim()}».`, 'Отменить счёт', () => {
+      onCommand(draft.type, draft.payload, draft.entity).then(() => { setCancelling(''); setCancelReason(''); }, () => undefined);
+    });
+  }
+
   const entryLabel = (entry: Entity) => {
     const athlete = athletes.find(item => sameId(item.id, entry.athleteId));
     const event = events.find(item => sameId(item.id, entry.eventId));
@@ -107,10 +121,25 @@ export function EventBilling({ collections, accent, onChanged }: { collections: 
           {selectedEntryCharges.length ? <>
             <Text accessibilityRole="header" style={blockStyles.help}>Счета по этой заявке</Text>
             {selectedEntryCharges.map(charge => {
+              const key = asText(charge.id);
               const balance = Math.max(0, Number(charge.amountKopecks || 0) - Number(charge.paidKopecks || 0));
-              return <Card key={asText(charge.id)}>
-                <Text style={{ color: colors.ink, fontSize: type.body, fontWeight: '700' }}>{kindLabel(charge.kind)} · осталось оплатить {moneyKopecks(balance)}{charge.dueAt ? `, до ${date(charge.dueAt)}` : ''}</Text>
+              const cancelled = charge.status === 'cancelled';
+              // 0.8.5: the administrator cancels a wrong bill that nobody paid (charge.cancel, also offline).
+              const cancelBlock = isAdmin && role ? chargeCancelBlock(collections, charge, role) : null;
+              return <Card key={key}>
+                <Text style={[{ color: colors.ink, fontSize: type.body, fontWeight: '700' }, cancelled && { color: colors.muted, textDecorationLine: 'line-through' }]}>{kindLabel(charge.kind)} · {cancelled ? moneyKopecks(charge.amountKopecks) : `осталось оплатить ${moneyKopecks(balance)}`}{charge.dueAt && !cancelled ? `, до ${date(charge.dueAt)}` : ''}</Text>
+                {cancelled ? <Text style={blockStyles.help}>Счёт отменён{asText(charge.cancelReason).trim() ? `: ${asText(charge.cancelReason).trim()}` : ''}{charge.pendingSync === true ? ' · ждёт отправки' : ''}</Text> : null}
                 {charge.status === 'open' && balance > 0 ? <Button title="Напомнить родителю в VK" kind="outline" disabled={busy} onPress={() => void remind(charge)} /> : null}
+                {isAdmin && !cancelled && cancelling !== key ? <>
+                  <Button testID={`charge-cancel-${key}`} title={charge.pendingSync === true ? 'Отменить счёт · ждёт отправки' : 'Отменить счёт'} kind="danger" disabled={busy || !!cancelBlock}
+                    accessibilityHint={cancelBlock || 'Счёт перестанет быть долгом'} onPress={() => { setError(''); setCancelReason(''); setCancelling(key); }} />
+                  {cancelBlock === CHARGE_PAID_TEXT ? <Text testID={`charge-cancel-blocked-${key}`} style={blockStyles.help}>Сначала отмените оплату: по счёту уже есть оплата.</Text> : null}
+                </> : null}
+                {isAdmin && !cancelled && cancelling === key ? <>
+                  <Field testID="charge-cancel-reason" label="Почему отменяете счёт?" value={cancelReason} onChangeText={setCancelReason} placeholder="Например: выставили не тому спортсмену" multiline maxLength={1000} />
+                  <Button testID="charge-cancel-submit" title="Отменить счёт" kind="danger" disabled={busy} onPress={() => cancelCharge(charge)} />
+                  <Button title="Не отменять" kind="outline" onPress={() => { setError(''); setCancelling(''); }} />
+                </> : null}
               </Card>;
             })}
           </> : null}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAssignPoint, buildAthleteUpdate, buildIntakeCommand, buildMembershipToggle, parseBirthDate, parseDateInput, phoneError, toDateInput } from './athleteForm';
+import { buildAssignPoint, buildAthleteUpdate, buildIntakeCommand, buildMembershipToggle, emailError, parseBirthDate, parseDateInput, phoneError, toDateInput } from './athleteForm';
 import { maskDateInput } from '../ui/format';
 
 const today = new Date(2026, 9, 19);
@@ -40,6 +40,17 @@ describe('intake commands', () => {
   it('omits the group when not chosen and builds family.create', () => {
     expect(buildIntakeCommand({ pointId: '10', ...athlete, family: { mode: 'new', representativeName: ' Иванова Мария ', phone: '+7 900 123-45-67' } }, today))
       .toEqual({ ok: true, type: 'family.create', payload: { pointId: '10', representativeName: 'Иванова Мария', phone: '+7 900 123-45-67', athletes: [{ fullName: 'Иванов Пётр', birthDate: '2015-03-05' }] } });
+  });
+  it('0.8.5: sends the optional e-mail of a new family and checks it', () => {
+    const family = { mode: 'new' as const, representativeName: 'Иванова Мария', phone: '+7 900 123-45-67' };
+    expect(buildIntakeCommand({ pointId: '10', ...athlete, family: { ...family, email: ' ivanova@mail.ru ' } }, today))
+      .toMatchObject({ ok: true, type: 'family.create', payload: { email: 'ivanova@mail.ru' } });
+    const blank = buildIntakeCommand({ pointId: '10', ...athlete, family: { ...family, email: '  ' } }, today);
+    expect(blank.ok && 'email' in blank.payload).toBe(false);
+    expect(buildIntakeCommand({ pointId: '10', ...athlete, family: { ...family, email: 'ivanova@' } }, today)).toMatchObject({ ok: false });
+    expect(emailError('')).toBeNull();
+    expect(emailError('a@b.ru')).toBeNull();
+    expect(emailError('нет почты')).toMatch(/e-mail/);
   });
   it('returns readable errors', () => {
     const family = { mode: 'existing' as const, familyId: '7' };

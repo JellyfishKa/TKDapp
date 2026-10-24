@@ -50,6 +50,14 @@ export function Notice({ tone = 'info', title, detail, onPress, icon }: { tone?:
     : <View accessibilityLiveRegion="polite" style={[s.notice, { backgroundColor: bg }]}>{content}</View>;
 }
 
+/** 0.8.5: colored status chips (payment completeness): [background, text]. */
+export type StatusTone = 'success' | 'warning' | 'partial' | 'error' | 'neutral';
+export const statusToneColors: Record<StatusTone, [string, string]> = { success: [colors.successBg, colors.success], warning: [colors.warningBg, colors.warning], partial: [colors.partialBg, colors.partial], error: [colors.dangerBg, colors.danger], neutral: [colors.page, colors.muted] };
+export function StatusChip({ label, tone, testID }: { label: string; tone: StatusTone; testID?: string }) {
+  const [bg, fg] = statusToneColors[tone];
+  return <Text testID={testID} style={[s.statusChip, { backgroundColor: bg, color: fg }]}>{label}</Text>;
+}
+
 /** Horizontal single-choice chips (groups, lessons, disciplines…). */
 export function Chips<T extends string>({ items, value, onChange, label }: { items: Array<{ value: T; label: string; testID?: string }>; value: T | ''; onChange: (value: T) => void; label?: string }) {
   const { accent } = useUiTheme();
@@ -95,6 +103,7 @@ const s = StyleSheet.create({
   notice: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', padding: 14, borderRadius: radius.m, marginVertical: 6 },
   noticeTitle: { fontSize: type.body, fontWeight: '700', lineHeight: 22 },
   noticeDetail: { fontSize: type.small, lineHeight: 20, marginTop: 2 },
+  statusChip: { alignSelf: 'flex-start', fontSize: type.small, fontWeight: '700', borderRadius: radius.s, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden', marginVertical: 4 },
   chipsLabel: { color: colors.ink, fontSize: type.small, fontWeight: '700', marginTop: 8 },
   chips: { marginVertical: 8, flexGrow: 0 },
   chip: { minHeight: touch, justifyContent: 'center', borderWidth: 1.5, borderColor: colors.lineStrong, backgroundColor: colors.card, borderRadius: radius.pill, paddingHorizontal: 16 },

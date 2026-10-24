@@ -1,6 +1,7 @@
 import type { CommandDraft } from '../athletes/athleteForm';
 import { Collections, Entity, Role, asText, sameId } from '../types';
 import { athleteGroups } from '../athletes/athleteStats';
+import { EVENT_ARCHIVED_TEXT, isEventArchived } from '../archive';
 import { DRAW_SHEET_GRADES, MIN_BIRTH_DATE, RegisterCollections, SEX_LABELS, SPORT_RANKS, currentGrade, drawSheetSex, field, fioOf, sexOf, weightOf } from '../register/profileRules';
 
 // Tournament application (0.4.0): disciplines of one entry and the same checks as the official draw sheet
@@ -183,6 +184,7 @@ export function entryFormOf(collections: EntryCollections, entry: Entity): Entry
 /** `event.entry.disciplines.set` for the outbox (entity = the entry, so its version travels as baseVersion). */
 export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { role: Role | string; event?: Entity; options?: readonly WeightOption[]; now?: Date; athlete?: Entity }): CommandDraft {
   if (isLocalId(entry.id)) return { ok: false, error: 'Заявка ещё не отправлена на сервер. Обновите данные и попробуйте снова.' };
+  if (isEventArchived(context.event)) return { ok: false, error: EVENT_ARCHIVED_TEXT };
   const blocked = disciplinesBlockReason(context.athlete, context.event, context.now);
   if (blocked) return { ok: false, error: blocked };
   if (!canEditApplication(context.role, context.event, context.now)) return { ok: false, error: 'Срок подачи заявок истёк. Изменить заявку может только администратор федерации.' };
@@ -206,6 +208,7 @@ export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { r
 export function buildEntryWithdraw(collections: Collections, entry: Entity, context: { role: Role | string; event?: Entity; now?: Date }): CommandDraft {
   if (asText(entry.status) === 'withdrawn') return { ok: false, error: 'Спортсмен уже снят с заявки.' };
   if (isLocalId(entry.id)) return { ok: false, error: 'Заявка ещё не отправлена на сервер. Обновите данные при интернете и попробуйте снова.' };
+  if (isEventArchived(context.event)) return { ok: false, error: EVENT_ARCHIVED_TEXT };
   if (!canEditApplication(context.role, context.event, context.now)) return { ok: false, error: 'Срок подачи заявок истёк. Убрать спортсмена из заявки может только администратор федерации.' };
   if ((collections.performances || []).some(row => sameId(row.entryId ?? row.entry_id, entry.id))) {
     return { ok: false, error: 'У спортсмена уже есть результаты на этом турнире. Сначала отмените их в «Результатах».' };

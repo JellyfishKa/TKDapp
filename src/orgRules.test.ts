@@ -44,7 +44,7 @@ describe('cascade question', () => {
   it('counts active children with Russian plurals', () => {
     expect(cascadeQuestion(data(), 'point', 10)).toBe('В зале 3 группы — убрать в архив вместе с ними?');
     expect(cascadeQuestion(data(), 'club', 1)).toBe('В клубе 2 зала — убрать в архив вместе с ними?');
-    expect(cascadeQuestion(data(), 'group', 100)).toBe('В группе 2 занятия в расписании — убрать в архив вместе с ними?');
+    expect(cascadeQuestion(data(), 'group', 100)).toBe('У группы есть время в расписании (2) — убрать в архив вместе с ним?');
     expect(cascadeQuestion(data(), 'point', 11)).toMatch(/Внутри ещё есть/);
     expect([1, 2, 5, 11, 21, 22, 25].map(n => plural(n, ['группа', 'группы', 'групп']))).toEqual(['группа', 'группы', 'групп', 'групп', 'группа', 'группы', 'групп']);
   });

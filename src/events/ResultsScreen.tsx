@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { EVENT_ARCHIVED_TEXT, isEventArchived } from '../archive';
 import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
 import { shareXlsx } from '../reports';
@@ -58,7 +59,9 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
   const medals = totalMedals(scoped);
   const progress = markingProgress(scoped);
   const clubs = role === 'federation_admin' ? clubMedalTable(collections, rows) : [];
-  const open = resultsOpen(event);
+  // 0.8.5: an archived tournament opens read-only.
+  const archived = isEventArchived(event);
+  const open = resultsOpen(event) && !archived;
   const q = query.trim().toLocaleLowerCase('ru');
   const visible = q ? ordered.filter(row => row.name.toLocaleLowerCase('ru').includes(q)) : ordered;
   const shown = visible.slice(0, limit);
@@ -145,7 +148,8 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
 
   return <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
     <ScreenHeader title="Результаты" purpose={[entityName(event), dates].filter(Boolean).join(', ')} onBack={onBack} />
-    {!open ? <Notice tone="warning" title={startsOn ? `Отмечать можно с ${date(startsOn)}` : 'Турнир ещё не начался'}
+    {archived ? <Notice tone="info" title="Турнир в архиве" detail={EVENT_ARCHIVED_TEXT} />
+      : !open ? <Notice tone="warning" title={startsOn ? `Отмечать можно с ${date(startsOn)}` : 'Турнир ещё не начался'}
       detail="До начала турнира здесь только список спортсменов и их категории. Кнопки с местами появятся в первый день турнира." /> : null}
 
     {role === 'coach' ? <Chips<ResultsScope> value={scope} onChange={value => { setScopeChoice(value); setLimit(PAGE); }}

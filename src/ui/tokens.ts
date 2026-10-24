@@ -15,6 +15,8 @@ export const colors = {
   warningBg: '#FFF3D6',
   success: '#1D6A3A',
   successBg: '#E6F4EA',
+  partial: '#8A3D06', // 0.8.5: «оплачено частично» (orange), ≥ 6:1 on partialBg
+  partialBg: '#FDEBDD',
   info: '#24485F',
   infoBg: '#E7F0F5',
 };

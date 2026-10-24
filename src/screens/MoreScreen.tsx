@@ -23,7 +23,7 @@ export function MoreScreen({ data, navigate, server = '' }: { data: AppData; nav
 
     <Section title="Работа клуба">
       {editor ? <Row testID="more-staff" icon="staff" title="Тренеры и доступ" subtitle="Пригласить тренера, выдать доступ к группам" onPress={() => navigate({ name: 'staff' })} /> : null}
-      <Row testID="more-register" icon="athletes" title="Ведомость спортсменов" subtitle={editor ? 'Данные для листа жеребьёвки, аттестации и пробелы' : 'Ваши группы: вес и аттестации'} onPress={() => navigate({ name: 'register' })} />
+      <Row testID="more-register" icon="athletes" title="Ведомость" subtitle={editor ? 'Данные для листа жеребьёвки, аттестации и пробелы' : 'Ваши группы: вес и аттестации'} onPress={() => navigate({ name: 'register' })} />
       <Row icon="report" title="Отчёты" subtitle="Занятия и посещение за месяц по группам и тренерам" onPress={() => navigate({ name: 'reports' })} />
       <Row icon="report" title="Отчёты для федерации" subtitle="Сводный отчёт за месяц или сезон в Excel" onPress={() => navigate({ name: 'federationReports' })} />
       {editor ? <Row testID="days-off-open" icon="today" title="Выходные и праздники" subtitle="Дни без занятий: занятия в эти дни отменяются" onPress={() => navigate({ name: 'daysOff' })} /> : null}

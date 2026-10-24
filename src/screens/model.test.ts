@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandLabel, entryStatusLabel, greeting, homeLessons, myGroups, roleLabel, selectAttendance, unassignedCount, type LessonCard, type LessonState } from './model';
+import { canRetryConflict, commandLabel, conflictSubject, entryStatusLabel, greeting, homeLessons, myGroups, roleLabel, selectAttendance, unassignedCount, type LessonCard, type LessonState } from './model';
 import { asText, sameId, type Collections, type Command, type Entity, type Staff } from '../types';
 import { pendingAttendanceFor } from '../offlineQueue';
 import { activeRoster, lessonRoster } from '../training';
@@ -218,5 +218,31 @@ describe('plain-language labels', () => {
     expect(entryStatusLabel('guardian_confirmed')).toBe('Родитель согласен, проверьте заявку');
     expect(greeting(new Date(2026, 9, 19, 8))).toBe('Доброе утро');
     expect(greeting(new Date(2026, 9, 19, 23, 30))).toBe('Доброй ночи');
+  });
+});
+
+describe('0.8.5: «Требуют решения»', () => {
+  const collections = {
+    athletes: [{ id: 3, fullName: 'Иванов Иван' }], groups: [{ id: 7, name: 'Младшая' }],
+    lessons: [{ id: 100, groupId: 7, startsAt: new Date(2026, 9, 19, 18, 0).toISOString() }],
+    charges: [{ id: 31, athleteId: 3, kind: 'monthly_subscription', periodStart: '2026-10-01', amountKopecks: 350000 }],
+    settlements: [{ id: 9, chargeId: 31, amountKopecks: 150000 }],
+  };
+  const plain = (text: string) => text.replace(/ /g, ' ');
+  it('names who, which lesson and what amount from the payload', () => {
+    expect(conflictSubject(collections, { id: 'a', type: 'attendance.upsert', payload: { lessonId: 100, athleteId: 3, present: true } }))
+      .toBe('Иванов Иван · занятие 19.10.2026 18:00 · Младшая');
+    expect(plain(conflictSubject(collections, { id: 'b', type: 'monthly.payment', payload: { athleteId: 3, periodStart: '2026-10-01', amountKopecks: 275000, method: 'cash' } })))
+      .toBe('Иванов Иван · октябрь 2026 · 2 750 ₽');
+    expect(plain(conflictSubject(collections, { id: 'c', type: 'settlement.void', payload: { settlementId: 9, reason: 'ошибка' } })))
+      .toBe('Иванов Иван · Абонемент, октябрь 2026 · 1 500 ₽');
+    expect(conflictSubject(collections, { id: 'd', type: 'athlete.update', entityId: 3, payload: { fullName: 'Иванов Иван Петрович' } })).toBe('Иванов Иван Петрович');
+    expect(conflictSubject(collections, { id: 'e', type: 'unknown', payload: {} })).toBe('');
+  });
+  it('offers «Отправить ещё раз» only for a version conflict or a tariff limit', () => {
+    const command = { id: 'x', type: 'athlete.update', payload: {} };
+    expect(canRetryConflict({ id: 'x', command, result: { id: 'x', status: 'conflict' } })).toBe(true);
+    expect(canRetryConflict({ id: 'x', command, result: { id: 'x', status: 'rejected', code: 'LICENSE_LIMIT' } })).toBe(true);
+    expect(canRetryConflict({ id: 'x', command, result: { id: 'x', status: 'rejected', error: 'Нет доступа' } })).toBe(false);
   });
 });

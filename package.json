@@ -1,6 +1,6 @@
 {
   "name": "tkdapp",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {

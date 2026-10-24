@@ -10,9 +10,10 @@ import { Button, Chips, Empty, Field, Notice, Section, UiThemeProvider, blockSty
 type Props = { base: string; role: Role; collections: Collections; accent: string; onChanged: () => Promise<void> };
 type Form = { name: string; address: string; pointId: string; weekday: number; startsTime: string; duration: string };
 const emptyForm: Form = { name: '', address: '', pointId: '', weekday: 0, startsTime: '18:00', duration: '60' };
-const kindWord: Record<OrgKind, string> = { club: 'клуб', point: 'зал', group: 'группу', schedule: 'занятие' };
+// 0.8.5: a schedule slot is «время в расписании» (an «занятие» is a lesson that actually takes place).
+const kindWord: Record<OrgKind, string> = { club: 'клуб', point: 'зал', group: 'группу', schedule: 'время в расписании' };
 const childKind: Partial<Record<OrgKind, OrgKind>> = { club: 'point', point: 'group', group: 'schedule' };
-const addTitle: Record<OrgKind, string> = { club: '+ Клуб', point: '+ Зал', group: '+ Группа', schedule: '+ Занятие в расписание' };
+const addTitle: Record<OrgKind, string> = { club: '+ Клуб', point: '+ Зал', group: '+ Группа', schedule: '+ Время в расписании' };
 const weekdayItems = WEEKDAYS.map((name, index) => ({ value: String(index), label: name }));
 const nodeKey = (kind: OrgKind, id: unknown) => `${kind}-${asText(id)}`;
 const titleOf = (node: OrgNode) => node.kind === 'schedule' ? scheduleTitle(node.row) : entityName(node.row);
@@ -92,7 +93,7 @@ export function OrganizationSetup({ role, collections, accent, onChanged }: Prop
   function restore(node: OrgNode) {
     void run(async (base, token) => {
       await restoreEntity(base, token, node.kind, node.row.id);
-      return node.kind === 'schedule' ? 'Занятие снова в расписании.'
+      return node.kind === 'schedule' ? 'Время снова в расписании.'
         : `«${titleOf(node)}» возвращено из архива. Вложенные объекты остались в архиве — верните нужные отдельно.`;
     });
   }
@@ -101,7 +102,7 @@ export function OrganizationSetup({ role, collections, accent, onChanged }: Prop
     const problem = formError(kind);
     if (problem) { setError(problem); return; }
     if (kind === 'schedule' && (collections.schedules || []).some(s => sameId(s.groupId, parentId) && s.active !== false && Number(s.weekday) === form.weekday
-      && asText(s.startsTime).slice(0, 5) === form.startsTime.trim() && Number(s.durationMinutes) === Number(form.duration))) { setError('Такое занятие уже есть в расписании.'); return; }
+      && asText(s.startsTime).slice(0, 5) === form.startsTime.trim() && Number(s.durationMinutes) === Number(form.duration))) { setError('Такое время уже есть в расписании.'); return; }
     void run(async (base, token) => {
       if (kind === 'club') await createClub(base, token, form.name.trim());
       else if (kind === 'point') await createPoint(base, token, asText(parentId), form.name.trim(), form.address.trim());

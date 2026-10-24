@@ -17,7 +17,7 @@ export type UnassignedAthletesProps = {
   pending?: PendingAthlete[];
 };
 
-/** «Не распределены»: athletes without an active group (./placement); one tap «Назначить» opens the hall → group picker. */
+/** «Без группы» (0.8.5: was «Не распределены», now one name with the «Сегодня» counter): athletes without an active group (./placement); one tap «Назначить» opens the hall → group picker. */
 export function UnassignedAthletes({ collections, role, accent, onCommand, onOpenAthlete, onBack, pending = [] }: UnassignedAthletesProps) {
   const [search, setSearch] = useState(''); const [withoutHall, setWithoutHall] = useState(false); const [includeInactive, setIncludeInactive] = useState(false);
   const [target, setTarget] = useState<Entity | null>(null); const [notice, setNotice] = useState('');
@@ -44,7 +44,7 @@ export function UnassignedAthletes({ collections, role, accent, onCommand, onOpe
 
   return <View style={ui.screen}>
     <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
-      <ScreenHeader title="Не распределены" purpose="Спортсмены без группы: назначьте им зал и группу, чтобы тренер видел их в списке." onBack={onBack} />
+      <ScreenHeader title="Без группы" purpose="Спортсмены без группы: назначьте им зал и группу, чтобы тренер видел их в списке." onBack={onBack} />
       <TextInput accessibilityLabel="Поиск спортсмена" value={search} onChangeText={setSearch} placeholder="Поиск по фамилии или имени" placeholderTextColor="#8A99A6" style={[ui.input, { marginVertical: 8 }]} />
       <View style={ui.chips}>
         <Chip testID="unassigned-filter-all" label={`Все (${all.length})`} selected={!withoutHall} accent={accent} onPress={() => setWithoutHall(false)} />
