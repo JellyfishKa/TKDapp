@@ -36,7 +36,8 @@ export const chargeKindLabels: Record<string, string> = {
 };
 export const entryStatusLabels: Record<string, string> = {
   invited: 'Приглашён', guardian_confirmed: 'Родитель согласился', guardian_declined: 'Родитель отказался', verified: 'Заявка проверена',
-  confirmed: 'Участие подтверждено', waitlisted: 'В очереди', withdrawn: 'Снят с участия',
+  confirmed: 'Участие подтверждено', waitlisted: 'В очереди', withdrawn: 'Снят с заявки',
+  declined: 'Родитель отказался', cancelled: 'Заявка отменена', rejected: 'Заявка отклонена', queued: 'Ждёт отправки на сервер',
 };
 export const disciplineLabels: Record<string, string> = {
   tul: 'Туль', sparring: 'Спарринг', power: 'Сила удара', special_technique: 'Спецтехника', traditional_sparring: 'Традиционный спарринг', power_breaking: 'Силовое разбивание',

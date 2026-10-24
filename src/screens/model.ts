@@ -43,6 +43,7 @@ export function commandLabel(type: string): string {
     'event.update': 'Изменение турнира',
     'event.entry.create': 'Заявка спортсмена',
     'event.entry.verify': 'Проверка заявки',
+    'event.entry.withdraw': 'Снятие спортсмена с заявки',
     'event.entry.disciplines.set': 'Дисциплины и весовая категория в заявке',
     'event.performance.create': 'Новое выступление',
     'event.performance.result': 'Результат выступления',
@@ -74,6 +75,9 @@ export function entryStatusLabel(status: unknown): string {
     confirmed: 'Место подтверждено',
     waitlisted: 'В листе ожидания',
     declined: 'Родитель отказался',
+    guardian_declined: 'Родитель отказался',
+    withdrawn: 'Снят с заявки',
+    queued: 'Ждёт отправки на сервер',
     cancelled: 'Заявка отменена',
     rejected: 'Заявка отклонена',
   };

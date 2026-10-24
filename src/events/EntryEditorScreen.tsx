@@ -4,9 +4,9 @@ import { OnCommand, useCommandRunner } from '../athletes/athleteUi';
 import { completeness, currentGrade, fioOf, missingText, weightOf } from '../register/profileRules';
 import { foregroundOn } from '../theme';
 import { Entity, Role, asText, entityName, sameId } from '../types';
-import { Button, Chips, Empty, Field, Notice, ScreenHeader, Section, colors, date, radius, space, touch, type } from '../ui';
+import { Button, Chips, Empty, Field, Notice, ScreenHeader, Section, colors, confirmAction, date, radius, space, touch, type } from '../ui';
 import {
-  DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode, EntryCollections, EntryForm, buildDisciplinesSet, canEditApplication, deadlinePassed,
+  DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode, EntryCollections, EntryForm, buildDisciplinesSet, buildEntryWithdraw, canEditApplication, deadlinePassed,
   athleteClubIds, disciplinesBlockReason, entryFormOf, entryProblems, isLocalId, suggestForAthlete, weightOptions,
 } from './entryRules';
 
@@ -48,6 +48,14 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   async function save() {
     if (await run([buildDisciplinesSet(entry!, form, { role, event, options, athlete })])) setNotice('Сохранено на телефоне. Отправится на сервер, когда будет интернет.');
   }
+  const withdrawn = asText(entry.status) === 'withdrawn';
+  const withdraw = buildEntryWithdraw(collections, entry, { role, event });
+  function askWithdraw() {
+    if (busy) return;
+    if (!withdraw.ok) { setError(withdraw.error); return; }
+    confirmAction('Убрать из заявки?', `${name} пропадёт из заявки, листа жеребьёвки и «Результатов». Вернуть можно: снова добавьте спортсмена в заявку на вкладке «Турниры».`, 'Убрать',
+      () => void run([withdraw]).then(done => { if (done) onBack(); }));
+  }
 
   return <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
     <ScreenHeader title={name} purpose={event ? `Заявка на «${entityName(event)}»` : 'Заявка на турнир'} onBack={onBack} />
@@ -61,6 +69,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
     {blocked ? <Notice tone="warning" title={blocked} detail="До начала турнира дисциплины такого спортсмена не меняются." /> : null}
     {local ? <Notice tone="info" title="Заявка ещё не на сервере" detail="Дисциплины можно выбрать, когда заявка отправится. Обновите данные при интернете." /> : null}
     {entry.pendingSync === true ? <Notice tone="info" title="Изменения ждут отправки на сервер" /> : null}
+    {withdrawn ? <Notice tone="warning" title="Снят с заявки" detail="Спортсмена нет в заявке и листе жеребьёвки. Чтобы вернуть его, добавьте спортсмена в заявку на вкладке «Турниры»." /> : null}
 
     <Section title="Дисциплины" hint="Нажмите, чтобы выбрать или снять. Можно выбрать несколько.">
       <View style={s.wrap}>
@@ -98,8 +107,11 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
       : <Notice tone="success" title="Готово для листа жеребьёвки" />}
     {notice ? <Notice tone="success" title={notice} /> : null}
     {error ? <Notice tone="error" title={error} /> : null}
-    {editable ? <Button testID="entry-save" title={busy ? 'Сохраняем…' : 'Сохранить заявку'} large accent={accent} disabled={busy || local || !!blocked} onPress={() => void save()} /> : null}
+    {editable && !withdrawn ? <Button testID="entry-save" title={busy ? 'Сохраняем…' : 'Сохранить заявку'} large accent={accent} disabled={busy || local || !!blocked} onPress={() => void save()} /> : null}
     <Text style={s.help}>Сохранить можно и без интернета: заявка уйдёт на сервер позже.</Text>
+    {editable && !withdrawn && !local ? <Section title="Убрать из заявки" hint={withdraw.ok ? 'Если спортсмен не едет на турнир. Можно и без интернета.' : withdraw.error}>
+      <Button testID="entry-withdraw" title={busy ? 'Сохраняем…' : 'Убрать из заявки'} kind="danger" disabled={busy || !withdraw.ok} onPress={askWithdraw} />
+    </Section> : null}
   </ScrollView>;
 }
 

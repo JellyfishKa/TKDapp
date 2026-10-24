@@ -3,6 +3,7 @@ import { activeMemberships, athleteGroups, isFormerForCoach } from '../athletes/
 import { live } from '../archive';
 import { Collections, Entity, Role, Staff, asText, entityName, sameId } from '../types';
 import { athleteClubIds, entryBlockReason } from './entryRules';
+import { dateInputToIso } from '../ui/format';
 
 export const FEDERATION_EVENT_LABEL = 'Турнир федерации';
 
@@ -41,7 +42,9 @@ export function leaderAthleteClubIds(collections: Collections, athleteId: unknow
  */
 export function entryCandidates(collections: Collections, staff: Pick<Staff, 'role' | 'groupIds'> & { id?: unknown; clubIds?: unknown }, event: Entity | undefined): Entity[] {
   if (!event) return [];
-  const entered = new Set((collections.eventEntries || []).filter(entry => sameId(entry.eventId ?? entry.event_id, event.id)).map(entry => asText(entry.athleteId ?? entry.athlete_id)));
+  // 0.8.4: an athlete taken out of the application («Убрать из заявки») can be added again (the server revives the entry).
+  const entered = new Set((collections.eventEntries || []).filter(entry => sameId(entry.eventId ?? entry.event_id, event.id) && asText(entry.status) !== 'withdrawn')
+    .map(entry => asText(entry.athleteId ?? entry.athlete_id)));
   const active = (collections.athletes || []).filter(athlete => entryBlockReason(athlete) === null && !entered.has(asText(athlete.id)));
   // A coach's former athletes (names kept for attendance history) are refused by the server (canAccessEventAthlete).
   if (!isFederationEvent(event)) return staff.role === 'coach' ? active.filter(athlete => !isFormerForCoach(collections, athlete, staff.role)) : active;
@@ -126,4 +129,26 @@ export function sendClubChoice(input: { role: Role | string; event: Entity | und
   }
   if (input.applicationClubs.length) return pick(input.applicationClubs, input.applicationClubs.length > 1);
   return { options: [], clubId: input.ownClubs.length === 1 ? input.ownClubs[0].id : null, sheetClubId: null, needsChoice: false };
+}
+
+export type EventDatesResult = { ok: true; changes: { startsOn?: string; endsOn?: string } } | { ok: false; error: string };
+/**
+ * 0.8.4 dates of `event.update` from the form's «ДД.ММ.ГГГГ» inputs: the start is required, an empty end means a
+ * one-day tournament (end = start), the end is not before the start. Only changed dates are sent, so an edit of
+ * other fields never touches them.
+ */
+export function eventDatesUpdate(event: Entity, startInput: string, endInput: string): EventDatesResult {
+  const startsOn = dateInputToIso(startInput);
+  const endsOn = dateInputToIso(endInput);
+  // An event without dates (and both fields left empty) still saves its other fields.
+  if (!startsOn && !asText(startInput).trim() && !asText(endInput).trim() && !(event.startsOn ?? event.starts_on)) return { ok: true, changes: {} };
+  if (!startsOn) return { ok: false, error: 'Укажите дату начала турнира: ДД.ММ.ГГГГ, например 25.10.2026.' };
+  if (endsOn === null) return { ok: false, error: 'Проверьте дату окончания: ДД.ММ.ГГГГ, например 26.10.2026.' };
+  const end = endsOn || startsOn;
+  if (end < startsOn) return { ok: false, error: 'Турнир не может закончиться раньше, чем начался: проверьте даты.' };
+  const day = (value: unknown) => /^\d{4}-\d{2}-\d{2}/.exec(asText(value))?.[0] || '';
+  const changes: { startsOn?: string; endsOn?: string } = {};
+  if (startsOn !== day(event.startsOn ?? event.starts_on)) changes.startsOn = startsOn;
+  if (end !== day(event.endsOn ?? event.ends_on)) changes.endsOn = end;
+  return { ok: true, changes };
 }

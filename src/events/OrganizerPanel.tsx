@@ -9,6 +9,7 @@ import { withSession } from '../EventTools';
 import { downloadXlsx, shareXlsx } from '../reports';
 import { Collections, Entity, Role, Staff, asText, entityName, sameId } from '../types';
 import { canManageEvent, ownClubIds, sendClubChoice } from './federationEvents';
+import { ProtocolPanel } from './ProtocolPanel';
 import { Button, Chips, Notice, Section, colors, confirmAction, date, dateTime, space, type } from '../ui';
 import {
   MappingReport, TEMPLATE_MAX_BYTES, athletesWord, TEMPLATE_MIME_TYPES, applicationClubs, applicationSentCommand, base64Bytes, buildApplicationMail, clubApplication,
@@ -176,6 +177,8 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
       {template || report ? <Button testID="application-template-reset" title={busy === 'reset' ? 'Возвращаем…' : 'Вернуть стандартный лист'} kind="quiet" icon="refresh" accent={accent}
         disabled={!!busy || notSynced} onPress={askReset} /> : null}
     </Section> : <Text style={s.help}>{`Образец организатора загружает администратор федерации. ${templateNote(template)}`}</Text>}
+    {manage ? <ProtocolPanel event={event} accent={accent} notSynced={notSynced} onChanged={onChanged} />
+      : <Text style={s.help}>Протокол организатора загружает администратор федерации.</Text>}
     {notice ? <Notice tone="success" title={notice} /> : null}
     {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
   </>;

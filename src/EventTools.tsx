@@ -6,7 +6,7 @@ import { shareXlsx } from './reports';
 import { defaultReportYear, PeriodKind } from './reportYears';
 import { Entity, asText } from './types';
 import { foregroundOn } from './theme';
-import { EVENT_DESCRIPTION_MAX, EVENT_LOCATION_MAX, EVENT_ORGANIZER_MAX } from './events/federationEvents';
+import { EVENT_DESCRIPTION_MAX, EVENT_LOCATION_MAX, EVENT_ORGANIZER_MAX, eventDatesUpdate } from './events/federationEvents';
 import { checkOrganizerEmails } from './events/sendRules';
 import { FEATURE_OFF_TEXT, featureOn } from './license';
 import { useLicense } from './licenseContext';
@@ -16,7 +16,9 @@ type EventUpdate = { eventId: string | number; title: string; location: string; 
   /** Draw-sheet header (0.4.0); sent only by federation administrators. */
   region?: string | null; department?: string | null; drawSheetTitle?: string | null;
   /** «Отправить организатору» (0.5.0); sent by club leaders and federation administrators. */
-  organizerEmail?: string | null; organizerEmailCc?: string | null };
+  organizerEmail?: string | null; organizerEmailCc?: string | null;
+  /** 0.8.4: tournament dates (YYYY-MM-DD), sent only when changed. */
+  startsOn?: string; endsOn?: string };
 
 /** Runs a REST call with the saved session; on 401 renews the token once and repeats it. */
 export async function withSession<T>(call: (base: string, token: string) => Promise<T>): Promise<T> {
@@ -45,6 +47,8 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   const [organizer, setOrganizer] = useState('');
   const [description, setDescription] = useState('');
   const [deadline, setDeadline] = useState('');
+  const [startsOn, setStartsOn] = useState('');
+  const [endsOn, setEndsOn] = useState('');
   const [paymentRequired, setPaymentRequired] = useState(false);
   const [region, setRegion] = useState('');
   const [department, setDepartment] = useState('');
@@ -59,6 +63,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
     setDescription(asText(event.description));
     setOrganizerEmail(asText(event.organizerEmail ?? event.organizer_email)); setOrganizerEmailCc(asText(event.organizerEmailCc ?? event.organizer_email_cc));
     setDeadline(isoToDateInput(event.registrationDeadline));
+    setStartsOn(isoToDateInput(event.startsOn ?? event.starts_on)); setEndsOn(isoToDateInput(event.endsOn ?? event.ends_on));
     setPaymentRequired(event.paymentRequired === true);
   }, [event.id, event.version]);
   async function save() {
@@ -69,9 +74,12 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
     if (location.trim().length > EVENT_LOCATION_MAX || organizer.trim().length > EVENT_ORGANIZER_MAX || description.trim().length > EVENT_DESCRIPTION_MAX) { setError('Слишком длинный текст: место и организатор — не больше 500 символов, описание — не больше 10000.'); return; }
     const emails = checkOrganizerEmails(organizerEmail, organizerEmailCc);
     if (canEditOrganizerEmail && !emails.ok) { setError('Проверьте почту организатора.'); return; }
+    const dates = eventDatesUpdate(event, startsOn, endsOn);
+    if (!dates.ok) { setError(dates.error); return; }
     setBusy(true); setError('');
     try {
       await onUpdate({ eventId: event.id, title: title.trim(), location: location.trim(), organizer: organizer.trim(), description: description.trim(), registrationDeadline: deadlineDay || null, paymentRequired,
+        ...dates.changes,
         ...(isAdmin ? { region: region.trim() || null, department: department.trim() || null, drawSheetTitle: drawSheetTitle.trim() || null } : {}),
         ...(canEditOrganizerEmail && emails.ok ? { organizerEmail: emails.organizerEmail, organizerEmailCc: emails.organizerEmailCc } : {}) });
       setEditing(false);
@@ -90,11 +98,15 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   const emailCheck = checkOrganizerEmails(organizerEmail, organizerEmailCc);
   // 0.8.0: Excel files are a feature of the individual tariff.
   const excelOn = featureOn(useLicense().license, 'excelReports');
-  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><Section title="Турнир: сведения и файлы" hint="Здесь можно поправить название, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
+  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><Section title="Турнир: сведения и файлы" hint="Здесь можно поправить название, даты, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
     {canEdit ? <Button title={editing ? 'Скрыть сведения' : 'Изменить сведения о турнире'} kind="outline" disabled={busy} onPress={() => setEditing(!editing)} />
       : <Text style={s.help}>Это турнир федерации: сведения о нём меняет администратор федерации.</Text>}
     {editing && canEdit ? <>
       <Field label="Название" value={title} onChangeText={setTitle} />
+      <Field testID="event-starts-on" label="Дата начала" value={startsOn} onChangeText={text => setStartsOn(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="25.10.2026"
+        error={startsOn.trim() && !dateInputToIso(startsOn) ? dateInputError : undefined} hint="Результаты на турнире можно отмечать с этого дня." />
+      <Field testID="event-ends-on" label="Дата окончания" value={endsOn} onChangeText={text => setEndsOn(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="26.10.2026"
+        error={endsOn.trim() && dateInputToIso(endsOn) === null ? dateInputError : undefined} hint="Если турнир идёт один день, оставьте пустым." />
       <Field label="Место проведения" value={location} onChangeText={setLocation} maxLength={EVENT_LOCATION_MAX} />
       <Field label="Организатор" value={organizer} onChangeText={setOrganizer} maxLength={EVENT_ORGANIZER_MAX} />
       <Field label="Принимаем заявки до" value={deadline} onChangeText={text => setDeadline(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="15.11.2026" error={deadline.trim() && dateInputToIso(deadline) === null ? dateInputError : undefined} hint="День.месяц.год, например 15.11.2026. Если срока нет, оставьте пустым." />

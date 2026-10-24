@@ -3,8 +3,8 @@ import { projectPending } from '../offlineQueue';
 import { commandLabel } from '../screens/model';
 import type { Collections, Command } from '../types';
 import {
-  PLACES, PLACE_LABELS, athleteResults, buildResultCommand, clubMedalTable, countMedals, medalLine, medalOf, placeOf, projectResult, resultOf,
-  resultRows, resultsOpen, resultsPath, totalMedals,
+  MAIN_STAGES, STAGES, athleteResults, buildResultCommand, clubMedalTable, countMedals, markingProgress, medalLine, medalOf, myAthleteIds, outcomeLabel, outcomeOf,
+  outcomePayload, projectResult, resultOf, resultRows, resultsOpen, resultsPath, scopeRows, sortForMarking, totalMedals,
 } from './resultRules';
 
 // Demo data only.
@@ -43,9 +43,11 @@ const entry15 = base.eventEntries![0];
 const command = (type: string, payload: Record<string, unknown>, id = 'c1'): Command => ({ id, type, payload });
 
 describe('rules', () => {
-  it('picker: 1/2/3 and «участие» with Russian labels and command names', () => {
-    expect(PLACES).toEqual([1, 2, 3, 0]);
-    expect(PLACES.map(place => PLACE_LABELS[place])).toEqual(['1 место', '2 место', '3 место', 'Участие']);
+  it('picker: places, rounds, «участие» and «не выступал» with Russian labels and command names', () => {
+    expect(STAGES).toEqual(['1/4', '1/8', '1/16', '1/32', '1/64']);
+    expect(MAIN_STAGES).toEqual(['1/4', '1/8', '1/16', '1/32']);
+    expect((['1', '2', '3', '1/8', 'participation', 'dns'] as const).map(outcome => outcomeLabel(outcome))).toEqual(['1 место', '2 место', '3 место', 'Выбыл в 1/8', 'Участие', 'Не выступал']);
+    expect([outcomeLabel('1/4', 'f'), outcomeLabel('dns', 'f'), outcomeLabel('3', 'f')]).toEqual(['Выбыла в 1/4', 'Не выступала', '3 место']);
     expect(commandLabel('event.result.set')).toBe('Результат турнира');
     expect(commandLabel('event.result.clear')).toBe('Отмена результата турнира');
     expect(resultsPath(7)).toBe('/api/mobile/events/7/results.xlsx');
@@ -56,22 +58,24 @@ describe('rules', () => {
     expect(resultsOpen({ ...event, type: 'camp' }, during)).toBe(false);
     expect(resultsOpen(undefined, during)).toBe(false);
   });
-  it('place of a stored result: 1/2/3, «участие» for no or a lower place, null when not recorded', () => {
-    expect([{ id: 1, placing: 1 }, { id: 2, placing: 3 }, { id: 3, placing: null }, { id: 4, placing: 5 }].map(placeOf)).toEqual([1, 3, 0, 0]);
-    expect(placeOf(undefined)).toBeNull();
+  it('outcome of a stored result: 1/2/3, stage, «участие» for no or a lower place, null when not recorded', () => {
+    expect([{ id: 1, placing: 1 }, { id: 2, placing: 3 }, { id: 3, placing: null }, { id: 4, placing: 5 }].map(outcomeOf)).toEqual(['1', '3', 'participation', 'participation']);
+    expect([{ id: 5, placing: null, stage: '1/8' }, { id: 6, placing: null, stage: 'dns' }, { id: 7, placing: 2, stage: '1/8' }, { id: 8, placing: null, stage: '1/3' }].map(outcomeOf))
+      .toEqual(['1/8', 'dns', '2', 'participation']);
+    expect(outcomeOf(undefined)).toBeNull();
   });
   it('builds set for a new place, null placing for «участие», clear for the same place again', () => {
     const ctx = { role: 'coach', event, now: during };
-    expect(buildResultCommand(base, entry15, 'tul', 3, ctx)).toEqual({ ok: true, type: 'event.result.set', payload: { entryId: 15, discipline: 'tul', placing: 3 } });
-    expect(buildResultCommand(base, entry15, 'tul', 0, ctx)).toEqual({ ok: true, type: 'event.result.set', payload: { entryId: 15, discipline: 'tul', placing: null } });
-    expect(buildResultCommand(base, entry15, 'sparring', 1, ctx)).toEqual({ ok: true, type: 'event.result.clear', payload: { entryId: 15, discipline: 'sparring' } });
-    expect(buildResultCommand(base, entry15, 'sparring', 2, ctx)).toMatchObject({ ok: true, type: 'event.result.set', payload: { placing: 2 } });
+    expect(buildResultCommand(base, entry15, 'tul', '3', ctx)).toEqual({ ok: true, type: 'event.result.set', payload: { entryId: 15, discipline: 'tul', placing: 3, stage: null } });
+    expect(buildResultCommand(base, entry15, 'tul', 'participation', ctx)).toEqual({ ok: true, type: 'event.result.set', payload: { entryId: 15, discipline: 'tul', placing: null, stage: null } });
+    expect(buildResultCommand(base, entry15, 'sparring', '1', ctx)).toEqual({ ok: true, type: 'event.result.clear', payload: { entryId: 15, discipline: 'sparring' } });
+    expect(buildResultCommand(base, entry15, 'sparring', '2', ctx)).toMatchObject({ ok: true, type: 'event.result.set', payload: { placing: 2, stage: null } });
   });
   it('refuses before the first day, for an unsent entry and for a discipline not in the application', () => {
-    expect(buildResultCommand(base, entry15, 'tul', 1, { role: 'federation_admin', event, now: before })).toEqual({ ok: false, error: 'Результаты можно записать с первого дня турнира.' });
-    expect(buildResultCommand(base, { ...entry15, id: 'local:x' }, 'tul', 1, { role: 'coach', event, now: during }).ok).toBe(false);
-    expect(buildResultCommand(base, entry15, 'power', 1, { role: 'coach', event, now: during })).toEqual({ ok: false, error: 'Спортсмен не заявлен в этой дисциплине.' });
-    expect(buildResultCommand(base, entry15, 'boxing', 1, { role: 'coach', event, now: during }).ok).toBe(false);
+    expect(buildResultCommand(base, entry15, 'tul', '1', { role: 'federation_admin', event, now: before })).toEqual({ ok: false, error: 'Результаты можно записать с первого дня турнира.' });
+    expect(buildResultCommand(base, { ...entry15, id: 'local:x' }, 'tul', '1', { role: 'coach', event, now: during }).ok).toBe(false);
+    expect(buildResultCommand(base, entry15, 'power', '1', { role: 'coach', event, now: during })).toEqual({ ok: false, error: 'Спортсмен не заявлен в этой дисциплине.' });
+    expect(buildResultCommand(base, entry15, 'boxing', '1', { role: 'coach', event, now: during }).ok).toBe(false);
   });
 });
 
@@ -83,7 +87,7 @@ describe('medal math', () => {
   });
   it('rows of the tournament: active entries by name with registered disciplines in sheet order and their results', () => {
     const rows = resultRows(base, 7);
-    expect(rows.map(row => [row.name, row.clubId, row.lines.map(line => `${line.label}:${line.place}`)])).toEqual([
+    expect(rows.map(row => [row.name, row.clubId, row.lines.map(line => `${line.label}:${line.outcome}`)])).toEqual([
       ['Пробная Анна Сергеевна', '2', ['Туль:2']],
       ['Тестов Пётр Иванович', '1', ['Масоги:1', 'Туль:null']],
     ]);

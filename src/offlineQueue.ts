@@ -156,6 +156,11 @@ export function projectPending(collections: Collections, commands: Command[], lo
       const resolved = resolveReferences(command, lookup);
       const entry: Entity = { ...(resolved || command).payload, id: localIdFor(command.id), status: 'queued', pendingSync: true };
       projected.eventEntries = [...(projected.eventEntries || []), entry];
+    } else if (command.type === 'event.entry.withdraw') {
+      // 0.8.4: «Убрать из заявки» — the entry leaves the application, draw sheet and results at once.
+      const entryId = command.payload.entryId ?? command.entityId;
+      if (entryId == null) continue;
+      projected.eventEntries = (projected.eventEntries || []).map(entry => sameId(entry.id, entryId) ? { ...entry, status: 'withdrawn', pendingSync: true } : entry);
     } else if (command.type === 'event.entry.disciplines.set') {
       // Replaces the entry's discipline set at once (application list, draw-sheet checks); the snapshot replaces it after sync.
       const entryId = command.payload.entryId ?? command.entityId;

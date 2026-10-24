@@ -206,3 +206,14 @@ export async function uploadDrawSheetTemplate(base: string, token: string, event
 export async function deleteDrawSheetTemplate(base: string, token: string, eventId: string | number): Promise<unknown> {
   return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/draw-sheet/template`, token, undefined, 'DELETE');
 }
+/** Organizer's protocol (0.8.4): the HTML protocol from the organizer's program; the server matches it with the application. */
+export async function uploadProtocol(base: string, token: string, eventId: string | number, file: { filename: string; base64: string }): Promise<unknown> {
+  return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/protocol`, token, file, 'POST', SLOW_REQUEST_TIMEOUT_MS);
+}
+export async function deleteProtocol(base: string, token: string, eventId: string | number): Promise<unknown> {
+  return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/protocol`, token, undefined, 'DELETE');
+}
+/** «Проверка протокола»: `{ protocol, placements, problems }` (read through normalizeProtocolCheck). */
+export async function protocolCheck(base: string, token: string, eventId: string | number): Promise<unknown> {
+  return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/protocol/check`, token, undefined, 'GET', SLOW_REQUEST_TIMEOUT_MS);
+}

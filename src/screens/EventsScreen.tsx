@@ -39,7 +39,8 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
   const selectedEventEntity = competitions.find(c => id(c) === selectedCompetition) || competitions[0];
   const selectedCampEntity = camps.find(c => id(c) === selectedCamp) || camps[0];
   const campEntries = applications.filter(a => selectedCampEntity && sameId(a.eventId, selectedCampEntity.id));
-  const eventApplications = applications.filter(a => selectedEventEntity && sameId(a.eventId, selectedEventEntity.id));
+  // 0.8.4: an entry taken out of the application («Снят с заявки») is not shown anywhere on the tournament.
+  const eventApplications = applications.filter(a => selectedEventEntity && sameId(a.eventId, selectedEventEntity.id) && a.status !== 'withdrawn');
   const activeApplications = eventApplications.filter(a => {
     if (a.status !== 'verified') return false;
     if (!selectedEventEntity?.paymentRequired) return true;
@@ -47,6 +48,7 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
     return entryCharges.length > 0 && entryCharges.every(c => Number(c.paidKopecks || 0) >= Number(c.amountKopecks || 0));
   });
   const waiting = eventApplications.filter(a => a.status !== 'verified');
+  const resultsStarted = resultsOpen(selectedEventEntity);
   const athleteName = (athleteId: unknown) => { const athlete = athletes.find(s => sameId(s.id, athleteId)); return athlete ? entityName(athlete) : `Спортсмен № ${asText(athleteId)}`; };
 
   return <View>
@@ -62,13 +64,18 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
       <Text accessibilityRole="header" style={s.eventTitle}>{entityName(selectedEventEntity)}</Text>
       {eventOwnerLine(collections, selectedEventEntity) ? <Text testID="event-owner" style={blockStyles.help}>{eventOwnerLine(collections, selectedEventEntity)}</Text> : null}
       <ApplicationSize eventId={selectedEventEntity.id} />
+      {/* 0.8.4: «Результаты» is always there (read-only before the start); from the first day it is the main button, on top. */}
+      {resultsStarted ? <Button testID="results-open" title="Результаты: отметить места" icon="check" large accessibilityHint="Места спортсменов по дисциплинам, медали и файл с результатами"
+        onPress={() => nav.navigate({ name: 'results', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} /> : null}
       <Text style={blockStyles.help}>Путь заявки: родитель подтверждает участие, затем тренер проверяет заявку.</Text>
-      <Button testID={`application-open-${id(selectedEventEntity)}`} title="Заявка и лист жеребьёвки" icon="report" accessibilityHint="Дисциплины, весовые категории, проверка и файл для судей"
+      <Button testID={`application-open-${id(selectedEventEntity)}`} title="Заявка и лист жеребьёвки" icon="report" kind={resultsStarted ? 'outline' : 'solid'} accessibilityHint="Дисциплины, весовые категории, проверка и файл для судей"
         onPress={() => nav.navigate({ name: 'application', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} />
       {data.staff.role === 'federation_admin' ? <Button testID="federation-application-open" title="Общая заявка федерации" icon="send" kind="outline" accessibilityHint="Все клубы, общий лист жеребьёвки и отправка организатору"
         onPress={() => nav.navigate({ name: 'federationApplication', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} /> : null}
-      {resultsOpen(selectedEventEntity) ? <Button testID="results-open" title="Результаты" icon="check" kind="outline" accessibilityHint="Места спортсменов по дисциплинам, медали и файл с результатами"
+      {!resultsStarted ? <Button testID="results-open" title="Результаты" icon="check" kind="outline"
+        accessibilityHint={selectedEventEntity.startsOn ? `Отмечать места можно с ${date(selectedEventEntity.startsOn)}. Сейчас — список спортсменов и категории.` : 'Места спортсменов по дисциплинам'}
         onPress={() => nav.navigate({ name: 'results', eventId: selectedEventEntity.id })} style={{ marginTop: space.s }} /> : null}
+      {!resultsStarted && selectedEventEntity.startsOn ? <Text style={blockStyles.help}>{`Места отмечаются в «Результатах» с ${date(selectedEventEntity.startsOn)}.`}</Text> : null}
 
       <Section title="Ждут ответа или проверки" count={waiting.length}>
         {waiting.length ? waiting.map(a => <View key={id(a)} style={s.entry}>

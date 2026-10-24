@@ -198,6 +198,21 @@ export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { r
   return { ok: true, type: 'event.entry.disciplines.set', payload: { entryId: entry.id, disciplines, judge: form.judge }, entity: entry };
 }
 
+/**
+ * «Убрать из заявки» (0.8.4): `event.entry.withdraw` { entryId } with the entry's version (status → 'withdrawn').
+ * Coaches and leaders until the deadline, the administrator always; never once the entry has results (the server
+ * refuses it too). Adding the athlete again with event.entry.create brings the entry back.
+ */
+export function buildEntryWithdraw(collections: Collections, entry: Entity, context: { role: Role | string; event?: Entity; now?: Date }): CommandDraft {
+  if (asText(entry.status) === 'withdrawn') return { ok: false, error: 'Спортсмен уже снят с заявки.' };
+  if (isLocalId(entry.id)) return { ok: false, error: 'Заявка ещё не отправлена на сервер. Обновите данные при интернете и попробуйте снова.' };
+  if (!canEditApplication(context.role, context.event, context.now)) return { ok: false, error: 'Срок подачи заявок истёк. Убрать спортсмена из заявки может только администратор федерации.' };
+  if ((collections.performances || []).some(row => sameId(row.entryId ?? row.entry_id, entry.id))) {
+    return { ok: false, error: 'У спортсмена уже есть результаты на этом турнире. Сначала отмените их в «Результатах».' };
+  }
+  return { ok: true, type: 'event.entry.withdraw', payload: { entryId: entry.id }, entity: entry };
+}
+
 // ---- server check (GET /api/mobile/events/:eventId/draw-sheet/check) ----
 export type DrawSheetCheckRow = { entryId: string; athleteId: string; fullName: string; problems: string[] };
 /** `eventProblems`: header problems of the sheet (venue, region, too many rows); optional in the contract. */

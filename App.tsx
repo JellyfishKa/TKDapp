@@ -448,7 +448,7 @@ function AppContent() {
         staff={data.staff} onCommand={add} onBack={nav.back} onOpenClub={clubId => nav.navigate({ name: 'application', eventId: route.eventId, clubId })} />;
       case 'entryEditor': return <EntryEditorScreen key={String(route.entryId)} entryId={route.entryId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
         onOpenProfile={athleteId => nav.navigate({ name: 'athleteProfile', athleteId })} />;
-      case 'results': return <ResultsScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back} />;
+      case 'results': return <ResultsScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} role={data.staff.role} staff={data.staff} accent={accent} onCommand={add} onBack={nav.back} />;
       case 'appVersionAdmin': return <AppVersionAdmin base={server} onBack={nav.back} />;
       case 'daysOff': return <DaysOffScreen collections={data.collections} role={data.staff.role} onCommand={add} onBack={nav.back} />;
       case 'license': return <LicenseScreen license={data.license || null} onBack={nav.back} />;

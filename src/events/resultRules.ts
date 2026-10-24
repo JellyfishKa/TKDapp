@@ -1,17 +1,24 @@
-import { Collections, Command, Entity, Role, asText, entityName, sameId } from '../types';
-import { fioOf } from '../register/profileRules';
+import { Collections, Command, Entity, Role, Staff, asText, entityName, sameId } from '../types';
+import { Sex, fioOf, sexFromPatronymic, sexOf } from '../register/profileRules';
 import { disciplineLabel } from '../ui/format';
 import { DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode, EntryCollections, applicationEntries, athleteClubIds, entryDisciplines, isDiscipline, isLocalId } from './entryRules';
 import { NO_CLUB } from './sendRules';
+import { protocolPlacementsOf } from './protocolRules';
 
 // Tournament results (0.7.0): one result per entry and discipline of the application — 1, 2, 3 place or «участие»
 // (took part, no medal). Offline commands event.result.set {entryId, discipline, placing|null, note?} and
 // event.result.clear {entryId, discipline}; the server (services/eventResults.js) applies the same rules.
+// 0.8.4: `stage` — the round the athlete was knocked out in (1/64 … 1/4) or 'dns' («не выступал»); a place clears it.
 
-/** Picker values: 1/2/3 = place, 0 = «участие» (placing null on the server). */
-export const PLACES = [1, 2, 3, 0] as const;
-export type Place = typeof PLACES[number];
-export const PLACE_LABELS: Record<Place, string> = { 1: '1 место', 2: '2 место', 3: '3 место', 0: 'Участие' };
+/** Rounds of «Выбыл в:», largest first; 1/64 sits under «ещё». */
+export const STAGES = ['1/4', '1/8', '1/16', '1/32', '1/64'] as const;
+export type Stage = typeof STAGES[number];
+export const MAIN_STAGES: readonly Stage[] = ['1/4', '1/8', '1/16', '1/32'];
+export const isStage = (value: unknown): value is Stage => (STAGES as readonly unknown[]).includes(value);
+/** Picker values: a place, the round of elimination, «участие» (no stage) and «не выступал» (stage 'dns'). */
+export type Outcome = '1' | '2' | '3' | Stage | 'participation' | 'dns';
+export const MEDAL_OUTCOMES = ['1', '2', '3'] as const;
+export const MEDAL_ICONS: Record<'1' | '2' | '3', string> = { 1: '🥇', 2: '🥈', 3: '🥉' };
 
 export type Medals = { gold: number; silver: number; bronze: number; participation: number };
 export const NO_MEDALS: Medals = Object.freeze({ gold: 0, silver: 0, bronze: 0, participation: 0 });
@@ -35,16 +42,32 @@ export function resultOf(collections: Collections, entryId: unknown, discipline:
     .sort((a, b) => Number(isLocalId(a.id)) - Number(isLocalId(b.id)) || Number(a.id) - Number(b.id))[0];
 }
 
-/** Picker value of a stored result: 1/2/3, 0 for «участие» (no place or a lower place), null when nothing is recorded. */
-export function placeOf(row: Entity | undefined): Place | null {
+/** Picker value of a stored result: a place 1/2/3, the stage, «участие» (no place or a lower place), null when nothing is recorded. */
+export function outcomeOf(row: Entity | undefined): Outcome | null {
   if (!row) return null;
   const placing = placingOf(row);
-  return placing === 1 || placing === 2 || placing === 3 ? placing : 0;
+  if (placing === 1 || placing === 2 || placing === 3) return String(placing) as Outcome;
+  const stage = asText(row.stage);
+  return stage === 'dns' || isStage(stage) ? stage : 'participation';
 }
 
-export function placeLabel(row: Entity | undefined): string {
-  const placing = placingOf(row);
-  return placing ? `${placing} место` : 'Участие';
+/** The outcome as a sentence: «3 место», «Выбыл в 1/8», «Участие», «Не выступал» (feminine forms for 'f'). */
+export function outcomeLabel(outcome: Outcome, sex?: Sex | null): string {
+  const female = sex === 'f';
+  if (outcome === '1' || outcome === '2' || outcome === '3') return `${outcome} место`;
+  if (outcome === 'participation') return 'Участие';
+  if (outcome === 'dns') return female ? 'Не выступала' : 'Не выступал';
+  return `${female ? 'Выбыла' : 'Выбыл'} в ${outcome}`;
+}
+
+export function placeLabel(row: Entity | undefined, sex?: Sex | null): string {
+  return outcomeLabel(outcomeOf(row) ?? 'participation', sex);
+}
+
+/** Server payload of an outcome: a place clears the stage; «участие» = no place and no stage. */
+export function outcomePayload(outcome: Outcome): { placing: 1 | 2 | 3 | null; stage: Stage | 'dns' | null } {
+  if (outcome === '1' || outcome === '2' || outcome === '3') return { placing: Number(outcome) as 1 | 2 | 3, stage: null };
+  return { placing: null, stage: outcome === 'participation' ? null : outcome };
 }
 
 export function medalOf(placing: unknown): keyof Medals {
@@ -52,15 +75,21 @@ export function medalOf(placing: unknown): keyof Medals {
   return value === 1 ? 'gold' : value === 2 ? 'silver' : value === 3 ? 'bronze' : 'participation';
 }
 
-/** Counts every recorded result once: a medal for 1/2/3, «участие» otherwise. */
+/** Counts every recorded result once: a medal for 1/2/3, «участие» otherwise; «не выступал» is not counted. */
 export function countMedals(results: readonly Entity[]): Medals {
   const medals = { ...NO_MEDALS };
-  for (const row of results) medals[medalOf(row.placing)] += 1;
+  for (const row of results) if (outcomeOf(row) !== 'dns') medals[medalOf(row.placing)] += 1;
   return medals;
 }
 
-export type ResultLine = { discipline: DisciplineCode; label: string; result?: Entity; place: Place | null };
-export type ResultRow = { entry: Entity; name: string; clubId: string; lines: ResultLine[]; results: Entity[]; pending: boolean };
+export type ResultLine = { discipline: DisciplineCode; label: string; result?: Entity; outcome: Outcome | null;
+  /** 0.8.4: the athlete's category from the organizer's protocol (`protocolPlacements`), when uploaded. */
+  placement?: Entity;
+  /** Every protocol category of the discipline (a preliminary group and the final are separate categories). */
+  placements?: Entity[] };
+export type ResultRow = { entry: Entity; athleteId: string; name: string; sex: Sex | null; clubId: string; lines: ResultLine[]; results: Entity[]; pending: boolean;
+  /** Lines with an outcome; `done` = every line has one (rows without disciplines are never «to mark»). */
+  marked: number; done: boolean };
 
 /** Entries of the tournament on the phone (already the staff member's scope) with their disciplines and results, by name. */
 export function resultRows(collections: EntryCollections, eventId: unknown): ResultRow[] {
@@ -74,15 +103,59 @@ export function resultRows(collections: EntryCollections, eventId: unknown): Res
     const codes = DISCIPLINES.filter(code => registered.includes(code) || recorded.includes(code));
     const lines = codes.map(discipline => {
       const result = resultOf(collections, entry.id, discipline);
-      return { discipline, label: DISCIPLINE_LABELS[discipline], result, place: placeOf(result) };
+      const placements = protocolPlacementsOf(collections, entry.id, discipline);
+      return { discipline, label: DISCIPLINE_LABELS[discipline], result, outcome: outcomeOf(result), placement: placements[0], placements };
     });
     const results = lines.flatMap(line => line.result ? [line.result] : []);
     return {
-      entry, name: athlete ? fioOf(athlete) || entityName(athlete) : `Спортсмен № ${asText(athleteId)}`,
+      entry, athleteId: asText(athleteId), name: athlete ? fioOf(athlete) || entityName(athlete) : `Спортсмен № ${asText(athleteId)}`,
+      sex: athlete ? sexOf(athlete) ?? sexFromPatronymic(asText(athlete.patronymic)) : null,
       clubId: athleteClubIds(collections, athleteId)[0] || NO_CLUB, lines, results,
       pending: results.some(row => row.pendingSync === true),
+      marked: lines.filter(line => line.outcome !== null).length, done: lines.length > 0 && lines.every(line => line.outcome !== null),
     };
   }).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+}
+
+/**
+ * Athletes of the coach's groups («Мои спортсмены»): the groups granted to the staff member (profile `groupIds` and
+ * `staffGrants`, as entryCandidates does) with an active membership.
+ */
+export function myAthleteIds(collections: Collections, staff: Pick<Staff, 'groupIds'> & { id?: unknown }): Set<string> {
+  const groups = new Set([
+    ...(staff.groupIds || []).map(asText),
+    ...(collections.staffGrants || []).filter(grant => staff.id != null && sameId(grant.staffId ?? grant.staff_id, staff.id) && (grant.groupId ?? grant.group_id) != null)
+      .map(grant => asText(grant.groupId ?? grant.group_id)),
+  ]);
+  const ids = new Set<string>();
+  for (const membership of collections.memberships || []) {
+    if (membership.active !== false && groups.has(asText(membership.groupId ?? membership.group_id))) {
+      ids.add(asText(membership.athleteId ?? membership.athlete_id));
+    }
+  }
+  return ids;
+}
+
+export type ResultsScope = 'mine' | 'all';
+/** «Мои / Все»: only the coach's athletes for 'mine'. */
+export function scopeRows(rows: readonly ResultRow[], scope: ResultsScope, mine: ReadonlySet<string>): ResultRow[] {
+  return scope === 'all' ? [...rows] : rows.filter(row => mine.has(row.athleteId));
+}
+
+/**
+ * Marking order: athletes still to mark first, then by name. `doneOf` lets the screen keep the order it opened
+ * with, so a card does not jump away from under the finger right after a tap.
+ */
+export function sortForMarking(rows: readonly ResultRow[], doneOf: (row: ResultRow) => boolean = row => row.done): ResultRow[] {
+  const todo = (row: ResultRow) => row.lines.length > 0 && !doneOf(row);
+  return [...rows].sort((a, b) => Number(todo(b)) - Number(todo(a)) || a.name.localeCompare(b.name, 'ru'));
+}
+
+/** «Отмечено 5 из 15»: athletes with every discipline marked, of those with disciplines. */
+export function markingProgress(rows: readonly ResultRow[]): { marked: number; total: number; text: string } {
+  const counted = rows.filter(row => row.lines.length > 0);
+  const marked = counted.filter(row => row.done).length;
+  return { marked, total: counted.length, text: `Отмечено ${marked} из ${counted.length}` };
 }
 
 export function totalMedals(rows: readonly ResultRow[]): Medals {
@@ -114,20 +187,20 @@ export function medalLine(medals: Medals): string {
 
 export type ResultDraft = { ok: true; type: 'event.result.set' | 'event.result.clear'; payload: Record<string, unknown> } | { ok: false; error: string };
 /**
- * The command for a tap on the picker: the chosen place (0 = «участие», placing null); a tap on the place already
- * chosen clears the result. Refused before the tournament's first day, for an entry not yet sent to the server and
+ * The command for a tap on the picker: the chosen outcome (placing + stage); a tap on the outcome already chosen
+ * clears the result. Refused before the tournament's first day, for an entry not yet sent to the server and
  * for a discipline the entry is not registered in.
  */
-export function buildResultCommand(collections: EntryCollections, entry: Entity, discipline: string, place: Place, context: { role: Role | string; event?: Entity; now?: Date }): ResultDraft {
+export function buildResultCommand(collections: EntryCollections, entry: Entity, discipline: string, outcome: Outcome, context: { role: Role | string; event?: Entity; now?: Date }): ResultDraft {
   if (!resultsOpen(context.event, context.now)) return { ok: false, error: 'Результаты можно записать с первого дня турнира.' };
   if (isLocalId(entry.id)) return { ok: false, error: 'Заявка ещё не отправлена на сервер. Дождитесь отправки и повторите.' };
   if (!isDiscipline(discipline)) return { ok: false, error: 'Неизвестная дисциплина.' };
   const current = resultOf(collections, entry.id, discipline);
   const registered = entryDisciplines(collections, entry.id).some(item => item.discipline === discipline);
   const entryId = entry.id;
-  if (current && placeOf(current) === place) return { ok: true, type: 'event.result.clear', payload: { entryId, discipline } };
+  if (current && outcomeOf(current) === outcome) return { ok: true, type: 'event.result.clear', payload: { entryId, discipline } };
   if (!registered) return { ok: false, error: 'Спортсмен не заявлен в этой дисциплине.' };
-  return { ok: true, type: 'event.result.set', payload: { entryId, discipline, placing: place === 0 ? null : place } };
+  return { ok: true, type: 'event.result.set', payload: { entryId, discipline, ...outcomePayload(outcome) } };
 }
 
 /**
@@ -143,9 +216,11 @@ export function projectResult(collections: Collections, command: Command): Colle
   const existing = resultOf(collections, entryId, discipline);
   const entry = (collections.eventEntries || []).find(row => sameId(row.id, entryId));
   const placing = command.payload.placing == null || command.payload.placing === '' ? null : Number(command.payload.placing);
+  // A place clears the stage (as on the server); an unknown stage shows as «участие».
+  const stage = placing === null && (command.payload.stage === 'dns' || isStage(command.payload.stage)) ? command.payload.stage : null;
   const note = 'note' in command.payload ? { resultNote: command.payload.note === '' ? null : command.payload.note ?? null } : {};
   const row: Entity = {
-    ...existing, id: existing?.id ?? `local:${command.id}`, entryId, discipline, placing,
+    ...existing, id: existing?.id ?? `local:${command.id}`, entryId, discipline, placing, stage,
     eventId: existing?.eventId ?? entry?.eventId ?? entry?.event_id ?? null, athleteId: existing?.athleteId ?? entry?.athleteId ?? entry?.athlete_id ?? null,
     ...note, version: existing?.version ?? 0, pendingSync: true,
   };
@@ -155,6 +230,8 @@ export function projectResult(collections: Collections, command: Command): Colle
 export type AthleteResult = { key: string; eventTitle: string; startsOn: string; code: string; discipline: string; place: string; medal: keyof Medals; note: string; pending: boolean };
 /** «Результаты турниров» of the athlete card: every recorded result, latest tournament first. */
 export function athleteResults(collections: Collections, athleteId: unknown): AthleteResult[] {
+  const athlete = (collections.athletes || []).find(row => sameId(row.id, athleteId));
+  const sex = athlete ? sexOf(athlete) ?? sexFromPatronymic(asText(athlete.patronymic)) : null;
   const entries = (collections.eventEntries || []).filter(entry => sameId(entry.athleteId ?? entry.athlete_id, athleteId));
   return entries.flatMap(entry => {
     const eventId = entry.eventId ?? entry.event_id;
@@ -163,7 +240,7 @@ export function athleteResults(collections: Collections, athleteId: unknown): At
       key: asText(row.id), eventTitle: event ? entityName(event) : `Турнир № ${asText(eventId)}`,
       startsOn: dayOf(event?.startsOn ?? event?.starts_on), code: asText(row.discipline),
       discipline: isDiscipline(row.discipline) ? DISCIPLINE_LABELS[row.discipline] : disciplineLabel(row.discipline),
-      place: placeLabel(row), medal: medalOf(row.placing), note: asText(row.resultNote ?? row.result_note).trim(), pending: row.pendingSync === true,
+      place: placeLabel(row, sex), medal: medalOf(row.placing), note: asText(row.resultNote ?? row.result_note).trim(), pending: row.pendingSync === true,
     }));
   }).sort((a, b) => b.startsOn.localeCompare(a.startsOn) || a.eventTitle.localeCompare(b.eventTitle, 'ru')
     || order(a.code) - order(b.code));
