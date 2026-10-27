@@ -94,29 +94,42 @@ export function expectedMonthlyPrice(collections: Collections, athleteId: unknow
   return { amount: base - discount, base, discount };
 }
 
+/**
+ * The family discount the website gave this month's payment (base and discount written on the line), when our own
+ * charge does not already carry one: the website's price is what the parent was asked to pay, so it is the month's
+ * price, even when our family records would not discount it. The latest such line; null when there is none.
+ */
+export function websiteMonthDiscount(lines: Entity[], charges: Entity[]): { base: number; discount: number } | null {
+  if (charges.some(c => amountOf(c.discountKopecks) > 0)) return null;
+  const line = lines.filter(r => amountOf(r.discountKopecks) > 0 && amountOf(r.baseKopecks) > amountOf(r.discountKopecks)).at(-1);
+  return line ? { base: amountOf(line.baseKopecks), discount: amountOf(line.discountKopecks) } : null;
+}
+
 export function monthPayment(collections: Collections, athleteId: unknown, period: string): MonthPayment {
   const charges = monthlyCharges(collections, athleteId, period);
   const chargeIds = new Set(charges.map(c => asText(c.id)));
   const chargedPaid = charges.reduce((sum, c) => sum + amountOf(c.paidKopecks), 0);
+  const lines = monthlyReceipts(collections.paymentReceipts || [], monthKey(period), athleteId)
+    .filter(r => r.serviceCode == null || r.serviceCode === 'monthly_subscription');
   // Website lines linked to a charge are already in its paidKopecks; unlinked ones of the month count on top.
-  const website = monthlyReceipts(collections.paymentReceipts || [], monthKey(period), athleteId)
-    .filter(r => (r.serviceCode == null || r.serviceCode === 'monthly_subscription') && (r.chargeId == null || r.chargeId === ''))
-    .reduce((sum, r) => sum + amountOf(r.totalKopecks), 0);
+  const website = lines.filter(r => r.chargeId == null || r.chargeId === '').reduce((sum, r) => sum + amountOf(r.totalKopecks), 0);
+  const site = websiteMonthDiscount(lines, charges);
   const settlements = collections.settlements || [];
   const pendingUnlinked = settlements.filter(s => s.pendingSync && s.voided !== true && (s.chargeId == null || s.chargeId === '')
     && sameId(s.athleteId, athleteId) && periodOf(s.periodStart) === monthKey(period)).reduce((sum, s) => sum + amountOf(s.amountKopecks), 0);
   const pending = settlements.some(s => s.pendingSync && (chargeIds.has(asText(s.chargeId))
     || ((s.chargeId == null || s.chargeId === '') && sameId(s.athleteId, athleteId) && periodOf(s.periodStart) === monthKey(period))));
-  const amount = charges.length ? charges.reduce((sum, c) => sum + amountOf(c.amountKopecks), 0) : null;
-  const hint = amount === null ? expectedMonthlyPrice(collections, athleteId, period) : null;
+  const charged = charges.reduce((sum, c) => sum + amountOf(c.amountKopecks), 0);
+  const amount = charges.length ? Math.max(0, charged - (site?.discount ?? 0)) : null;
+  const hint = amount !== null ? null : site ? { amount: site.base - site.discount, ...site } : expectedMonthlyPrice(collections, athleteId, period);
   const discounted = charges.find(c => amountOf(c.discountKopecks) > 0);
   const paid = chargedPaid + website + pendingUnlinked;
   const target = amount ?? hint?.amount ?? null;
   const remaining = target === null ? null : Math.max(0, target - paid);
   return {
     period, charges, amount, expected: hint?.amount ?? null,
-    base: discounted ? amountOf(discounted.baseKopecks) : hint && hint.discount ? hint.base : null,
-    discount: discounted ? amountOf(discounted.discountKopecks) : hint && hint.discount ? hint.discount : null,
+    base: discounted ? amountOf(discounted.baseKopecks) : site ? site.base : hint && hint.discount ? hint.base : null,
+    discount: discounted ? amountOf(discounted.discountKopecks) : site ? site.discount : hint && hint.discount ? hint.discount : null,
     paid, websitePaid: website, remaining,
     status: paid > 0 && target !== null && paid >= target ? 'paid' : paid > 0 ? 'partial' : 'unpaid',
     pending,

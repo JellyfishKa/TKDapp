@@ -52,6 +52,33 @@ describe('month status', () => {
     expect(monthPayment(data, 4, '2026-11-01')).toMatchObject({ amount: null, expected: 400000, remaining: 400000, status: 'unpaid' });
   });
 
+  // tkdrm.ru, October 2026: the website gave a family discount (3 500 − 500) and wrote it on the payment line. The month
+  // is paid in full, whatever our own family records say, and with or without a charge for the month.
+  it('a website payment with the family discount pays the month in full', () => {
+    const data = base();
+    data.paymentReceipts = [{ id: 'line:24', athleteId: 4, serviceCode: 'monthly_subscription', periodStart: '2026-10-01', chargeId: null, baseKopecks: 350000, discountKopecks: 50000, totalKopecks: 300000 }];
+    expect(monthPayment(data, 4, '2026-10-01')).toMatchObject({ amount: null, expected: 300000, base: 350000, discount: 50000, paid: 300000, remaining: 0, status: 'paid' });
+
+    // A charge made at the full price before the payment; the line is linked to it and already in its paidKopecks.
+    data.charges!.push({ id: 1, athleteId: 4, kind: 'monthly_subscription', status: 'open', periodStart: '2026-10-01', amountKopecks: 350000, paidKopecks: 300000 });
+    data.paymentReceipts[0].chargeId = 1;
+    expect(monthPayment(data, 4, '2026-10-01')).toMatchObject({ amount: 300000, base: 350000, discount: 50000, paid: 300000, remaining: 0, status: 'paid' });
+  });
+
+  it('does not take the discount twice when the charge already has it, and a smaller payment stays partial', () => {
+    const data = base();
+    data.charges![0].paidKopecks = 275000;
+    data.paymentReceipts = [{ id: 'line:5', athleteId: 3, serviceCode: 'monthly_subscription', periodStart: '2026-10-01', chargeId: 31, baseKopecks: 350000, discountKopecks: 75000, totalKopecks: 275000 }];
+    expect(monthPayment(data, 3, '2026-10-01')).toMatchObject({ amount: 275000, discount: 75000, remaining: 0, status: 'paid' });
+    // A discounted website line not linked to the discounted charge does not take the discount off again.
+    data.charges![0].paidKopecks = 0;
+    data.paymentReceipts[0].chargeId = null;
+    expect(monthPayment(data, 3, '2026-10-01')).toMatchObject({ amount: 275000, paid: 275000, remaining: 0, status: 'paid' });
+    data.charges![0].paidKopecks = 100000;
+    data.paymentReceipts = [{ id: 'line:6', athleteId: 3, serviceCode: 'monthly_subscription', periodStart: '2026-10-01', chargeId: 31, baseKopecks: 100000, discountKopecks: 0, totalKopecks: 100000 }];
+    expect(monthPayment(data, 3, '2026-10-01')).toMatchObject({ amount: 275000, remaining: 175000, status: 'partial' });
+  });
+
   it('lists my athletes unpaid first and finds them by name', () => {
     const data = base();
     data.charges!.push({ id: 32, athleteId: 4, kind: 'monthly_subscription', status: 'open', periodStart: '2026-10-01', amountKopecks: 350000, paidKopecks: 350000 });
