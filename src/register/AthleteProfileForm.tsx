@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Entity, Role, asText } from '../types';
-import { Button, Card, Chips, Field, Notice, ScreenHeader, Section, colors, date, maskDateInput, space, type } from '../ui';
+import { Button, Card, Chips, Field, makeStyles, Notice, ScreenHeader, Section, date, maskDateInput, space, type } from '../ui';
 import { OnCommand, useCommandRunner } from '../athletes/athleteUi';
 import {
   GRADES, PROFILE_FIELDS, ProfileKey, RegisterCollections, SEX_LABELS, SPORT_RANKS, completeness, currentGrade, field, fioOf, gradeHistory,
@@ -22,6 +22,7 @@ const validityText = { missing: 'не указана', expired: 'просроч�
 
 /** Athlete register profile: the draw-sheet data and the «Аттестация» history. Editors change everything; coaches the weight and grades. */
 export function AthleteProfileForm({ athlete, collections, role, accent, onCommand, onBack, staffId }: AthleteProfileFormProps) {
+  const s = useStyles();
   const [form, setForm] = useState<ProfileForm>(() => profileFormOf(athlete));
   const [grade, setGrade] = useState<GradeForm | null>(null);
   const [voiding, setVoiding] = useState<{ id: string; reason: string } | null>(null);
@@ -140,13 +141,14 @@ export function AthleteProfileForm({ athlete, collections, role, accent, onComma
 }
 
 function ReadOnly({ label, value }: { label: string; value: string }) {
+  const s = useStyles();
   return <View style={s.readOnly} accessible accessibilityLabel={`${label}: ${value || 'не заполнено'}`}>
     <Text style={s.help}>{label}</Text>
     <Text style={[s.strong, !value && s.missing]}>{value || 'не заполнено'}</Text>
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.page },
   content: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 40, gap: space.s },
   help: { fontSize: type.small, color: colors.muted, lineHeight: 20 },
@@ -156,4 +158,4 @@ const s = StyleSheet.create({
   readOnly: { paddingVertical: space.s },
   gradeRow: { paddingVertical: space.s, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   actions: { flexDirection: 'row', gap: space.s, flexWrap: 'wrap' },
-});
+}));

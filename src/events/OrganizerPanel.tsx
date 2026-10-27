@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { deleteDrawSheetTemplate, uploadDrawSheetTemplate } from '../api';
 import { describeProblem } from '../errors';
@@ -10,7 +10,7 @@ import { downloadXlsx, shareXlsx } from '../reports';
 import { Collections, Entity, Role, Staff, asText, entityName, sameId } from '../types';
 import { canManageEvent, ownClubIds, sendClubChoice } from './federationEvents';
 import { ProtocolPanel } from './ProtocolPanel';
-import { Button, Chips, Notice, Section, colors, confirmAction, date, dateTime, space, type } from '../ui';
+import { Button, Chips, makeStyles, Notice, Section, confirmAction, date, dateTime, space, type } from '../ui';
 import { showAlert } from '../ui/dialog';
 import {
   MappingReport, TEMPLATE_MAX_BYTES, athletesWord, TEMPLATE_MIME_TYPES, applicationClubs, applicationSentCommand, base64Bytes, buildApplicationMail, clubApplication,
@@ -31,6 +31,7 @@ const TEMPLATE_OFFLINE = 'Нет интернета. Образец органи
 
 /** «Отправить организатору» and «Образец организатора» on the application screen (club leaders and federation administrators). */
 export function OrganizerPanel({ event, collections, role, accent, notSynced, staff, onCommand, onChanged }: Props) {
+  const s = useStyles();
   const [clubId, setClubId] = useState<string>('');
   const [busy, setBusy] = useState<'' | 'send' | 'upload' | 'reset'>('');
   const [error, setError] = useState('');
@@ -183,11 +184,11 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
   </>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   help: { fontSize: type.small, color: colors.muted, lineHeight: 20 },
   current: { fontSize: type.body, color: colors.ink, fontWeight: '700' },
   found: { fontSize: type.small, color: colors.success, lineHeight: 20 },
   missing: { fontSize: type.small, color: colors.danger, lineHeight: 20 },
   history: { gap: 4, marginTop: space.s },
   historyLine: { fontSize: type.small, color: colors.ink, lineHeight: 20 },
-});
+}));

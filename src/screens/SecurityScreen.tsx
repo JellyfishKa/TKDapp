@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, Text, View } from 'react-native';
 import { changePassword, DeviceRow, listDevices, revokeDevice, revokeOtherDevices, totpDisable, totpDisableEmailCode, totpEnable, totpSetup, totpStatus } from '../api';
 import { describeProblem } from '../errors';
 import { shareText } from '../shareText';
 import { cleanCode, codeComplete } from '../security/deviceLogin';
 import { QrCode } from '../security/QrCode';
 import { callWithSession } from '../security/session';
-import { blockStyles, Button, Card, colors, confirmAction, dateTime, Empty, Field, Notice, ScreenHeader, Section, space, type } from '../ui';
+import { useBlockStyles, Button, Card, confirmAction, dateTime, Empty, Field, makeStyles, Notice, ScreenHeader, Section, space, type } from '../ui';
 import { showAlert } from '../ui/dialog';
 
 const PLATFORM_LABELS: Record<string, string> = { android: 'Приложение на Android', ios: 'Приложение на iPhone', web: 'Браузер' };
@@ -16,6 +16,8 @@ const groupedKey = (secret: string) => secret.replace(/(.{4})/g, '$1 ').trim();
 
 /** «Ещё» → «Аккаунт» → «Безопасность» (0.8.7): devices with access to the account and the authenticator app. */
 export function SecurityScreen({ onBack }: { onBack: () => void }) {
+  const blockStyles = useBlockStyles();
+  const s = useStyles();
   const [devices, setDevices] = useState<DeviceRow[] | null>(null);
   const [totp, setTotp] = useState<{ enabled: boolean; enabledAt: string | null } | null>(null);
   const [error, setError] = useState('');
@@ -157,10 +159,10 @@ export function SecurityScreen({ onBack }: { onBack: () => void }) {
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   name: { color: colors.ink, fontSize: type.lead, fontWeight: '800' },
   muted: { color: colors.muted, fontSize: type.body, lineHeight: 22, marginTop: 2, marginBottom: 4 },
   step: { color: colors.ink, fontSize: type.body, fontWeight: '800', marginTop: space.m, marginBottom: 4 },
   label: { color: colors.muted, fontSize: type.small, fontWeight: '700', marginTop: space.m },
   secret: { color: colors.ink, fontSize: 18, fontWeight: '700', letterSpacing: 1, fontVariant: ['tabular-nums'], marginVertical: 6 },
-});
+}));

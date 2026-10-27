@@ -4,7 +4,7 @@ import { BackHandler } from '../backHandler';
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
 import { live, nameWithArchive } from '../archive';
 import { formatReceiptAmount, receiptAmount } from '../websitePayments';
-import { ScreenHeader, StatusChip, dateTime, maskDateInput, periodLabel, serviceLabel } from '../ui';
+import { ScreenHeader, StatusChip, dateTime, maskDateInput, periodLabel, serviceLabel, useUiTheme } from '../ui';
 import { athletePaymentStatus, toneChips } from '../paymentStatus';
 import { buildAssignPoint, buildAthleteUpdate, buildFamilyUpdate, buildMembershipToggle, toDateInput } from './athleteForm';
 import {
@@ -17,7 +17,7 @@ import { athleteHall, liveGroups, placeState } from './placement';
 import { useNavigation } from '../navigation';
 import { athleteSettlements, currentPeriod, methodLabel } from '../monthlyPayments';
 import { equipmentPurchases, isEquipmentCharge } from '../equipmentSales';
-import { Btn, Chip, Field, OnCommand, Section, colors, confirmAction, ui, useCommandRunner } from './athleteUi';
+import { Btn, Chip, Field, OnCommand, Section, confirmAction, useUi, useCommandRunner } from './athleteUi';
 import { currentGrade, field } from '../register/profileRules';
 import { athleteResults } from '../events/resultRules';
 import { AnonymizeBlock, ConsentBlock } from '../consents/ConsentBlock';
@@ -36,6 +36,8 @@ type Mode = 'view' | 'details' | 'groups' | 'hall' | 'family';
 
 /** Full-screen athlete card. Editors (admin, club leader) can change data, hall and groups; coaches only read. */
 export function AthleteCard({ athleteId, collections, role, accent, onCommand, onBack, onRequestVkCode, onOpenGroupAssignment, onOpenProfile }: AthleteCardProps) {
+  const { colors } = useUiTheme();
+  const ui = useUi();
   const [mode, setMode] = useState<Mode>('view');
   const [historyOpen, setHistoryOpen] = useState(false); const [allPayments, setAllPayments] = useState(false); const [allAttendance, setAllAttendance] = useState(false);
   const [name, setName] = useState(''); const [birth, setBirth] = useState(''); const [status, setStatus] = useState<'active' | 'inactive'>('active'); const [inactiveFrom, setInactiveFrom] = useState('');
@@ -151,12 +153,12 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
       <Text style={ui.title}>{entityName(athlete)}</Text>
       {grading ? <Text testID="athlete-card-grade" style={ui.strong}>{grading}</Text> : null}
       <Text style={ui.text}>{[ageLabel(age), formatRuDate(athlete.birthDate) ? `родился(ась) ${formatRuDate(athlete.birthDate)}` : 'дата рождения не указана'].filter(Boolean).join(' · ')}</Text>
-      {former ? <View style={[ui.badge, { backgroundColor: colors.soft }]}><Text style={[ui.badgeText, { color: colors.muted }]}>Больше не занимается в ваших группах</Text></View>
-        : <View style={[ui.badge, { backgroundColor: inactive ? '#F1E6E4' : '#E3F1E8' }]}><Text style={[ui.badgeText, { color: inactive ? colors.danger : colors.ok }]}>
+      {former ? <View style={[ui.badge, { backgroundColor: colors.page }]}><Text style={[ui.badgeText, { color: colors.muted }]}>Больше не занимается в ваших группах</Text></View>
+        : <View style={[ui.badge, { backgroundColor: inactive ? colors.dangerBg : colors.successBg }]}><Text style={[ui.badgeText, { color: inactive ? colors.danger : colors.success }]}>
           {inactive ? `Не занимается${formatRuDate(athlete.inactiveFrom) ? ` с ${formatRuDate(athlete.inactiveFrom)}` : ''}` : 'Занимается'}</Text></View>}
-      {savedNotice && pending ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">Изменения сохранены на этом устройстве и отправятся на сервер, когда будет интернет.</Text>
+      {savedNotice && pending ? <Text style={[ui.help, { color: colors.success }]} accessibilityLiveRegion="polite">Изменения сохранены на этом устройстве и отправятся на сервер, когда будет интернет.</Text>
         : pending ? <Text style={ui.help}>Есть изменения, которые ещё не отправлены на сервер.</Text> : null}
-      {notice ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">{notice}</Text> : null}
+      {notice ? <Text style={[ui.help, { color: colors.success }]} accessibilityLiveRegion="polite">{notice}</Text> : null}
       {error && mode !== 'details' && mode !== 'family' ? <Text style={ui.error}>{error}</Text> : null}
       {/* 0.8.5: the administrator's note (read-only here) for the administrator and the club leader. */}
       {(role === 'federation_admin' || role === 'club_leader') && asText(athlete.adminNote).trim()
@@ -226,13 +228,13 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
           {monthStatus.debts.length ? <><Text style={[ui.label, { marginTop: 8 }]}>Другие долги</Text>
             {monthStatus.debts.map(debt => <Text key={debt.label} style={ui.text}>• {debt.label}: {formatKopecks(debt.amount)}</Text>)}</> : null}
         </View>
-        <View style={ui.card}><Text style={ui.help}>Осталось оплатить</Text><Text style={[ui.title, { color: balance.due > 0 ? colors.danger : colors.ok }]}>{formatKopecks(balance.due)}</Text>
-          {balance.reconciliationRequired ? <Text style={[ui.help, { color: colors.warn }]}>Есть старый платёж с сайта, который нужно сверить. Сумма может быть меньше.</Text> : null}
-          {balance.invalidCharges ? <Text style={[ui.help, { color: colors.warn }]}>Некоторые суммы не распознаны — проверьте их на сайте.</Text> : null}</View>
+        <View style={ui.card}><Text style={ui.help}>Осталось оплатить</Text><Text style={[ui.title, { color: balance.due > 0 ? colors.danger : colors.success }]}>{formatKopecks(balance.due)}</Text>
+          {balance.reconciliationRequired ? <Text style={[ui.help, { color: colors.warning }]}>Есть старый платёж с сайта, который нужно сверить. Сумма может быть меньше.</Text> : null}
+          {balance.invalidCharges ? <Text style={[ui.help, { color: colors.warning }]}>Некоторые суммы не распознаны — проверьте их на сайте.</Text> : null}</View>
         {former ? null : <Btn testID="athlete-card-accept-payment" kind="primary" accent={accent} title="Принять оплату" accessibilityLabel={`Принять оплату от ${entityName(athlete)}`} onPress={() => nav.navigate({ name: 'acceptPayment', athleteId: athlete.id })} />}
         {former ? null : <Btn accent={accent} title="Продажа экипировки" accessibilityLabel={`Записать продажу экипировки для ${entityName(athlete)}`} testID="equipment-sale-open" onPress={() => nav.navigate({ name: 'equipmentSale', athleteId: athlete.id })} />}
         {shownPayments.length ? shownPayments.map(m => <View key={m.month || 'unknown'} style={ui.card}>
-          <View style={ui.rowLine}><Text style={ui.strong}>{monthLabel(m.month)}</Text>{m.charges.length ? <Text style={[ui.strong, { color: m.due > 0 ? colors.danger : colors.ok }]}>{m.due > 0 ? `долг ${formatKopecks(m.due)}` : 'оплачено'}</Text> : null}</View>
+          <View style={ui.rowLine}><Text style={ui.strong}>{monthLabel(m.month)}</Text>{m.charges.length ? <Text style={[ui.strong, { color: m.due > 0 ? colors.danger : colors.success }]}>{m.due > 0 ? `долг ${formatKopecks(m.due)}` : 'оплачено'}</Text> : null}</View>
           {m.charges.map(line => <Text key={asText(line.charge.id)} style={ui.help}>{line.title}: {line.invalid ? 'сумма требует проверки' : `${line.discount ? line.amountText : formatKopecks(line.amount)}, оплачено ${formatKopecks(line.paid)}${line.due > 0 ? `, осталось ${formatKopecks(line.due)}` : ''}`}{line.reconciliationRequired ? ' · нужна сверка' : ''}{line.charge.pendingSync ? ' · ждёт отправки' : ''}</Text>)}
           {m.receipts.map(r => { const amount = receiptAmount(r); return <Text key={asText(r.id)} style={ui.help}>Оплата с сайта: {amount === null ? 'сумма требует проверки' : formatReceiptAmount(amount)} · {asText(r.serviceCode).trim() ? serviceLabel(r.serviceCode) : 'услуга не указана'}</Text>; })}
           {!former && m.due > 0 && /^\d{4}-\d{2}$/.test(m.month) && m.charges.some(line => line.charge.kind === 'monthly_subscription')

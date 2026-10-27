@@ -1,13 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
+import { ActivityIndicator, KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loginStatus, resendLoginCode, SignedIn, verifyLogin } from '../api';
 import {
   afterCodeError, afterResend, afterResendError, afterStatus, afterStatusError, cancelWaiting, chooseMethod, cleanCode, codeComplete,
   expireIfLate, LoginChallenge, LoginMethod, METHOD_LABELS, POLL_INTERVAL_MS, resendSecondsLeft, startVerification, VerificationState,
 } from '../security/deviceLogin';
-import { blockStyles, Button, colors, Field, type } from '../ui';
+import { useBlockStyles, Button, Field, makeStyles, ThemeStatusBar, type, useUiTheme } from '../ui';
 import { webForm } from '../ui/webLayout';
 
 type Props = {
@@ -22,6 +21,9 @@ type Props = {
 
 /** «Подтвердите вход» (0.8.7): a sign-in from a new device confirmed by a code or on another trusted device. */
 export function DeviceVerification({ server, challenge, deviceId, onSignedIn, onStartOver }: Props) {
+  const { colors } = useUiTheme();
+  const blockStyles = useBlockStyles();
+  const s = useStyles();
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<VerificationState>(() => startVerification(challenge, Date.now()));
   const [code, setCode] = useState('');
@@ -86,7 +88,7 @@ export function DeviceVerification({ server, challenge, deviceId, onSignedIn, on
   const resendIn = resendSecondsLeft(state, now);
   const others = challenge.methods.filter(method => method !== state.method);
   return <KeyboardAvoidingView style={s.auth} behavior="padding">
-    <ExpoStatusBar style="dark" />
+    <ThemeStatusBar />
     <ScrollView contentContainerStyle={[s.content, webForm, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 28 }]} keyboardShouldPersistTaps="handled">
       <Text accessibilityRole="header" style={s.title}>Подтвердите вход</Text>
       <Text style={s.lead}>Вы входите с нового устройства. Чтобы никто не вошёл в ваш аккаунт только по паролю, подтвердите, что это вы.</Text>
@@ -129,7 +131,7 @@ export function DeviceVerification({ server, challenge, deviceId, onSignedIn, on
   </KeyboardAvoidingView>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   auth: { flex: 1, backgroundColor: colors.page },
   content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, gap: 6 },
   title: { color: colors.ink, fontSize: 30, lineHeight: 36, fontWeight: '800' },
@@ -139,4 +141,4 @@ const s = StyleSheet.create({
   matchNumber: { color: colors.ink, fontSize: 56, lineHeight: 64, fontWeight: '900', textAlign: 'center', fontVariant: ['tabular-nums'], marginVertical: 8 },
   notice: { color: colors.ink, fontSize: type.body, lineHeight: 22, marginVertical: 6 },
   other: { color: colors.muted, fontSize: type.small, fontWeight: '700', marginTop: 16 },
-});
+}));

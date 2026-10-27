@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import type { AppData } from '../sync';
 import { foregroundOn } from '../theme';
 import { entityName } from '../types';
 import { live } from '../archive';
-import { Button, colors, CounterTile, date, Empty, longDay, radius, Row, Section, space, time, type, useUiTheme } from '../ui';
+import { Button, CounterTile, date, Empty, longDay, makeStyles, radius, Row, Section, space, time, type, useUiTheme } from '../ui';
 import { greeting, homeLessons, LessonCard, roleLabel, unassignedCount, unsentCount } from './model';
 import { cancelledText } from '../schedule/daysOff';
 
@@ -22,6 +22,7 @@ type Props = {
 
 /** «Сегодня»: today's lessons of my groups, what needs attention, frequent actions. */
 export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAttendance, onOpenUnassigned, onOpenSync, onNewAthlete, onOpenPayments, onOpenEvents }: Props) {
+  const s = useStyles();
   // 0.8.2: the screen stays mounted under the attendance overlay; recompute only when the data changes or a minute passes.
   const minute = Math.floor(now.getTime() / 60000);
   const { today, upcoming } = useMemo(() => homeLessons(data.collections, data.staff, data.outbox, data.idMappings, now), [data.collections, data.staff, data.outbox, data.idMappings, minute]);
@@ -74,7 +75,8 @@ function startsIn(card: LessonCard, now: Date): string {
 }
 
 function LessonTile({ card, hero, now, showDay, onPress }: { card: LessonCard; hero: boolean; now: Date; showDay?: boolean; onPress: () => void }) {
-  const { accent, secondary } = useUiTheme();
+  const s = useStyles();
+  const { accent, secondary, colors } = useUiTheme();
   const fg = hero ? foregroundOn(accent) : colors.ink;
   const sub = hero ? fg : colors.muted;
   const title = card.group ? entityName(card.group) : 'Группа';
@@ -102,15 +104,15 @@ function LessonTile({ card, hero, now, showDay, onPress }: { card: LessonCard; h
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   hello: { color: colors.ink, fontSize: 30, lineHeight: 36, fontWeight: '800' },
   who: { color: colors.ink, fontSize: type.lead, fontWeight: '700', marginTop: 6 },
   meta: { color: colors.muted, fontSize: type.body, lineHeight: 22, marginTop: 2 },
   subhead: { color: colors.ink, fontSize: type.lead, fontWeight: '800', marginTop: space.l, marginBottom: 2 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   tile: { backgroundColor: colors.card, borderRadius: radius.l, borderWidth: 1, borderColor: colors.line, padding: space.l, paddingLeft: space.xl, marginVertical: 6, overflow: 'hidden' },
-  pastTile: { backgroundColor: '#FAFBFC' },
-  cancelledTile: { backgroundColor: '#F4F6F8', opacity: .75 },
+  pastTile: { backgroundColor: colors.page },
+  cancelledTile: { backgroundColor: colors.page, opacity: .75 },
   beltTip: { position: 'absolute', left: 0, top: 22, width: 6, height: 52, borderTopRightRadius: 3, borderBottomRightRadius: 3 },
   tileTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
   status: { fontSize: type.small, fontWeight: '700' },
@@ -121,4 +123,4 @@ const s = StyleSheet.create({
   group: { fontSize: type.title, fontWeight: '800', marginTop: 2 },
   place: { fontSize: type.body, marginTop: 2 },
   progress: { fontSize: type.body, fontWeight: '600', marginTop: 8 },
-});
+}));

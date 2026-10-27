@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { LayoutChangeEvent, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { LayoutChangeEvent, Pressable, ScrollView, Text, View } from 'react-native';
 import type { AppData } from '../sync';
 import { foregroundOn } from '../theme';
 import { GroupCoaches } from '../staff/StaffScreen';
@@ -14,7 +14,7 @@ import { canAddGuests, GuestCandidate, guestPayload, GuestRow } from '../guestVi
 import { GuestPicker } from './GuestPicker';
 import { Entity, entityName, sameId } from '../types';
 import { live } from '../archive';
-import { Button, colors, date, Empty, Icon, id, radius, ScreenHeader, Section, time, tint, touch, type, useUiTheme } from '../ui';
+import { Button, date, Empty, Icon, id, makeStyles, radius, ScreenHeader, Section, time, tint, touch, type, useUiTheme } from '../ui';
 import type { Attendance } from './model';
 import type { AddCommand, OpenForm } from './shared';
 
@@ -71,7 +71,8 @@ function useScrollToSelected(selected: string, scope: string) {
 
 /** Attendance flow (group → lesson → tap names). Same commands as before: attendance.upsert and lesson.conducted. */
 export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, add, openForm, onBack }: Props) {
-  const { accent } = useUiTheme();
+  const s = useStyles();
+  const { accent, colors } = useUiTheme();
   const groups = live(data.collections.groups);
   const { selectedGroupEntity, visibleLessons, activeLesson, roster, presentFor, attendanceVersionFor, guests } = view;
   const [guestPicker, setGuestPicker] = useState(false);
@@ -173,7 +174,7 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.page },
   // Fixed header: the list scrolls below it and never under the status bar (the route adds the top inset).
   header: { paddingHorizontal: 16, paddingTop: 8, backgroundColor: colors.page, borderBottomWidth: 1, borderBottomColor: colors.line },
@@ -187,7 +188,7 @@ const s = StyleSheet.create({
   lessonDay: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
   lessonTime: { color: colors.ink, fontSize: type.lead, fontWeight: '800', marginTop: 2, fontVariant: ['tabular-nums'] },
   lessonKind: { color: colors.muted, fontSize: type.caption, marginTop: 2 },
-  cancelledChip: { opacity: .6, backgroundColor: '#F4F6F8' },
+  cancelledChip: { opacity: .6, backgroundColor: colors.page },
   addRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
   person: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingHorizontal: 14, paddingVertical: 10, marginVertical: 4, borderRadius: radius.m, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.card },
   check: { width: 34, height: 34, borderWidth: 2, borderColor: colors.lineStrong, borderRadius: radius.s, alignItems: 'center', justifyContent: 'center' },
@@ -196,4 +197,4 @@ const s = StyleSheet.create({
   guestLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   guestChip: { color: colors.info, backgroundColor: colors.infoBg, fontSize: type.caption, fontWeight: '700', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   unpaid: { color: colors.warning, backgroundColor: colors.warningBg, alignSelf: 'flex-start', fontSize: type.small, fontWeight: '700', borderRadius: radius.s, paddingHorizontal: 6, paddingVertical: 2, marginTop: 4, overflow: 'hidden' },
-});
+}));

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, Text, View } from 'react-native';
 import { decideLoginRequest, listLoginRequests } from '../api';
 import { describeProblem } from '../errors';
-import { Button, colors, radius, type } from '../ui';
+import { Button, makeStyles, radius, type } from '../ui';
 import { showAlert } from '../ui/dialog';
 import { DENIED_ADVICE, LoginRequest, MATCH_HINT, nextLoginRequest, requestDetails, requestText } from './loginRequests';
 import { callWithSession } from './session';
@@ -12,6 +12,7 @@ import { callWithSession } from './session';
  * on return to the app and after each sync; one prompt at a time, an answered or closed request is not shown again.
  */
 export function LoginRequestPrompt({ checkKey }: { checkKey: number }) {
+  const s = useStyles();
   const [request, setRequest] = useState<LoginRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const dismissed = useRef(new Set<string>());
@@ -71,7 +72,7 @@ export function LoginRequestPrompt({ checkKey }: { checkKey: number }) {
   </Modal>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', padding: 20 },
   card: { width: '100%', maxWidth: 440, backgroundColor: colors.card, borderRadius: radius.l, padding: 20, gap: 8 },
   title: { color: colors.ink, fontSize: type.lead, fontWeight: '800' },
@@ -79,4 +80,4 @@ const s = StyleSheet.create({
   details: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: -4, marginBottom: 8 },
   numbers: { flexDirection: 'row', gap: 8 },
   number: { flex: 1 },
-});
+}));

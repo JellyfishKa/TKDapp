@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { foregroundOn, readableAccent } from '../theme';
-import { ScreenHeader, dayShort, time } from '../ui';
+import { makeStyles, ScreenHeader, dayShort, time, useUiTheme } from '../ui';
 import { Collections, Role } from '../types';
 import { GroupReport, LessonLine, buildMonthReport, monthKey, monthLabel, reportMonths, reportText, shiftMonth } from './reports';
 import { XlsxReport, reportClubs, reportGroups, xlsxProblemText, xlsxReportLabel, xlsxReportPath } from './excelReports';
@@ -13,9 +13,6 @@ import { useLicense } from '../licenseContext';
 
 export type ReportsScreenProps = { collections: Collections; role: Role; staffId: string | number; accent: string; onBack: () => void };
 
-const ink = '#15293B';
-const muted = '#5B6B78';
-const line = '#D7E0E5';
 const showPercent = (value: number | null) => value === null ? '—' : `${value}%`;
 
 /** «пн 14.10 18:00» */
@@ -29,6 +26,7 @@ function lessonStatus(lesson: LessonLine): string {
 }
 
 export function ReportsScreen({ collections, role, staffId, accent, onBack }: ReportsScreenProps) {
+  const s = useStyles();
   const coach = role === 'coach';
   const months = useMemo(() => reportMonths(collections), [collections]);
   const [month, setMonth] = useState(() => monthKey(new Date()));
@@ -44,7 +42,8 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
   const clubs = useMemo(() => reportClubs(collections), [collections]);
   const groups = useMemo(() => reportGroups(collections, clubId), [collections, clubId]);
   const report = useMemo(() => buildMonthReport(collections, month, { substitutionsKnown: !coach, onlyStaffId: coach ? staffId : undefined }), [collections, month, coach, staffId]);
-  const link = readableAccent(accent);
+  const { colors } = useUiTheme();
+  const link = readableAccent(accent, colors);
   const onAccent = foregroundOn(accent);
   const newest = months[0] || monthKey(new Date());
 
@@ -172,36 +171,36 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
   </ScrollView>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   page: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 48 },
-  label: { color: ink, fontSize: 16, fontWeight: '700', marginTop: 14, marginBottom: 4 },
-  body: { color: ink, fontSize: 16, lineHeight: 22 },
-  help: { color: muted, fontSize: 15, lineHeight: 21 },
-  warn: { color: '#9D342A' },
+  label: { color: colors.ink, fontSize: 16, fontWeight: '700', marginTop: 14, marginBottom: 4 },
+  body: { color: colors.ink, fontSize: 16, lineHeight: 22 },
+  help: { color: colors.muted, fontSize: 15, lineHeight: 21 },
+  warn: { color: colors.danger },
   monthRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   arrow: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   arrowText: { fontSize: 24, fontWeight: '800', marginTop: -2 },
-  month: { flex: 1, textAlign: 'center', color: ink, fontSize: 20, fontWeight: '800' },
+  month: { flex: 1, textAlign: 'center', color: colors.ink, fontSize: 20, fontWeight: '800' },
   disabled: { opacity: .35 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 10 },
   chips: { marginVertical: 8, flexGrow: 0 },
-  chip: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: '#CCD8DE', borderRadius: 24, paddingHorizontal: 16, marginRight: 8 },
-  chipText: { color: ink, fontSize: 16, fontWeight: '600' },
-  summary: { backgroundColor: '#E8F2F5', borderRadius: 12, padding: 14, marginTop: 10 },
+  chip: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 24, paddingHorizontal: 16, marginRight: 8 },
+  chipText: { color: colors.ink, fontSize: 16, fontWeight: '600' },
+  summary: { backgroundColor: colors.infoBg, borderRadius: 12, padding: 14, marginTop: 10 },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginVertical: 8 },
   stat: { minWidth: 72 },
-  statValue: { color: ink, fontSize: 22, fontWeight: '800' },
-  statLabel: { color: muted, fontSize: 14 },
-  card: { borderWidth: 1, borderColor: line, borderRadius: 12, padding: 14, marginTop: 10, backgroundColor: '#fff' },
+  statValue: { color: colors.ink, fontSize: 22, fontWeight: '800' },
+  statLabel: { color: colors.muted, fontSize: 14 },
+  card: { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 14, marginTop: 10, backgroundColor: colors.card },
   cardHead: { minHeight: 48, justifyContent: 'center' },
-  name: { color: ink, fontSize: 17, fontWeight: '800' },
+  name: { color: colors.ink, fontSize: 17, fontWeight: '800' },
   toggle: { minHeight: 48, justifyContent: 'center' },
   toggleText: { fontSize: 16, fontWeight: '700' },
-  lineRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderBottomWidth: 1, borderBottomColor: '#EDF1F3', paddingVertical: 6 },
-  badge: { backgroundColor: '#FEF2DA', color: '#7B5719', fontSize: 14, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, overflow: 'hidden' },
-  empty: { backgroundColor: '#F4F7F9', borderRadius: 12, padding: 18, marginTop: 12 },
+  lineRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 6 },
+  badge: { backgroundColor: colors.warningBg, color: colors.warning, fontSize: 14, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, overflow: 'hidden' },
+  empty: { backgroundColor: colors.page, borderRadius: 12, padding: 18, marginTop: 12 },
   button: { minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, marginTop: 20, marginBottom: 6 },
   buttonText: { fontSize: 16, fontWeight: '800' },
-  outline: { backgroundColor: '#fff', borderWidth: 2, marginTop: 8 },
-  error: { backgroundColor: '#FFF0EE', color: '#9D342A', fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
-});
+  outline: { backgroundColor: colors.card, borderWidth: 2, marginTop: 8 },
+  error: { backgroundColor: colors.dangerBg, color: colors.danger, fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
+}));

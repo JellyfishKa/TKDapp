@@ -1,10 +1,10 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { readableAccent, foregroundOn } from '../theme';
 import { Icon, IconName } from './Icon';
 import { statusToneColors, StatusTone } from './Blocks';
-import { colors, radius, tint, type } from './tokens';
-import { useUiTheme } from './UiTheme';
+import { radius, tint, type } from './tokens';
+import { makeStyles, useUiTheme } from './UiTheme';
 
 type RowProps = {
   title: string;
@@ -24,7 +24,8 @@ type RowProps = {
 
 /** List row. Tappable rows show a chevron and get a 56 dp minimum height. */
 export function Row({ title, subtitle, right, onPress, selected, icon, badge, rightIsAction, rightTone, accessibilityHint, testID }: RowProps) {
-  const { accent } = useUiTheme();
+  const s = useStyles();
+  const { accent, colors } = useUiTheme();
   const label = [title, subtitle, right, badge ? `${badge}` : ''].filter(Boolean).join(', ');
   return <Pressable
     testID={testID}
@@ -35,19 +36,19 @@ export function Row({ title, subtitle, right, onPress, selected, icon, badge, ri
     onPress={onPress}
     disabled={!onPress}
     style={({ pressed }) => [s.row, selected && { backgroundColor: tint(accent, .1), borderColor: tint(accent, .45) }, pressed && { backgroundColor: colors.page }]}>
-    {icon ? <View style={[s.iconWrap, { backgroundColor: tint(accent, .12) }]}><Icon name={icon} color={readableAccent(accent)} size={22} /></View> : null}
+    {icon ? <View style={[s.iconWrap, { backgroundColor: tint(accent, .12) }]}><Icon name={icon} color={readableAccent(accent, colors)} size={22} /></View> : null}
     <View style={{ flex: 1 }}>
       <Text style={s.title}>{title}</Text>
       {subtitle ? <Text style={s.sub}>{subtitle}</Text> : null}
     </View>
     {badge ? <View style={[s.badge, { backgroundColor: colors.danger }]}><Text style={[s.badgeText, { color: foregroundOn(colors.danger) }]}>{badge}</Text></View> : null}
-    {right && rightTone ? <Text style={[s.right, s.chip, { color: statusToneColors[rightTone][1], backgroundColor: statusToneColors[rightTone][0] }]}>{right}</Text>
-      : right ? <Text style={[s.right, rightIsAction && { color: readableAccent(accent) }]}>{right}</Text> : null}
+    {right && rightTone ? <Text style={[s.right, s.chip, { color: statusToneColors(colors, rightTone)[1], backgroundColor: statusToneColors(colors, rightTone)[0] }]}>{right}</Text>
+      : right ? <Text style={[s.right, rightIsAction && { color: readableAccent(accent, colors) }]}>{right}</Text> : null}
     {onPress ? <Icon name="chevron" color={colors.muted} size={18} /> : null}
   </Pressable>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 12, paddingHorizontal: 14, gap: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, marginVertical: 4 },
   iconWrap: { width: 40, height: 40, borderRadius: radius.s, alignItems: 'center', justifyContent: 'center' },
   title: { color: colors.ink, fontSize: type.body, fontWeight: '700', lineHeight: 21 },
@@ -56,4 +57,4 @@ const s = StyleSheet.create({
   chip: { borderRadius: radius.s, paddingHorizontal: 8, paddingVertical: 4, overflow: 'hidden', textAlign: 'center' },
   badge: { minWidth: 24, height: 24, paddingHorizontal: 6, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontSize: type.caption, fontWeight: '800' },
-});
+}));

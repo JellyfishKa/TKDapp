@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, Text, View } from 'react-native';
 import { currentTapPrompt, dismissTapPrompt, pressTapPrompt, subscribeTapPrompt } from '../platform/tapPrompt';
 import { Button } from './Button';
-import { colors, radius, space, type } from './tokens';
+import { radius, space, type } from './tokens';
+import { makeStyles } from './UiTheme';
 
 /** Web: the one-button prompt of platform/tapPrompt.ts («Сохранить файл», «Открыть письмо»). Rendered only on web. */
 export function TapPrompt() {
+  const s = useStyles();
   const [prompt, setPrompt] = useState(currentTapPrompt());
   useEffect(() => subscribeTapPrompt(() => setPrompt(currentTapPrompt())), []);
   if (!prompt) return null;
@@ -21,9 +23,9 @@ export function TapPrompt() {
   </Modal>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   backdrop: { flex: 1, backgroundColor: 'rgba(21, 41, 59, 0.45)', alignItems: 'center', justifyContent: 'center', padding: space.l },
   card: { width: '100%', maxWidth: 440, backgroundColor: colors.card, borderRadius: radius.l, padding: space.xl, gap: space.s },
   title: { color: colors.ink, fontSize: type.title, fontWeight: '800' },
   detail: { color: colors.muted, fontSize: type.body, lineHeight: 22, marginBottom: space.s },
-});
+}));

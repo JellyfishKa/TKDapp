@@ -5,7 +5,7 @@ import { createEventCharge, remindEventCharge } from './api';
 import { CHARGE_PAID_TEXT, buildChargeCancel, chargeCancelBlock, dueDateEndIso, parseAmountKopecks } from './billingRules';
 import { deleteMeta, getMeta, getSession, putMeta } from './local';
 import { Collections, Entity, Role, asText, entityName, sameId } from './types';
-import { Button, Card, Chips, Empty, Field, Notice, Section, UiThemeProvider, blockStyles, colors, confirmAction, date, dateInputError, dateInputToIso, fallbackSecondary, maskDateInput, moneyKopecks, serviceLabel, type } from './ui';
+import { Button, Card, Chips, Empty, Field, Notice, Section, UiThemeProvider, useBlockStyles, confirmAction, date, dateInputError, dateInputToIso, maskDateInput, moneyKopecks, serviceLabel, useUiTheme } from './ui';
 import { showAlert } from './ui/dialog';
 
 type Kind = 'event' | 'camp' | 'travel' | 'lodging';
@@ -16,6 +16,8 @@ const kindLabel = (kind: unknown) => serviceLabel(kind);
 export function EventBilling({ collections, accent, onChanged, role, onCommand }: { collections: Collections; accent: string; onChanged: () => Promise<void>;
   /** 0.8.5: «Отменить счёт» (charge.cancel) is offered to the administrator when both are given. */
   role?: Role; onCommand?: (type: string, payload: Record<string, unknown>, entity?: Entity) => Promise<void> }) {
+  const { colors, type: textSize } = useUiTheme();
+  const blockStyles = useBlockStyles();
   const isAdmin = role === 'federation_admin' && !!onCommand;
   const [cancelling, setCancelling] = useState('');
   const [cancelReason, setCancelReason] = useState('');
@@ -105,7 +107,7 @@ export function EventBilling({ collections, accent, onChanged, role, onCommand }
   };
   const cannotCreate = busy || ledgerError || amountKopecks === null || dueAt === null || alreadyHasBaseCharge || created;
 
-  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><View>
+  return <UiThemeProvider accent={accent}><View>
     <Section title="Счета за турниры и сборы" hint="Выставьте родителям счёт за участие, проезд или проживание. Нужен интернет.">
       {loadingPending ? <Text style={blockStyles.help}>Проверяем, не остался ли неотправленный счёт…</Text>
         : pending ? <>
@@ -128,7 +130,7 @@ export function EventBilling({ collections, accent, onChanged, role, onCommand }
               // 0.8.5: the administrator cancels a wrong bill that nobody paid (charge.cancel, also offline).
               const cancelBlock = isAdmin && role ? chargeCancelBlock(collections, charge, role) : null;
               return <Card key={key}>
-                <Text style={[{ color: colors.ink, fontSize: type.body, fontWeight: '700' }, cancelled && { color: colors.muted, textDecorationLine: 'line-through' }]}>{kindLabel(charge.kind)} · {cancelled ? moneyKopecks(charge.amountKopecks) : `осталось оплатить ${moneyKopecks(balance)}`}{charge.dueAt && !cancelled ? `, до ${date(charge.dueAt)}` : ''}</Text>
+                <Text style={[{ color: colors.ink, fontSize: textSize.body, fontWeight: '700' }, cancelled && { color: colors.muted, textDecorationLine: 'line-through' }]}>{kindLabel(charge.kind)} · {cancelled ? moneyKopecks(charge.amountKopecks) : `осталось оплатить ${moneyKopecks(balance)}`}{charge.dueAt && !cancelled ? `, до ${date(charge.dueAt)}` : ''}</Text>
                 {cancelled ? <Text style={blockStyles.help}>Счёт отменён{asText(charge.cancelReason).trim() ? `: ${asText(charge.cancelReason).trim()}` : ''}{charge.pendingSync === true ? ' · ждёт отправки' : ''}</Text> : null}
                 {charge.status === 'open' && balance > 0 ? <Button title="Напомнить родителю в VK" kind="outline" disabled={busy} onPress={() => void remind(charge)} /> : null}
                 {isAdmin && !cancelled && cancelling !== key ? <>

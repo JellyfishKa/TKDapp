@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Modal, ScrollView, Text, View } from 'react-native';
 import { checkForUpdate, isSafeDownloadUrl, RecheckReason, remindLater, shouldRecheck, UpdateCheck, UpdateStorage } from './appUpdate';
 import { getMeta, putMeta } from './local';
-import { Button, Card, colors, Notice, radius, space, type } from './ui';
+import { Button, Card, makeStyles, Notice, radius, space, type } from './ui';
 
 const storage: UpdateStorage = { get: getMeta, put: putMeta };
 
@@ -13,6 +13,7 @@ const storage: UpdateStorage = { get: getMeta, put: putMeta };
  * Nothing is shown when offline, when nothing is published or when the app is up to date.
  */
 export function AppUpdateBanner({ base, refreshKey = 0 }: { base: string | null; /** Bumped by App on a manual refresh: asks again at once. */ refreshKey?: number }) {
+  const s = useStyles();
   const [check, setCheck] = useState<UpdateCheck | null>(null);
   const [failed, setFailed] = useState(false);
   const lastCheckAt = useRef<number | null>(null);
@@ -84,7 +85,7 @@ export function AppUpdateBanner({ base, refreshKey = 0 }: { base: string | null;
   </Card>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   page: { flex: 1, backgroundColor: colors.page },
   pageContent: { padding: space.l, paddingTop: space.xxl, gap: space.m },
   title: { fontSize: type.heading, fontWeight: '800', color: colors.ink },
@@ -97,4 +98,4 @@ const s = StyleSheet.create({
   cardMeta: { fontSize: type.caption, color: colors.muted, marginBottom: space.s },
   actions: { flexDirection: 'row', gap: space.s, marginTop: space.s },
   action: { flex: 1 },
-});
+}));

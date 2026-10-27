@@ -1,15 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { currentPeriod, monthRoster, shiftPeriod } from '../monthlyPayments';
 import { athletePaymentStatus, PaymentTone, toneChips, toneOrder } from '../paymentStatus';
 import { useNavigation } from '../navigation';
 import { Collections, entityName } from '../types';
-import { Button, Chips, colors, Empty, Field, id, moneyKopecks, periodLabel, Row, Section, space, type } from '../ui';
+import { Button, Chips, Empty, Field, id, makeStyles, moneyKopecks, periodLabel, Row, Section, space, type } from '../ui';
 
 const PAGE = 30;
 
 /** «Абонементы за месяц»: who of my groups paid for the month; tap an athlete to accept cash or a transfer. */
 export function MonthlyPaymentsPanel({ collections }: { collections: Collections }) {
+  const s = useStyles();
   const nav = useNavigation();
   const [period, setPeriod] = useState(currentPeriod());
   const [search, setSearch] = useState('');
@@ -53,9 +54,9 @@ export function MonthlyPaymentsPanel({ collections }: { collections: Collections
   </Section>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   months: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: space.s },
   arrow: { minWidth: 56, paddingHorizontal: 12 },
   month: { flex: 1, textAlign: 'center', color: colors.ink, fontSize: type.title, fontWeight: '800' },
   counts: { color: colors.muted, fontSize: type.small, marginBottom: space.xs },
-});
+}));

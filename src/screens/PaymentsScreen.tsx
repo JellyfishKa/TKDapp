@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { EventBilling } from '../EventBilling';
 import { equipmentTotals, isEquipmentCharge } from '../equipmentSales';
 import { featureOn } from '../license';
@@ -8,7 +8,7 @@ import { useNavigation } from '../navigation';
 import type { AppData } from '../sync';
 import { asText, entityName, sameId } from '../types';
 import { WebsitePayments } from '../WebsitePaymentsPanel';
-import { Button, Chips, chargeAmountText, chargeDiscount, chargeLabel, colors, date, Empty, id, kopecksToInput, moneyKopecks, radius, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
+import { Button, Chips, chargeAmountText, chargeDiscount, chargeLabel, date, Empty, id, kopecksToInput, makeStyles, moneyKopecks, radius, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
 import { MonthlyPaymentsPanel } from './MonthlyPaymentsPanel';
 import type { AddCommand, OpenForm } from './shared';
 
@@ -17,6 +17,7 @@ const settleableKinds = ['event', 'camp', 'travel', 'lodging', 'monthly_subscrip
 
 /** «Оплаты»: outstanding bills, accepting cash/transfer for event bills, creating event bills, website payments. */
 export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppData; add?: AddCommand; openForm: OpenForm; onChanged: () => Promise<void> }) {
+  const s = useStyles();
   const { accent } = useUiTheme();
   const collections = data.collections;
   const athletes = collections.athletes || [];
@@ -80,7 +81,7 @@ export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppDa
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   summary: { backgroundColor: colors.card, borderRadius: radius.l, borderWidth: 1, borderColor: colors.line, padding: space.xl, marginTop: space.m },
   summaryLabel: { color: colors.muted, fontSize: type.body, fontWeight: '700' },
   summaryAmount: { color: colors.ink, fontSize: 34, fontWeight: '800', marginTop: 4, fontVariant: ['tabular-nums'] },
@@ -88,4 +89,4 @@ const s = StyleSheet.create({
   block: { marginTop: space.l },
   totals: { marginTop: space.s },
   totalsLine: { color: colors.ink, fontSize: type.body, lineHeight: 23, fontVariant: ['tabular-nums'] },
-});
+}));

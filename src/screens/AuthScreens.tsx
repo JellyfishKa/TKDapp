@@ -1,19 +1,20 @@
 import React from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, ScrollView, Text, View } from 'react-native';
 import { CameraView } from 'expo-camera';
-import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { webForm } from '../ui/webLayout';
-import { blockStyles, Button, colors, confirmAction, Empty, fallbackAccent, Field, PinField, radius, type } from '../ui';
+import { useBlockStyles, Button, confirmAction, Empty, fallbackAccent, Field, makeStyles, PinField, radius, ThemeStatusBar, type } from '../ui';
 
 export type AuthPhase = 'connect' | 'login' | 'invite' | 'pin' | 'setupPin';
 
 export function LoadingScreen() {
+  const s = useStyles();
   return <View style={s.loading}><ActivityIndicator color={fallbackAccent} size="large" /><Text style={s.lead}>Открываем данные на этом устройстве…</Text></View>;
 }
 
 /** Web: the database is held by another tab (or the page before a reload); reloading usually frees it. */
 export function OtherTabScreen({ message, onReload }: { message: string; onReload: () => void }) {
+  const s = useStyles();
   return <AuthFrame>
     <Text accessibilityRole="header" style={s.title}>Приложение открыто в другой вкладке</Text>
     <Text accessibilityLiveRegion="polite" style={s.lead}>{message}</Text>
@@ -33,6 +34,8 @@ type InviteProps = {
 
 /** Accepting an invitation: code + new password typed twice (validated by invitePassword.ts). */
 export function InviteScreen(p: InviteProps) {
+  const blockStyles = useBlockStyles();
+  const s = useStyles();
   return <AuthFrame>
     <Text accessibilityRole="header" style={s.title}>Код приглашения</Text>
     <Text style={s.lead}>Введите код из сообщения администратора и придумайте пароль не короче 10 символов.</Text>
@@ -66,6 +69,8 @@ type AuthProps = {
 const titles = { connect: 'Подключение к федерации', login: 'Вход', pin: 'Введите PIN', setupPin: 'Придумайте PIN' };
 
 export function AuthScreen(p: AuthProps) {
+  const blockStyles = useBlockStyles();
+  const s = useStyles();
   const insets = useSafeAreaInsets();
   const lead = p.phase === 'connect' ? 'Отсканируйте QR-код из приглашения или введите адрес сайта вашей федерации.'
     : p.phase === 'login' ? 'Войдите с почтой и паролем сотрудника.'
@@ -94,10 +99,10 @@ export function AuthScreen(p: AuthProps) {
     {p.error ? <Text testID="auth-error" accessibilityLiveRegion="assertive" style={blockStyles.error}>{p.error}</Text> : null}
     {p.updateAction ? <Button testID="auth-update" title={p.updateAction.title} large onPress={p.updateAction.onPress} /> : null}
     <Modal visible={p.scanner} animationType="slide" onRequestClose={p.onCloseScanner}>
-      <View style={{ flex: 1, backgroundColor: colors.ink }}>
+      <View style={s.scanner}>
         <View style={{ padding: 24, paddingTop: insets.top + 24 }}>
-          <Text style={{ color: '#fff', fontSize: 24, fontWeight: '800' }}>QR-код федерации</Text>
-          <Text style={{ color: '#D7E4EB', fontSize: type.body, marginTop: 8 }}>Наведите камеру на QR-код из приглашения.</Text>
+          <Text style={s.scannerTitle}>QR-код федерации</Text>
+          <Text style={s.scannerHint}>Наведите камеру на QR-код из приглашения.</Text>
         </View>
         {p.cameraGranted ? <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => p.onScanned(data)} />
           : <View style={{ padding: 20 }}><Empty title="Нет доступа к камере" detail="Разрешите доступ к камере в настройках телефона или браузера или введите адрес вручную." /></View>}
@@ -108,14 +113,15 @@ export function AuthScreen(p: AuthProps) {
 }
 
 function AuthFrame({ children }: { children: React.ReactNode }) {
+  const s = useStyles();
   const insets = useSafeAreaInsets();
   return <KeyboardAvoidingView style={s.auth} behavior="padding">
-    <ExpoStatusBar style="dark" />
+    <ThemeStatusBar />
     <ScrollView contentContainerStyle={[s.content, webForm, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 28 }]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
   </KeyboardAvoidingView>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.page },
   auth: { flex: 1, backgroundColor: colors.page },
   content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, gap: 6 },
@@ -125,4 +131,8 @@ const s = StyleSheet.create({
   lead: { color: colors.muted, fontSize: type.body, lineHeight: 23, marginBottom: 8 },
   server: { color: colors.ink, fontSize: type.small, fontWeight: '700', marginBottom: 8 },
   ok: { color: colors.success, fontSize: type.body, marginVertical: 8 },
-});
+  // The camera screen stays dark in both themes.
+  scanner: { flex: 1, backgroundColor: '#15293B' },
+  scannerTitle: { color: '#FFFFFF', fontSize: 24, fontWeight: '800' },
+  scannerHint: { color: '#D7E4EB', fontSize: type.body, marginTop: 8 },
+}));

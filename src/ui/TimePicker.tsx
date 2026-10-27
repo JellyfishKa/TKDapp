@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { foregroundOn } from '../theme';
-import { colors, radius, touch, type } from './tokens';
-import { useUiTheme } from './UiTheme';
+import { radius, touch, type } from './tokens';
+import { makeStyles, useUiTheme } from './UiTheme';
 import { hourChoices, minuteChoices, parseClock, withHour, withMinute } from './timePick';
 
 type Props = {
@@ -21,6 +21,7 @@ const pad = (value: number) => String(value).padStart(2, '0');
  * the same on Android, the iPhone browser and the PC browser, no native module.
  */
 export function TimePicker({ label, value, onChange, hint, testID = 'time' }: Props) {
+  const s = useStyles();
   const { accent } = useUiTheme();
   const [allHours, setAllHours] = useState(false);
   const clock = parseClock(value);
@@ -49,7 +50,7 @@ export function TimePicker({ label, value, onChange, hint, testID = 'time' }: Pr
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   box: { marginVertical: 8 },
   head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
   label: { color: colors.ink, fontSize: type.small, fontWeight: '700' },
@@ -62,4 +63,4 @@ const s = StyleSheet.create({
   more: { borderStyle: 'dashed' },
   moreText: { color: colors.muted, fontSize: type.small, fontWeight: '700' },
   hint: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: 6 },
-});
+}));

@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { drawSheetCheck } from '../api';
 import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
 import { fioOf } from '../register/profileRules';
 import { shareXlsx } from '../reports';
 import { Role, Staff, asText, entityName, sameId } from '../types';
-import { Button, Chips, Empty, Notice, ScreenHeader, Section, colors, date, radius, space, type } from '../ui';
+import { Button, Chips, Empty, makeStyles, Notice, ScreenHeader, Section, date, radius, space, type, useUiTheme } from '../ui';
 import {
   DISCIPLINE_LABELS, DrawSheetCheck, EntryCollections, sheetEntries, deadlinePassed, entryDisciplines, entryRowProblems, isLocalId, normalizeDrawSheetCheck,
 } from './entryRules';
@@ -35,6 +35,8 @@ type Filter = 'all' | 'problems';
 
 /** «Заявка и лист жеребьёвки»: every athlete of the event's application with what the judges would reject, and the XLSX download. */
 export function ApplicationScreen({ eventId, collections, role, accent, onBack, onOpenEntry, staff, onCommand, onChanged, clubId }: ApplicationScreenProps) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   const [filter, setFilter] = useState<Filter>('all');
   const [server, setServer] = useState<DrawSheetCheck | null>(null);
   const [busy, setBusy] = useState<'' | 'check' | 'download'>('');
@@ -141,7 +143,7 @@ function problemText(error: unknown): string {
   return describeProblem(error, OFFLINE).message;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.page },
   content: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 40, gap: space.s },
   counter: { fontSize: type.title, fontWeight: '800', color: colors.ink, marginTop: space.s },
@@ -151,4 +153,4 @@ const s = StyleSheet.create({
   problem: { color: colors.danger, fontSize: type.small, lineHeight: 20 },
   help: { fontSize: type.small, color: colors.muted, lineHeight: 20 },
   warn: { color: colors.warning, fontSize: type.small, lineHeight: 20 },
-});
+}));

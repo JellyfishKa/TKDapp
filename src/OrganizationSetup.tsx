@@ -1,10 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { OrgKind, STALE_VERSION_MESSAGE, archiveEntity, createClub, createGroup, createPoint, createSchedule, parseOrgConflict, restoreEntity, updateClub, updateGroup, updatePoint, updateSchedule } from './api';
 import { withSession } from './EventTools';
 import { OrgNode, WEEKDAYS, canManage, cascadeQuestion, hallsForMove, nameError, orgTree, plural, scheduleError, scheduleTitle } from './orgRules';
 import { Collections, Entity, Role, asText, entityName, sameId } from './types';
-import { Button, Chips, Empty, Field, Notice, Section, TimePicker, UiThemeProvider, blockStyles, colors, confirmAction, fallbackSecondary, radius, type } from './ui';
+import { Button, Chips, Empty, Field, makeStyles, Notice, Section, TimePicker, UiThemeProvider, useBlockStyles, confirmAction, radius, type } from './ui';
 
 // `base` is still passed by the caller; staff management (invites, access grants) moved to src/staff/StaffScreen.tsx.
 type Props = { base: string; role: Role; collections: Collections; accent: string; onChanged: () => Promise<void> };
@@ -21,6 +21,8 @@ const titleOf = (node: OrgNode) => node.kind === 'schedule' ? scheduleTitle(node
 
 /** «Настройка клубов и залов»: club → halls → groups → schedule; create, edit, archive and restore (online only). */
 export function OrganizationSetup({ role, collections, accent, onChanged }: Props) {
+  const blockStyles = useBlockStyles();
+  const s = useStyles();
   const [showArchive, setShowArchive] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState('');
@@ -176,7 +178,7 @@ export function OrganizationSetup({ role, collections, accent, onChanged }: Prop
     </View>;
   }
 
-  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><View>
+  return <UiThemeProvider accent={accent}><View>
     <Notice tone="info" title="Нужен интернет" detail="Изменения сохраняются на сервере. «В архив» не удаляет: посещения, оплаты и история остаются, объект пропадает из рабочих списков." />
     <Button testID="org-show-archive" title={showArchive ? 'Скрыть архив' : 'Показать архив'} kind="quiet" onPress={() => setShowArchive(!showArchive)} />
     {notice ? <Notice tone="success" title={notice} /> : null}
@@ -189,7 +191,7 @@ export function OrganizationSetup({ role, collections, accent, onChanged }: Prop
   </View></UiThemeProvider>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   node: { marginTop: 8 },
   nested: { marginLeft: 12, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: colors.line },
   head: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, padding: 12, minHeight: 48, justifyContent: 'center' },
@@ -198,4 +200,4 @@ const s = StyleSheet.create({
   sub: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: 2 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
   form: { backgroundColor: colors.card, borderRadius: radius.m, borderWidth: 1, borderColor: colors.line, padding: 12, marginTop: 8 },
-});
+}));

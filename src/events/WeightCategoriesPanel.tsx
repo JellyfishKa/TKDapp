@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { OnCommand, useCommandRunner } from '../athletes/athleteUi';
 import { Collections, Entity, Role, asText } from '../types';
-import { Button, Chips, Field, Notice, Section, colors, confirmAction, radius, touch, type } from '../ui';
+import { Button, Chips, Field, makeStyles, Notice, Section, confirmAction, radius, touch, type } from '../ui';
 import {
   CategoryForm, EMPTY_CATEGORY, buildCategoryCreate, buildCategoryDelete, buildCategoryUpdate, canEditCategories, categoryFormOf, categoryProblem, categoryTitle, eventCategories,
 } from './categoryRules';
@@ -15,6 +15,7 @@ type SexChoice = 'any' | 'm' | 'f';
  * («Заявка» → масоги). Editors of the tournament add, change and delete them, also offline (event.category.*).
  */
 export function WeightCategoriesPanel({ event, collections, role, accent, onCommand }: Props) {
+  const s = useStyles();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [form, setForm] = useState<CategoryForm>(EMPTY_CATEGORY);
@@ -70,7 +71,7 @@ export function WeightCategoriesPanel({ event, collections, role, accent, onComm
   </Section>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   form: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, padding: 12, marginVertical: 6, backgroundColor: colors.card },
   row: { flexDirection: 'row', gap: 8 },
   half: { flex: 1 },
@@ -78,4 +79,4 @@ const s = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: touch, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.line },
   itemText: { flex: 1, color: colors.ink, fontSize: type.body },
   edit: { color: colors.info, fontSize: type.small, fontWeight: '700' },
-});
+}));

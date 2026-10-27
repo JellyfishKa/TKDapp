@@ -1,10 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { Collections, Entity, Staff, asText, entityName, sameId } from './types';
 import { athleteStatus } from './athletes/athleteStats';
 import { PendingAthlete, liveGroups, offeredOrAll } from './athletes/placement';
 import { StaffOption, SubstituteCandidate, formerAthletes, substituteCandidates, trainingAthletes, trainingPlaces } from './training';
-import { Button, Card, Chips, Empty, Icon, Notice, Section, UiThemeProvider, colors, confirmAction, dateTime, fallbackSecondary, radius, touch, type } from './ui';
+import { Button, Card, Chips, Empty, Icon, makeStyles, Notice, Section, UiThemeProvider, confirmAction, dateTime, radius, touch, type, useUiTheme } from './ui';
 
 type Add = (type: string, payload: Record<string, unknown>, entity?: Entity) => Promise<void>;
 type Props = {
@@ -29,6 +29,8 @@ function useRemembered<T>(key: string, fallback: T, override?: T): [T, (value: T
 }
 
 export function TrainingManagement({ collections, staff, accent, onCommand, onAthletePress, pending = [], initial }: Props) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   // The «Спортсмены» tab unmounts when the user leaves it: filters are remembered for the session, an explicit
   // focus (`initial`, e.g. from the athlete card) starts from that place instead.
   // The focus object stays set in App after it was used once, so it only wins on its first mount.
@@ -76,7 +78,7 @@ export function TrainingManagement({ collections, staff, accent, onCommand, onAt
   const elsewhereOnly = staff.role !== 'coach' && former.every(athlete => athlete.placedElsewhere === true);
   const formerTitle = elsewhereOnly ? 'Занимаются в другом клубе' : 'Ушли из ваших групп';
   const formerLine = (athlete: Entity) => staff.role !== 'coach' && athlete.placedElsewhere === true ? 'Занимается в группе другого клуба' : 'Больше не занимается в ваших группах';
-  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><View>
+  return <UiThemeProvider accent={accent}><View>
     <Section title="Кто в какой группе" hint="Выберите зал и группу, затем нажмите «В группу» рядом со спортсменом. Один спортсмен может ходить в несколько групп.">
       <Chips label="1. Клуб" items={withAll(clubs)} value={clubId} onChange={value => { setClub(value); setPoint(''); setGroup(''); setRosterOnly(false); }} />
       <Chips label="2. Зал, где идут занятия" items={withAll(points)} value={pointId} onChange={value => { setPoint(value); setGroup(''); setRosterOnly(false); }} />
@@ -143,6 +145,8 @@ type TrainerMarkProps = {
 };
 
 export function TrainerMark({ lesson, staff, accent, onCommand, collections, loadStaff }: TrainerMarkProps) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   const [busy, setBusy] = useState(false); const lock = useRef(false); const [error, setError] = useState('');
   const [picking, setPicking] = useState(false); const [loaded, setLoaded] = useState<StaffOption[] | null>(null);
   const [loading, setLoading] = useState(false); const [loadError, setLoadError] = useState('');
@@ -169,7 +173,7 @@ export function TrainerMark({ lesson, staff, accent, onCommand, collections, loa
   }
   // Server rule: a mark is removed by the person who conducted the lesson or by a federation administrator.
   const pick = (candidate: SubstituteCandidate) => confirmAction('Отметить, кто провёл занятие?', `Занятие провёл ${candidate.name}. Снять отметку потом сможет ${candidate.name} или администратор федерации.`, 'Отметить', () => void toggle(candidate.id), false);
-  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><Card>
+  return <UiThemeProvider accent={accent}><Card>
     <View style={s.markHead}>
       <Text accessibilityRole="header" style={[s.name, { flexShrink: 1 }]}>Кто провёл занятие</Text>
       {marked && substitute ? <View style={s.badge}><Text style={s.badgeText}>Замена</Text></View> : null}
@@ -192,7 +196,7 @@ export function TrainerMark({ lesson, staff, accent, onCommand, collections, loa
   </Card></UiThemeProvider>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   label: { color: colors.ink, fontSize: type.small, fontWeight: '700', marginTop: 10, marginBottom: 6 },
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginVertical: 6 },
   input: { backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.s, minHeight: touch + 4, paddingHorizontal: 14, color: colors.ink, fontSize: type.body },
@@ -209,4 +213,4 @@ const s = StyleSheet.create({
   waiting: { paddingVertical: 10, paddingHorizontal: 12, marginVertical: 4 },
   formerHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: touch },
   person: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: touch + 8, paddingHorizontal: 12, marginVertical: 4, borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.m, backgroundColor: colors.card },
-});
+}));

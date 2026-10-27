@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
 import { live } from '../archive';
-import { Button, Card, Chips, colors, confirmAction, dateInputError, dateInputToIso, Empty, Field, isoToDateInput, maskDateInput, Notice, ScreenHeader, Section, type } from '../ui';
+import { Button, Card, Chips, confirmAction, dateInputError, dateInputToIso, Empty, Field, isoToDateInput, makeStyles, maskDateInput, Notice, ScreenHeader, Section, type } from '../ui';
 import { activeDaysOff, canEditDayOff, dayOffClubLabel, dayOffError, dayOffRange, isArchivedDayOff, lessonsToCancel } from './daysOff';
 
 type Props = {
@@ -20,6 +20,7 @@ type Draft = { clubId: string; from: string; to: string; title: string };
  * lessons of its club (or of every club) in its range; archiving it brings them back. Works offline (dayoff.* commands).
  */
 export function DaysOffScreen({ collections, role, onCommand, onBack }: Props) {
+  const s = useStyles();
   const admin = role === 'federation_admin';
   const clubs = live(collections.clubs);
   const firstClub = clubs[0] ? asText(clubs[0].id) : '';
@@ -102,6 +103,7 @@ export function DaysOffScreen({ collections, role, onCommand, onBack }: Props) {
 }
 
 function DayOffRow({ row, collections, editable, onEdit, onArchive }: { row: Entity; collections: Collections; editable: boolean; onEdit: () => void; onArchive: () => void }) {
+  const s = useStyles();
   const id = asText(row.id);
   return <Card style={isArchivedDayOff(row) ? s.muted : undefined}>
     <View testID={`day-off-row-${id}`}>
@@ -115,10 +117,10 @@ function DayOffRow({ row, collections, editable, onEdit, onArchive }: { row: Ent
   </Card>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   title: { color: colors.ink, fontSize: type.body, fontWeight: '800' },
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginVertical: 4 },
   dates: { flexDirection: 'row', gap: 10 },
   actions: { flexDirection: 'row', gap: 8, marginTop: 6 },
-  muted: { backgroundColor: '#F4F6F8', opacity: .8 },
-});
+  muted: { backgroundColor: colors.page, opacity: .8 },
+}));

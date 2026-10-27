@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { listClientErrors, type ClientErrorGroup } from './api';
 import { describeProblem } from './errors';
 import { getSession as getStoredSession } from './local';
 import { plural } from './orgRules';
-import { Button, Card, Empty, Notice, ScreenHeader, Section, colors, dateTime, space, type } from './ui';
+import { Button, Card, Empty, makeStyles, Notice, ScreenHeader, Section, dateTime, space, type } from './ui';
 
 const KIND_LABELS: Record<string, string> = { crash: 'сбой экрана', error: 'ошибка', unhandled: 'необработанная ошибка', sync: 'синхронизация' };
 
@@ -13,6 +13,7 @@ const KIND_LABELS: Record<string, string> = { crash: 'сбой экрана', er
  * message — how often, from how many staff members, in which versions and screens. Reports carry no personal data.
  */
 export function ClientErrorsScreen({ base, onBack, getSession = getStoredSession }: { base: string; onBack: () => void; getSession?: () => Promise<{ token: string } | null> }) {
+  const s = useStyles();
   const [groups, setGroups] = useState<ClientErrorGroup[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,8 +51,8 @@ export function ClientErrorsScreen({ base, onBack, getSession = getStoredSession
   </>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   message: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
   meta: { color: colors.muted, fontSize: type.small, marginTop: space.xs },
   stack: { color: colors.muted, fontSize: type.caption, marginTop: space.s, fontFamily: 'monospace' },
-});
+}));

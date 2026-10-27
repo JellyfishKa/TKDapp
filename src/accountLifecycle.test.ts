@@ -182,4 +182,16 @@ describe('leaving the account', () => {
     expect(h.secure.get('tkdapp.sqlcipher.key')).not.toBe(key);
     expect(await local.readSavedFederation()).toBeNull();
   });
+
+  it('0.8.9 «Оформление» is kept on the device across restarts and «Выйти из аккаунта», and reset by «Сменить федерацию»', async () => {
+    let local = await signedIn();
+    expect(await local.readAppearance()).toEqual({ theme: 'system', color: 'federation', textSize: 'normal' });
+    await local.saveAppearance({ theme: 'dark', color: 'green', textSize: 'large' });
+    local = await startApp();
+    expect(await local.readAppearance()).toEqual({ theme: 'dark', color: 'green', textSize: 'large' });
+    await local.signOutAccount();
+    expect(await local.readAppearance()).toEqual({ theme: 'dark', color: 'green', textSize: 'large' });
+    await local.clearAccount();
+    expect(await (await startApp()).readAppearance()).toEqual({ theme: 'system', color: 'federation', textSize: 'normal' });
+  });
 });

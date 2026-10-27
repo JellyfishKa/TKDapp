@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { BackHandler } from '../backHandler';
 import { Entity, Role, asText, entityName, sameId } from '../types';
 import { live } from '../archive';
-import { Chips, CounterTile, Empty, Field, ScreenHeader, colors, radius, space, type } from '../ui';
+import { Chips, CounterTile, Empty, Field, makeStyles, ScreenHeader, radius, space, type } from '../ui';
 import { OnCommand } from '../athletes/athleteUi';
 import { GRADES, REQUIRED, REQUIRED_LABELS, RegisterCollections, SEX_LABELS, SPORT_RANKS, field, missingText, sexOf } from './profileRules';
 import { MissingFilter, RegisterFilters, filterRegister, lacksConsent, registerCounts, registerEntries } from './registerFilters';
@@ -31,6 +31,7 @@ const parseAge = (text: string) => { const value = Number(text.trim()); return t
 
 /** «Ведомость»: every athlete with the data the draw sheet needs; gaps highlighted; tap opens the profile. */
 export function RegisterScreen({ collections, role, accent, onCommand, onBack, staffId }: RegisterScreenProps) {
+  const s = useStyles();
   const [openId, setOpenId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [clubPick, setClubId] = useState(ALL); const [pointPick, setPointId] = useState(ALL); const [groupPick, setGroupId] = useState(ALL);
@@ -122,7 +123,7 @@ export function RegisterScreen({ collections, role, accent, onCommand, onBack, s
   </ScrollView>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.page },
   content: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 40, gap: space.s },
   tiles: { flexDirection: 'row', gap: space.s },
@@ -135,4 +136,4 @@ const s = StyleSheet.create({
   facts: { fontSize: type.small, color: colors.muted, marginTop: 2 },
   gap: { fontSize: type.small, color: colors.danger, fontWeight: '700', marginTop: 4 },
   warn: { fontSize: type.small, color: colors.warning, marginTop: 2 },
-});
+}));

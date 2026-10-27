@@ -1,8 +1,9 @@
 import React, { useRef } from 'react';
-import { KeyboardTypeOptions, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardTypeOptions, Pressable, Text, TextInput, TextStyle, View } from 'react-native';
 import { readableAccent } from '../theme';
-import { colors, radius, touch, type } from './tokens';
-import { useUiTheme } from './UiTheme';
+import type { Palette } from './appearance';
+import { radius, touch, type } from './tokens';
+import { makeStyles, useUiTheme } from './UiTheme';
 
 type FieldProps = {
   label: string;
@@ -23,6 +24,8 @@ type FieldProps = {
 };
 
 export function Field({ label, value, onChangeText, placeholder, hint, error, secureTextEntry, passwordField, keyboardType, maxLength, multiline, urlField, testID }: FieldProps) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   return <View style={s.field}>
     <Text style={s.label}>{label}</Text>
     <TextInput
@@ -64,10 +67,11 @@ type PinFieldProps = {
  * are never drawn by the native input at all: it is transparent, and the visible part is a row of dots.
  */
 export function PinField({ label, value, onChangeText, hint, minLength = 4, maxLength = 8, autoFocus, testID }: PinFieldProps) {
-  const { accent } = useUiTheme();
+  const s = useStyles();
+  const { accent, colors } = useUiTheme();
   const input = useRef<TextInput>(null);
   const slots = Math.max(minLength, Math.min(maxLength, value.length + 1));
-  const ring = readableAccent(accent);
+  const ring = readableAccent(accent, colors);
   return <View style={s.field}>
     <Text style={s.label}>{label}</Text>
     <Pressable accessible={false} onPress={() => input.current?.focus()} style={s.pinBox}>
@@ -102,13 +106,12 @@ export function PinField({ label, value, onChangeText, hint, minLength = 4, maxL
   </View>;
 }
 
-export const fieldStyles = StyleSheet.create({
-  label: { color: colors.ink, fontSize: type.small, fontWeight: '700', marginBottom: 6 },
-});
+const fieldLabel = (colors: Palette): TextStyle => ({ color: colors.ink, fontSize: type.small, fontWeight: '700', marginBottom: 6 });
+export const useFieldStyles = makeStyles(({ colors }) => ({ label: fieldLabel(colors) }));
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   field: { marginVertical: 7 },
-  label: fieldStyles.label,
+  label: fieldLabel(colors),
   input: { backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.s, minHeight: touch + 4, paddingHorizontal: 14, paddingVertical: 10, color: colors.ink, fontSize: type.body },
   inputError: { borderColor: colors.danger },
   hint: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: 5 },
@@ -117,4 +120,4 @@ const s = StyleSheet.create({
   dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14 },
   dot: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: colors.lineStrong, backgroundColor: 'transparent' },
   pinInput: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, color: 'transparent', backgroundColor: 'transparent', fontSize: 1, textAlign: 'center' },
-});
+}));

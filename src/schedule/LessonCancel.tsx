@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import type { Entity } from '../types';
-import { Button, Card, Chips, colors, Field, Notice, type } from '../ui';
+import { Button, Card, Chips, Field, makeStyles, Notice, type } from '../ui';
 import { CANCEL_PRESETS, CancelPreset, cancelBlocker, cancelledText, cancelReason, isCancelled } from './daysOff';
 
 type Props = {
@@ -16,6 +16,7 @@ type Props = {
  * lesson shows cancelled at once (offlineQueue projection). The server refuses conducted lessons and lessons with marks.
  */
 export function LessonCancelPanel({ lesson, attendance, onCommand }: Props) {
+  const s = useStyles();
   const [open, setOpen] = useState(false);
   const [preset, setPreset] = useState<CancelPreset | ''>('');
   const [other, setOther] = useState('');
@@ -57,8 +58,8 @@ export function LessonCancelPanel({ lesson, attendance, onCommand }: Props) {
   </Card>;
 }
 
-const s = StyleSheet.create({
-  muted: { backgroundColor: '#F4F6F8' },
+const useStyles = makeStyles(({ colors }) => ({
+  muted: { backgroundColor: colors.page },
   title: { color: colors.ink, fontSize: type.body, fontWeight: '800' },
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginVertical: 6 },
-});
+}));

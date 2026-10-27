@@ -1,18 +1,22 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Collections, Entity, Role, asText, entityName } from '../types';
-import { maskDateInput } from '../ui';
+import { maskDateInput, useUiTheme } from '../ui';
 import { formatRuDate } from '../athletes/athleteStats';
-import { Btn, Chip, Field, OnCommand, Section, colors, confirmAction, ui, useCommandRunner } from '../athletes/athleteUi';
+import { Btn, Chip, Field, OnCommand, Section, confirmAction, useUi, useCommandRunner } from '../athletes/athleteUi';
+import type { Palette } from '../ui/appearance';
 import {
   ANONYMIZE_CONFIRMATION, CONSENT_FORM_LABELS, CONSENT_STATUS_LABELS, ConsentForm, ConsentStatus, buildAnonymize, buildConsentRecord, buildConsentRevoke,
   canAnonymize, canRecordConsent, consentState, isAnonymized, isRevoked, localDay,
 } from './consentRules';
 
-const tone: Record<ConsentStatus, { background: string; color: string }> = {
-  given: { background: '#E3F1E8', color: colors.ok }, website: { background: '#E6EEF6', color: '#24527A' },
-  revoked: { background: '#F1E6E4', color: colors.danger }, none: { background: '#FFF4DE', color: colors.warn },
-};
+/** Badge colours of a consent status in the current palette. */
+function tone(colors: Palette, status: ConsentStatus): { background: string; color: string } {
+  return {
+    given: { background: colors.successBg, color: colors.success }, website: { background: colors.infoBg, color: colors.info },
+    revoked: { background: colors.dangerBg, color: colors.danger }, none: { background: colors.warningBg, color: colors.warning },
+  }[status];
+}
 const pick = (row: Entity, camel: string, snake: string) => asText(row[camel] ?? row[snake]);
 
 function rowText(row: Entity): string {
@@ -30,6 +34,8 @@ type Props = { athlete: Entity; collections: Collections; role: Role; accent: st
 
 /** «Согласие на обработку данных» in the athlete card (152-ФЗ): status, record a signed form, revoke. */
 export function ConsentBlock({ athlete, collections, role, accent, onCommand, former }: Props) {
+  const { colors } = useUiTheme();
+  const ui = useUi();
   const [mode, setMode] = useState<'view' | 'record' | 'revoke'>('view');
   const [form, setForm] = useState<ConsentForm>('paper');
   const [signedOn, setSignedOn] = useState(''); const [validUntil, setValidUntil] = useState(''); const [givenBy, setGivenBy] = useState('');
@@ -58,14 +64,14 @@ export function ConsentBlock({ athlete, collections, role, accent, onCommand, fo
 
   const statusText = state.status === 'none' && state.expired ? 'нет (срок истёк)' : CONSENT_STATUS_LABELS[state.status];
   return <Section title="Согласие на обработку данных" hint="По 152-ФЗ: согласие родителя на обработку персональных данных ребёнка.">
-    <View testID="consent-status" accessibilityLabel={`Согласие на обработку данных: ${statusText}`} style={[ui.badge, { backgroundColor: tone[state.status].background }]}>
-      <Text style={[ui.badgeText, { color: tone[state.status].color }]}>Согласие: {statusText}{pending ? ' · ждёт отправки' : ''}</Text>
+    <View testID="consent-status" accessibilityLabel={`Согласие на обработку данных: ${statusText}`} style={[ui.badge, { backgroundColor: tone(colors, state.status).background }]}>
+      <Text style={[ui.badgeText, { color: tone(colors, state.status).color }]}>Согласие: {statusText}{pending ? ' · ждёт отправки' : ''}</Text>
     </View>
     {current && state.status !== 'revoked' ? <Text style={ui.help}>{rowText(current)}</Text> : null}
     {state.status === 'website' ? <Text style={ui.help}>Родитель принял оферту на сайте: в ней есть согласие на обработку данных. Бумажное согласие можно записать дополнительно.</Text> : null}
     {state.status === 'revoked' && current ? <Text style={[ui.help, { color: colors.danger }]}>Отозвано {formatRuDate(pick(current, 'revokedOn', 'revoked_on'))}{pick(current, 'revokeReason', 'revoke_reason') ? `: ${pick(current, 'revokeReason', 'revoke_reason')}` : ''}</Text> : null}
     {state.status === 'none' || state.status === 'revoked' ? <Text style={ui.help}>Без согласия данные спортсмена нельзя передавать третьим лицам, например в заявке на турнир.</Text> : null}
-    {notice ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">{notice}</Text> : null}
+    {notice ? <Text style={[ui.help, { color: colors.success }]} accessibilityLiveRegion="polite">{notice}</Text> : null}
     {error && mode === 'view' ? <Text style={ui.error}>{error}</Text> : null}
 
     {editable && mode === 'view' ? <Btn testID="consent-record" accent={accent} title="Записать согласие" accessibilityLabel={`Записать согласие на обработку данных: ${entityName(athlete)}`} onPress={openRecord} /> : null}
@@ -110,6 +116,7 @@ export function ConsentBlock({ athlete, collections, role, accent, onCommand, fo
  * the card keeps payments, attendance and results under «Удалено по запросу». Confirmed by typing УДАЛИТЬ.
  */
 export function AnonymizeBlock({ athlete, role, accent, onCommand }: { athlete: Entity; role: Role; accent: string; onCommand: OnCommand }) {
+  const ui = useUi();
   const [typed, setTyped] = useState('');
   const { busy, error, setError, run } = useCommandRunner(onCommand);
   if (isAnonymized(athlete) || athlete.anonymizedPending === true) return <Section title="Персональные данные">

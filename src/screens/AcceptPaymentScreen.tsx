@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { isFormerForCoach } from '../athletes/athleteStats';
 import { athleteHalls, confirmPaymentText, currentPeriod, monthPayment, parseRubles, PaymentMethod, shiftPeriod, statusLabels } from '../monthlyPayments';
 import { asText, Collections, entityName, Role, sameId } from '../types';
-import { Button, Card, chargeAmountText, Chips, colors, confirmAction, Field, id, kopecksToInput, moneyKopecks, Notice, periodLabel, ScreenHeader, space, type } from '../ui';
+import { Button, Card, chargeAmountText, Chips, confirmAction, Field, id, kopecksToInput, makeStyles, moneyKopecks, Notice, periodLabel, ScreenHeader, space, type, useUiTheme } from '../ui';
 import type { AddCommand } from './shared';
 
 type Props = {
@@ -21,6 +21,8 @@ type Props = {
  * and sent as `monthly.payment`; the server creates the month's charge (site price, family discount) if needed.
  */
 export function AcceptPaymentScreen({ athleteId, initialPeriod, collections, role, add, onBack }: Props) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   const [period, setPeriod] = useState(initialPeriod || currentPeriod());
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
@@ -100,7 +102,7 @@ export function AcceptPaymentScreen({ athleteId, initialPeriod, collections, rol
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   months: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginVertical: space.s },
   monthButton: { paddingHorizontal: 12 },
   month: { flex: 1, textAlign: 'center', color: colors.ink, fontSize: type.title, fontWeight: '800' },
@@ -108,4 +110,4 @@ const s = StyleSheet.create({
   text: { color: colors.ink, fontSize: type.body, lineHeight: 23, marginTop: 2 },
   strong: { fontWeight: '800' },
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: space.m },
-});
+}));

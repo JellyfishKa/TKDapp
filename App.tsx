@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Image, KeyboardAvoidingView, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AppState, Image, KeyboardAvoidingView, Linking, Platform, Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
-import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { acceptInvite, configureDeviceDisabled, configureDeviceIdentity, configureRefreshTokenStore, guardianLinkCode, inviteGuardian, login, logout, normalizeServerUrl, refreshToken, SignedIn } from './src/api';
 import { DeviceIdentity, deviceName, devicePlatform } from './src/security/deviceInfo';
@@ -16,7 +15,7 @@ import { launchServer, onBrowserOnline, PIN_REQUIRED_FOR_SAVED_SESSION, register
 import { isOtherTabProblem } from './src/dbPlatform';
 import { startPhase } from './src/startPhase';
 import { prepareQrScanner } from './src/qrScanner';
-import { checkPin, clearAccount, deviceId, forgetSessionWithoutPin, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readProfile, readSavedFederation, savePin, saveProfile, saveRefreshToken, saveSession, sessionEpoch, signOutAccount, UnsentChangesError } from './src/local';
+import { checkPin, clearAccount, deviceId, forgetSessionWithoutPin, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readAppearance, readProfile, readSavedFederation, saveAppearance, savePin, saveProfile, saveRefreshToken, saveSession, sessionEpoch, signOutAccount, UnsentChangesError } from './src/local';
 import { configureErrorReporting, conflictSummary, flushErrors, installGlobalHandlers, recordError } from './src/errorReporting';
 import { ErrorBoundary } from './src/ErrorBoundary';
 import { AboutScreen } from './src/AboutScreen';
@@ -27,7 +26,9 @@ import { describeProblem, OFFLINE_SIGN_IN_MESSAGE, ProblemInfo } from './src/err
 import { createTrailingDebounce } from './src/writeQueue';
 import { foregroundOn } from './src/theme';
 import { NavigationProvider, Route, useNavigationStack } from './src/navigation';
-import { BottomNav, colors, fallbackAccent, fallbackSecondary, id, Notice, NavItem, space, type, UiThemeProvider, validColor } from './src/ui';
+import { BottomNav, id, makeStyles, Notice, NavItem, space, ThemeStatusBar, type, UiThemeProvider, useResolvedTheme } from './src/ui';
+import { Appearance, DEFAULT_APPEARANCE } from './src/ui/appearance';
+import { AppearanceScreen } from './src/screens/AppearanceScreen';
 import { AuthScreen, InviteScreen, LoadingScreen, OtherTabScreen } from './src/screens/AuthScreens';
 import { TodayScreen } from './src/screens/TodayScreen';
 import { AttendanceScreen } from './src/screens/AttendanceScreen';
@@ -111,14 +112,31 @@ function Ticking({ render }: { render: () => React.ReactNode }) {
   return <>{render()}</>;
 }
 
+/** 0.8.9 «Оформление» of this device: read once at start, saved on every change, re-read after «Сменить федерацию». */
+function useDeviceAppearance() {
+  const [appearance, setAppearance] = useState<Appearance | null>(null);
+  const reload = useCallback(() => readAppearance().catch(() => DEFAULT_APPEARANCE).then(setAppearance), []);
+  useEffect(() => { void reload(); }, [reload]);
+  const change = useCallback((next: Appearance) => {
+    setAppearance(next);
+    void saveAppearance(next).catch(error => console.warn('Saving the appearance failed:', error));
+  }, []);
+  return { appearance, change, reload };
+}
+type AppearanceControl = Omit<ReturnType<typeof useDeviceAppearance>, 'appearance'> & { appearance: Appearance };
+
 export default function App() {
   // «Перезапустить» on the error screen remounts the whole interface; the data on the phone stays.
   const [generation, setGeneration] = useState(0);
+  const { appearance, change, reload } = useDeviceAppearance();
+  const theme = useResolvedTheme(appearance || DEFAULT_APPEARANCE, null);
+  // A moment at start while the choice is read, so a dark theme never flashes light.
+  if (!appearance) return null;
   // Web: «Сохранить файл» / «Открыть письмо» when a download or a letter needs one more tap (src/platform/tapPrompt.ts).
-  return <SafeAreaProvider><ErrorBoundary onRestart={() => setGeneration(n => n + 1)}><AppContent key={generation} /></ErrorBoundary>{Platform.OS === 'web' ? <TapPrompt /> : null}</SafeAreaProvider>;
+  return <SafeAreaProvider><UiThemeProvider theme={theme}><ErrorBoundary onRestart={() => setGeneration(n => n + 1)}><AppContent key={generation} appearance={{ appearance, change, reload }} /></ErrorBoundary>{Platform.OS === 'web' ? <TapPrompt /> : null}</UiThemeProvider></SafeAreaProvider>;
 }
 
-function AppContent() {
+function AppContent({ appearance }: { appearance: AppearanceControl }) {
   const insets = useSafeAreaInsets();
   const windowSize = useWindowDimensions();
   const [phase, setPhase] = useState<'loading' | 'connect' | 'login' | 'invite' | 'pin' | 'setupPin' | 'ready' | 'otherTab'>('loading');
@@ -189,8 +207,10 @@ function AppContent() {
   // Error reports name the current screen and scrub the names and contacts found in the data on the phone.
   configureErrorReporting({ collections: () => dataRef.current?.collections, screen: () => nav.current?.name || tab });
 
-  const accent = validColor(data?.federation.primaryColor, fallbackAccent);
-  const secondary = validColor(data?.federation.secondaryColor, fallbackSecondary);
+  // Federation colours: of the loaded data, or kept after «Выйти из аккаунта» for the sign-in screens.
+  const theme = useResolvedTheme(appearance.appearance, data?.federation || savedTheme);
+  const { accent, colors } = theme;
+  const s = useStyles(theme);
   const collections = data?.collections || {};
 
   useEffect(() => { (async () => {
@@ -456,6 +476,7 @@ function AppContent() {
     await clearAccount();
     endSession();
     setServer(''); setServerInput(''); setSavedTheme(null);
+    void appearance.reload();
     leaveToSignIn('connect');
   }
   /** «Выйти из аккаунта»: keeps the server address and the theme; refuses while changes wait to be sent. */
@@ -505,19 +526,15 @@ function AppContent() {
 
   if (phase === 'loading') return <LoadingScreen />;
   if (phase === 'otherTab') return <OtherTabScreen message={onlineError} onReload={reloadPage} />;
-  // Sign-in screens keep the federation colours after «Выйти из аккаунта» (or use the ones of the loaded data).
-  const authTheme = data?.federation || savedTheme;
-  const authAccent = validColor(authTheme?.primaryColor, fallbackAccent);
-  const authSecondary = validColor(authTheme?.secondaryColor, fallbackSecondary);
-  if (phase === 'invite') return <UiThemeProvider accent={authAccent} secondary={authSecondary}><InviteScreen server={server} busy={busy} error={onlineError}
+  if (phase === 'invite') return <UiThemeProvider theme={theme}><InviteScreen server={server} busy={busy} error={onlineError}
     inviteCode={inviteCode} setInviteCode={setInviteCode} password={invitePassword} setPassword={setInvitePassword}
     confirmation={invitePasswordConfirmation} setConfirmation={setInvitePasswordConfirmation}
     showPassword={showInvitePassword} toggleShowPassword={() => setShowInvitePassword(value => !value)} passwordError={invitePasswordError}
     onSubmit={() => void activateInvite()} onBack={() => { clearInvitePassword(); setOnlineError(''); setPhase('login'); }} /></UiThemeProvider>;
-  if (phase === 'login' && challenge) return <UiThemeProvider accent={authAccent} secondary={authSecondary}><DeviceVerification key={challenge.challenge.challengeId} server={server}
+  if (phase === 'login' && challenge) return <UiThemeProvider theme={theme}><DeviceVerification key={challenge.challenge.challengeId} server={server}
     challenge={challenge.challenge} deviceId={challenge.deviceId} onStartOver={() => { setChallenge(null); setOnlineError(''); }}
     onSignedIn={async session => { try { await completeSignIn(session); } catch (error) { signInFailed(error); } }} /></UiThemeProvider>;
-  if (phase !== 'ready' || !data) return <UiThemeProvider accent={authAccent} secondary={authSecondary}><AuthScreen phase={phase === 'ready' ? 'pin' : phase} server={server} busy={busy} error={onlineError}
+  if (phase !== 'ready' || !data) return <UiThemeProvider theme={theme}><AuthScreen phase={phase === 'ready' ? 'pin' : phase} server={server} busy={busy} error={onlineError}
     updateAction={updateRequired && phase === 'login' ? { title: Platform.OS === 'web' ? 'Обновить страницу' : 'Скачать новую версию', onPress: updateApp } : undefined}
     serverInput={serverInput} setServerInput={setServerInput} email={email} setEmail={setEmail} password={password} setPassword={setPassword} pin={pin} setPin={setPin}
     onConnect={() => void connect()} onScan={startScanner} onSignIn={() => void signIn()} onInvite={() => { setOnlineError(''); setPhase('invite'); }} onOtherServer={() => setPhase('connect')}
@@ -548,7 +565,8 @@ function AppContent() {
       case 'reports': return <ReportsScreen collections={data.collections} role={data.staff.role} staffId={data.staff.id} accent={accent} onBack={nav.back} />;
       case 'federationReports': return <FederationReportsScreen onBack={nav.back} />;
       case 'account': return <AccountScreen data={data} server={server} syncing={syncing} onSync={() => void refresh(data)} onSignOut={() => void changeFederation()}
-        onLogout={() => void signOutOfAccount()} onSendAndLogout={() => void sendThenSignOut()} onOpenSecurity={() => nav.navigate({ name: 'security' })} onBack={nav.back} />;
+        onLogout={() => void signOutOfAccount()} onSendAndLogout={() => void sendThenSignOut()} onOpenSecurity={() => nav.navigate({ name: 'security' })} onOpenAppearance={() => nav.navigate({ name: 'appearance' })} onBack={nav.back} />;
+      case 'appearance': return <AppearanceScreen appearance={appearance.appearance} federation={data.federation} onChange={appearance.change} onBack={nav.back} />;
       case 'security': return <SecurityScreen onBack={nav.back} />;
       case 'staff': return <StaffScreen base={server} role={data.staff.role} collections={data.collections} accent={accent} staffId={data.staff.id} staffName={data.staff.fullName} onCommand={(type, payload) => add(type, payload)} onChanged={async () => { await refresh(data); }} onBack={nav.back}
         pending={data.outbox.filter(command => !data.applied?.includes(command.id))} />;
@@ -584,9 +602,9 @@ function AppContent() {
   const unsent = unsentCount(data);
   const status = syncing ? { text: 'Отправляем…', dot: colors.info } : data.conflicts.length ? { text: `Требуют решения: ${data.conflicts.length}`, dot: colors.danger } : unsent ? { text: `Не отправлено: ${unsent}`, dot: '#C98A12' } : { text: 'Всё отправлено', dot: colors.success };
 
-  return <UiThemeProvider accent={accent} secondary={secondary}><NavigationProvider value={nav}><LicenseContext.Provider value={{ license: data.license || null, outbox: data.outbox }}>
+  return <UiThemeProvider theme={theme}><NavigationProvider value={nav}><LicenseContext.Provider value={{ license: data.license || null, outbox: data.outbox }}>
     <View style={[s.app, webColumn, webColumn && windowSize.width > WEB_MAX_WIDTH && s.webColumnFramed]}>
-      <ExpoStatusBar style="dark" />
+      <ThemeStatusBar />
       <View style={{ flex: 1 }} importantForAccessibility={nav.current ? 'no-hide-descendants' : 'auto'}>
         <View style={[s.topBar, { paddingTop: insets.top + 8, paddingLeft: insets.left + 16, paddingRight: insets.right + 12 }]}>
           {data.federation.logoUrl ? <Image source={{ uri: data.federation.logoUrl }} style={s.logo} accessibilityIgnoresInvertColors /> : <View style={[s.logo, { backgroundColor: accent }]}><Text style={{ color: foregroundOn(accent), fontWeight: '800', fontSize: 12 }}>ТКД</Text></View>}
@@ -643,7 +661,7 @@ function AppContent() {
   </LicenseContext.Provider></NavigationProvider></UiThemeProvider>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   app: { flex: 1, backgroundColor: colors.page },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 10, backgroundColor: colors.page },
   logo: { width: 36, height: 36, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
@@ -657,4 +675,4 @@ const s = StyleSheet.create({
   detailText: { color: colors.muted, fontSize: 13, lineHeight: 18, paddingHorizontal: 4, paddingBottom: 6 },
   webColumnFramed: { borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.line },
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.page, zIndex: 10, elevation: 20 },
-});
+}));

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { PeriodReports } from '../EventTools';
 import { FederationThemeSettings } from '../FederationTheme';
 import { OrganizationSetup } from '../OrganizationSetup';
@@ -7,11 +7,13 @@ import { isLicenseConflict } from '../license';
 import { plural } from '../orgRules';
 import type { AppData } from '../sync';
 import { Conflict, Federation } from '../types';
-import { blockStyles, Button, Card, colors, confirmAction, Empty, Notice, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
+import { useBlockStyles, Button, Card, confirmAction, Empty, makeStyles, Notice, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
 import { canRetryConflict, commandLabel, conflictSubject, roleLabel, unsentCount } from './model';
 
 /** «Отправка данных»: what is still on the phone and what the server refused. */
 export function SyncScreen({ data, syncing, onSync, onRetry, onDiscard, onBack }: { data: AppData; syncing: boolean; onSync: () => void; onRetry: (c: Conflict) => void; onDiscard: (c: Conflict) => void; onBack: () => void }) {
+  const blockStyles = useBlockStyles();
+  const s = useStyles();
   const waiting = unsentCount(data);
   return <View>
     <ScreenHeader title="Отправка данных" purpose="Приложение работает без интернета: отметки сохраняются на этом устройстве и отправляются на сервер, когда появится связь." onBack={onBack} />
@@ -77,10 +79,13 @@ type AccountProps = {
   onSendAndLogout?: () => void;
   /** 0.8.7 «Безопасность»: devices and the authenticator app. */
   onOpenSecurity?: () => void;
+  /** 0.8.9 «Оформление»: theme, colour and text size of this device. */
+  onOpenAppearance?: () => void;
   onBack: () => void;
 };
 
-export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogout, onSendAndLogout, onOpenSecurity, onBack }: AccountProps) {
+export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogout, onSendAndLogout, onOpenSecurity, onOpenAppearance, onBack }: AccountProps) {
+  const s = useStyles();
   const waiting = unsentCount(data);
   const refused = data.conflicts.length;
   return <View>
@@ -93,6 +98,7 @@ export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogo
     </Card>
     <Button title={syncing ? 'Обновляем…' : 'Обновить данные'} kind="outline" icon="refresh" onPress={onSync} disabled={syncing} />
     {onOpenSecurity ? <Row testID="account-security" icon="settings" title="Безопасность" subtitle="Устройства с доступом к аккаунту и приложение-аутентификатор" onPress={onOpenSecurity} /> : null}
+    {onOpenAppearance ? <Row testID="account-appearance" icon="palette" title="Оформление" subtitle="Тема, цвет и размер текста на этом устройстве" onPress={onOpenAppearance} /> : null}
     {onLogout ? <Section title="Выйти из аккаунта" hint="Например, чтобы на этом устройстве вошёл другой сотрудник. Адрес сервера и оформление федерации останутся, данные вашего аккаунта будут удалены с этого устройства.">
       {waiting ? <>
         <Notice tone="warning" title={`Не отправлено изменений: ${waiting}`} detail="Сначала отправьте их на сервер, иначе они пропадут. Нужен интернет." />
@@ -108,10 +114,10 @@ export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogo
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   big: { color: colors.ink, fontSize: 44, fontWeight: '800', fontVariant: ['tabular-nums'] },
   bigLabel: { color: colors.ink, fontSize: type.lead, fontWeight: '700' },
   conflictTitle: { color: colors.ink, fontSize: type.lead, fontWeight: '800' },
   conflictSubject: { color: colors.ink, fontSize: type.body, fontWeight: '600', lineHeight: 22, marginTop: 2 },
   conflictReason: { color: colors.muted, fontSize: type.body, lineHeight: 22, marginTop: 4, marginBottom: 6 },
-});
+}));

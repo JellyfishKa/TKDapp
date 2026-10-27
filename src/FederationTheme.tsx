@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { updateFederationTheme } from './api';
 import { getSession } from './local';
 import { Federation, asText } from './types';
-import { Button, Card, Notice, UiThemeProvider, colors, fallbackSecondary, radius, touch, type } from './ui';
+import { Button, Card, makeStyles, Notice, UiThemeProvider, radius, touch, type, useUiTheme } from './ui';
 
 const hex = /^#[0-9a-fA-F]{6}$/;
 
 /** Text input without auto-capitalisation (links and color codes must not change case). */
 function PlainField({ label, value, onChangeText, hint, placeholder }: { label: string; value: string; onChangeText: (value: string) => void; hint: string; placeholder?: string }) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   return <View style={s.field}>
     <Text style={s.label}>{label}</Text>
     <TextInput accessibilityLabel={label} accessibilityHint={hint} style={s.input} value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.faint} autoCapitalize="none" autoCorrect={false} />
@@ -17,6 +19,7 @@ function PlainField({ label, value, onChangeText, hint, placeholder }: { label: 
 }
 
 export function FederationThemeSettings({ federation, accent, onChanged }: { federation: Federation; accent: string; onChanged: (theme: Federation) => Promise<void> }) {
+  const s = useStyles();
   const [name, setName] = useState(federation.name);
   const [logoUrl, setLogoUrl] = useState(federation.logoUrl || '');
   const [primaryColor, setPrimaryColor] = useState(federation.primaryColor || '#0A6580');
@@ -44,7 +47,7 @@ export function FederationThemeSettings({ federation, accent, onChanged }: { fed
     } catch (e) { setError(asText((e as Error).message)); }
     finally { setBusy(false); }
   }
-  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><View>
+  return <UiThemeProvider accent={accent}><View>
     <Text style={s.intro}>Название, логотип и цвета видят все сотрудники в приложении. Тарифы при этом не меняются.</Text>
     <PlainField label="Название федерации" value={name} onChangeText={change(setName)} hint="Так федерация называется в приложении." />
     <PlainField label="Ссылка на логотип" value={logoUrl} onChangeText={change(setLogoUrl)} hint="Адрес картинки в интернете, начинается с https://. Можно оставить пустым." placeholder="https://" />
@@ -61,7 +64,7 @@ export function FederationThemeSettings({ federation, accent, onChanged }: { fed
   </View></UiThemeProvider>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   intro: { color: colors.muted, fontSize: type.body, lineHeight: 23, marginBottom: 4 },
   field: { marginVertical: 8 },
   label: { color: colors.ink, fontSize: type.small, fontWeight: '700', marginBottom: 6 },
@@ -69,4 +72,4 @@ const s = StyleSheet.create({
   hint: { color: colors.muted, fontSize: type.small, lineHeight: 20, flexShrink: 1, marginTop: 5 },
   preview: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 12 },
   swatch: { width: 36, height: 36, borderRadius: radius.s, borderWidth: 1, borderColor: colors.line },
-});
+}));

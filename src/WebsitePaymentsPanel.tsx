@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { Collections, Entity, Role, asText, entityName, sameId } from './types';
 import { formatReceiptAmount, localPaymentMonth, receiptAmount, receiptPeriod, reviewReceipts, shiftPaymentMonth, sumReceiptAmounts, websitePaymentRows } from './websitePayments';
-import { Button, Card, Empty, Notice, Row, Section, UiThemeProvider, chargeLabel, colors, confirmAction, date, dateTime, fallbackSecondary, periodLabel, radius, serviceLabel, touch, type } from './ui';
+import { Button, Card, Empty, makeStyles, Notice, Row, Section, UiThemeProvider, chargeLabel, confirmAction, date, dateTime, periodLabel, radius, serviceLabel, touch, type, useUiTheme } from './ui';
 import { ReceiptAssignForm } from './ReceiptAssignForm';
 import { buildReceiptUnassign, canAssignReceipt, canUnassignReceipt } from './receiptAssign';
 
@@ -11,6 +11,8 @@ type Props = { collections: Collections; role: Role; accent: string;
   onCommand?: (type: string, payload: Record<string, unknown>) => Promise<void> };
 
 export function WebsitePayments({ collections, role, accent, onCommand }: Props) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   const [assigning, setAssigning] = useState(''); const [actionError, setActionError] = useState<{ id: string; text: string } | null>(null);
   const [month, setMonth] = useState(() => localPaymentMonth()); const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string[]>([]); const admin = role === 'federation_admin';
@@ -43,7 +45,7 @@ export function WebsitePayments({ collections, role, accent, onCommand }: Props)
       {actionError?.id === asText(receipt.id) ? <Notice tone="error" title={actionError.text} /> : null}
     </Card>;
   }
-  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><Section title="Оплаты с сайта" hint="Платежи, которые родители внесли на сайте федерации. Месяц определяется по тому, за какой период оплачена услуга, а не по дате платежа.">
+  return <UiThemeProvider accent={accent}><Section title="Оплаты с сайта" hint="Платежи, которые родители внесли на сайте федерации. Месяц определяется по тому, за какой период оплачена услуга, а не по дате платежа.">
     <Text style={s.help}>Здесь показаны только поступившие деньги. Долг и остаток по счетам здесь не считаются.</Text>
     <Text style={s.help}>{admin ? 'Вы видите все платежи с сайта. Платёж, не привязанный к счёту, сам по себе счёт не закрывает.' : 'Показаны платежи только по тем счетам, которые вам доступны. Остальные видит администратор.'}</Text>
     <View style={s.month}>
@@ -70,7 +72,7 @@ export function WebsitePayments({ collections, role, accent, onCommand }: Props)
     </> : null}
   </Section></UiThemeProvider>;
 }
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   name: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
   subtitle: { color: colors.ink, fontSize: type.lead, fontWeight: '800', marginTop: 24 },
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginVertical: 5 },
@@ -79,4 +81,4 @@ const s = StyleSheet.create({
   step: { marginVertical: 0, minWidth: 104 },
   input: { backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.s, minHeight: touch + 4, paddingHorizontal: 14, color: colors.ink, fontSize: type.body, marginBottom: 8 },
   receipt: { backgroundColor: colors.page, marginVertical: 4, marginLeft: 12 },
-});
+}));

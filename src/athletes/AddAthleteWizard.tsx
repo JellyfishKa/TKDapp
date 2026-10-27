@@ -5,8 +5,8 @@ import { Collections, Role, asText, entityName, sameId } from '../types';
 import { live } from '../archive';
 import { FamilyChoice, buildIntakeCommand, emailError, nameError, parseBirthDate, phoneError } from './athleteForm';
 import { canEditAthletes, familyTitle, groupCoaches, groupsOfPoint, pointsOfClub, searchFamilies } from './athleteStats';
-import { ScreenHeader, maskDateInput } from '../ui';
-import { Btn, Chip, Field, OnCommand, colors, ui, useCommandRunner } from './athleteUi';
+import { ScreenHeader, maskDateInput, useUiTheme } from '../ui';
+import { Btn, Chip, Field, OnCommand, useUi, useCommandRunner } from './athleteUi';
 
 export type AddAthleteWizardProps = {
   collections: Collections; role: Role; accent: string; onCommand: OnCommand;
@@ -20,6 +20,8 @@ const titles: Record<Step, string> = { club: 'Клуб', point: 'Зал', group:
 
 /** Club → Hall → Group (optional) → athlete → family; emits athlete.create or family.create. */
 export function AddAthleteWizard({ collections, role, accent, onCommand, onDone, onCancel, initialPointId, initialGroupId }: AddAthleteWizardProps) {
+  const { colors } = useUiTheme();
+  const ui = useUi();
   const clubs = live(collections.clubs); const points = live(collections.points);
   const initialPoint = points.find(p => sameId(p.id, initialPointId));
   const singleClub = clubs.length <= 1;
@@ -132,7 +134,7 @@ export function AddAthleteWizard({ collections, role, accent, onCommand, onDone,
       </> : null}
 
       {step === 'done' ? <><Text style={ui.title}>Спортсмен добавлен</Text>
-        <Text style={[ui.text, { color: colors.ok, marginVertical: 8 }]}>{added}{group ? ` — группа «${entityName(group)}»` : point ? ` — зал «${entityName(point)}», без группы` : ''}.</Text>
+        <Text style={[ui.text, { color: colors.success, marginVertical: 8 }]}>{added}{group ? ` — группа «${entityName(group)}»` : point ? ` — зал «${entityName(point)}», без группы` : ''}.</Text>
         <Text style={ui.help}>Запись сохранена на этом устройстве и отправится на сервер, когда будет интернет.</Text>
         <Btn kind="primary" accent={accent} title="Готово" onPress={onDone} />
         <Btn accent={accent} title={group ? 'Добавить ещё в эту же группу' : 'Добавить ещё в этот же зал'} onPress={addAnother} /></> : null}

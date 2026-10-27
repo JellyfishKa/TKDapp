@@ -1,7 +1,11 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { recordError } from './errorReporting';
-import { colors, space, type } from './ui/tokens';
+import { palettes } from './ui/appearance';
+import { space, type } from './ui/tokens';
+
+/** Always the light palette: this screen must not depend on the theme (themed-styles-codemod: skip). */
+const colors = palettes.light;
 
 type Props = { children: React.ReactNode; onRestart: () => void };
 type State = { failed: boolean };

@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { deleteProtocol, protocolCheck, uploadProtocol } from '../api';
 import { describeProblem } from '../errors';
 import { readPickedFileBase64 } from '../fileRead';
 import { withSession } from '../EventTools';
 import { Entity } from '../types';
-import { Button, Notice, Section, colors, confirmAction, radius, space, type } from '../ui';
+import { Button, makeStyles, Notice, Section, confirmAction, radius, space, type } from '../ui';
 import { base64Bytes } from './sendRules';
 import {
   PROTOCOL_MAX_BYTES, PROTOCOL_PICKER_TYPES, ProtocolCheck, groupProtocolProblems, normalizeProtocolCheck, problemTitle, protocolFileProblem, protocolSummary,
@@ -27,6 +27,7 @@ const problemText = (e: unknown) => (e as { status?: unknown } | null)?.status =
  * HTML protocol, remove it, and «Проверка протокола» — who is missing or differs from our application.
  */
 export function ProtocolPanel({ event, accent, notSynced, onChanged }: Props) {
+  const s = useStyles();
   const [check, setCheck] = useState<ProtocolCheck | null>(null);
   const [busy, setBusy] = useState<'' | 'check' | 'upload' | 'delete'>('');
   const [error, setError] = useState('');
@@ -108,7 +109,7 @@ export function ProtocolPanel({ event, accent, notSynced, onChanged }: Props) {
   </Section>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   help: { fontSize: type.small, color: colors.muted, lineHeight: 20 },
   current: { fontSize: type.body, color: colors.ink, fontWeight: '700' },
   subtitle: { fontSize: type.body, color: colors.ink, fontWeight: '800', marginTop: space.m },
@@ -116,4 +117,4 @@ const s = StyleSheet.create({
   groupTitle: { fontSize: type.body, color: colors.danger, fontWeight: '800' },
   item: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 6, marginTop: 4 },
   itemTitle: { fontSize: type.body, color: colors.ink, fontWeight: '600' },
-});
+}));

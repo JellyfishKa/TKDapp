@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import type { Collections, Entity, Staff } from '../types';
-import { Button, Card, Chips, colors, dateInputError, dateInputToIso, Field, maskDateInput, Notice, TimePicker, type } from '../ui';
+import { Button, Card, Chips, dateInputError, dateInputToIso, Field, makeStyles, maskDateInput, Notice, TimePicker, type } from '../ui';
 import { LESSON_NOTE_MAX, LessonEditForm, buildLessonUpdate, lessonCoachOptions, lessonEditBlocker, lessonEditFormOf, lessonTimeLocked } from './lessonEdit';
 
 type Props = {
@@ -20,6 +20,7 @@ const DURATIONS = [45, 60, 90, 120];
  * coach and note. Offline: lesson.update is queued and the lesson shows the change at once (offlineQueue projection).
  */
 export function LessonEditPanel({ lesson, attendance, collections, staff, onCommand }: Props) {
+  const s = useStyles();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<LessonEditForm>(() => lessonEditFormOf(lesson));
   const [error, setError] = useState('');
@@ -66,7 +67,7 @@ export function LessonEditPanel({ lesson, attendance, collections, staff, onComm
   </Card>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   title: { color: colors.ink, fontSize: type.body, fontWeight: '800' },
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginVertical: 6 },
-});
+}));

@@ -68,6 +68,8 @@ export type Route =
   | { name: 'setup' }
   | { name: 'theme' }
   | { name: 'account' }
+  /** «Оформление» (0.8.9): theme, colour and text size of this device only. */
+  | { name: 'appearance' }
   /** «Безопасность» (0.8.7): devices with access to the account, authenticator app. */
   | { name: 'security' };
 

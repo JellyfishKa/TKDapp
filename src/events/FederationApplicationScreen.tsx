@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { applicationSummary } from '../api';
 import { describeProblem } from '../errors';
 import { composeMail, MAIL_ASK_PREFIX, MAIL_ATTACHES_FILE, mailAvailable } from '../mail';
@@ -7,7 +7,7 @@ import { withSession } from '../EventTools';
 import { ApplicationSize } from '../screens/LicenseScreen';
 import { downloadXlsx, shareXlsx } from '../reports';
 import { Staff, asText, entityName, sameId } from '../types';
-import { Button, Empty, Notice, ScreenHeader, Section, colors, date, dateTime, radius, space, type } from '../ui';
+import { Button, Empty, makeStyles, Notice, ScreenHeader, Section, date, dateTime, radius, space, type, useUiTheme } from '../ui';
 import { EntryCollections, sheetEntries, deadlinePassed, isLocalId } from './entryRules';
 import { applicationConsentWarning } from '../consents/consentRules';
 import { fioOf } from '../register/profileRules';
@@ -34,6 +34,8 @@ const OFFLINE = 'Нет интернета. Общий лист жеребьёв
 
 /** «Общая заявка федерации» (0.6.0, administrator): all clubs' entries → one draw sheet → one letter to the organizer. */
 export function FederationApplicationScreen({ eventId, collections, accent, federationName, staff, onBack, onOpenClub, onCommand }: FederationApplicationScreenProps) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   const [server, setServer] = useState<ApplicationSummary | null>(null);
   const [busy, setBusy] = useState<'' | 'refresh' | 'download' | 'send'>('');
   const [error, setError] = useState('');
@@ -176,7 +178,7 @@ function sheetProblem(error: unknown): string {
   return describeProblem(error, OFFLINE).message;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.page },
   content: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 40, gap: space.s },
   counter: { fontSize: type.title, fontWeight: '800', color: colors.ink, marginTop: space.s },
@@ -187,4 +189,4 @@ const s = StyleSheet.create({
   help: { fontSize: type.small, color: colors.muted, lineHeight: 20 },
   history: { gap: 4, marginTop: space.s },
   historyLine: { fontSize: type.small, color: colors.ink, lineHeight: 20 },
-});
+}));

@@ -1,13 +1,15 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Pressable, ScrollView, StyleProp, Text, View, ViewStyle } from 'react-native';
 import { foregroundOn } from '../theme';
 import { Button } from './Button';
 import { Icon, IconName } from './Icon';
-import { colors, radius, space, touch, type } from './tokens';
-import { useUiTheme } from './UiTheme';
+import type { Palette } from './appearance';
+import { radius, space, touch, type } from './tokens';
+import { makeStyles, useUiTheme } from './UiTheme';
 
 /** Empty state: says what is missing and what to do next. Optional single action. */
 export function Empty({ title, detail, action, onAction }: { title: string; detail: string; action?: string; onAction?: () => void }) {
+  const s = useStyles();
   return <View style={s.empty}>
     <Text style={s.emptyTitle}>{title}</Text>
     <Text style={s.emptyDetail}>{detail}</Text>
@@ -16,11 +18,13 @@ export function Empty({ title, detail, action, onAction }: { title: string; deta
 }
 
 export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const s = useStyles();
   return <View style={[s.card, style]}>{children}</View>;
 }
 
 /** Section of a screen: heading, optional count, optional one-line hint and optional text action on the right. */
 export function Section({ title, count, hint, hintTestID, action, onAction, children }: { title: string; count?: number; hint?: string; hintTestID?: string; action?: string; onAction?: () => void; children?: React.ReactNode }) {
+  const s = useStyles();
   const { accent } = useUiTheme();
   return <View style={s.section}>
     <View style={s.sectionHead}>
@@ -33,11 +37,16 @@ export function Section({ title, count, hint, hintTestID, action, onAction, chil
 }
 
 export type NoticeTone = 'info' | 'warning' | 'error' | 'success';
-const toneColors: Record<NoticeTone, [string, string]> = { info: [colors.infoBg, colors.info], warning: [colors.warningBg, colors.warning], error: [colors.dangerBg, colors.danger], success: [colors.successBg, colors.success] };
+/** [background, text] of a notice tone in the current palette. */
+function noticeTone(colors: Palette, tone: NoticeTone): [string, string] {
+  return { info: [colors.infoBg, colors.info], warning: [colors.warningBg, colors.warning], error: [colors.dangerBg, colors.danger], success: [colors.successBg, colors.success] }[tone] as [string, string];
+}
 
 /** Inline message. When `onPress` is given the whole notice is a button. */
 export function Notice({ tone = 'info', title, detail, onPress, icon }: { tone?: NoticeTone; title: string; detail?: string; onPress?: () => void; icon?: IconName }) {
-  const [bg, fg] = toneColors[tone];
+  const s = useStyles();
+  const { colors } = useUiTheme();
+  const [bg, fg] = noticeTone(colors, tone);
   const content = <>
     <Icon name={icon || (tone === 'success' ? 'check' : tone === 'info' ? 'list' : 'warning')} color={fg} size={22} />
     <View style={{ flex: 1 }}>
@@ -52,14 +61,19 @@ export function Notice({ tone = 'info', title, detail, onPress, icon }: { tone?:
 
 /** 0.8.5: colored status chips (payment completeness): [background, text]. */
 export type StatusTone = 'success' | 'warning' | 'partial' | 'error' | 'neutral';
-export const statusToneColors: Record<StatusTone, [string, string]> = { success: [colors.successBg, colors.success], warning: [colors.warningBg, colors.warning], partial: [colors.partialBg, colors.partial], error: [colors.dangerBg, colors.danger], neutral: [colors.page, colors.muted] };
+export function statusToneColors(colors: Palette, tone: StatusTone): [string, string] {
+  return { success: [colors.successBg, colors.success], warning: [colors.warningBg, colors.warning], partial: [colors.partialBg, colors.partial], error: [colors.dangerBg, colors.danger], neutral: [colors.page, colors.muted] }[tone] as [string, string];
+}
 export function StatusChip({ label, tone, testID }: { label: string; tone: StatusTone; testID?: string }) {
-  const [bg, fg] = statusToneColors[tone];
+  const s = useStyles();
+  const { colors } = useUiTheme();
+  const [bg, fg] = statusToneColors(colors, tone);
   return <Text testID={testID} style={[s.statusChip, { backgroundColor: bg, color: fg }]}>{label}</Text>;
 }
 
 /** Horizontal single-choice chips (groups, lessons, disciplines…). */
 export function Chips<T extends string>({ items, value, onChange, label }: { items: Array<{ value: T; label: string; testID?: string }>; value: T | ''; onChange: (value: T) => void; label?: string }) {
+  const s = useStyles();
   const { accent } = useUiTheme();
   return <View>
     {label ? <Text style={s.chipsLabel}>{label}</Text> : null}
@@ -76,8 +90,10 @@ export function Chips<T extends string>({ items, value, onChange, label }: { ite
 
 /** Small big-number tile for counters on the home screen. */
 export function CounterTile({ label, value, hint, tone = 'neutral', onPress, testID }: { label: string; value: number; hint: string; tone?: 'neutral' | 'warning' | 'error'; onPress?: () => void; testID?: string }) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   const active = value > 0 && tone !== 'neutral';
-  const [bg, fg] = active ? toneColors[tone === 'error' ? 'error' : 'warning'] : [colors.card, colors.ink];
+  const [bg, fg] = active ? noticeTone(colors, tone === 'error' ? 'error' : 'warning') : [colors.card, colors.ink];
   return <Pressable testID={testID} accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={`${label}: ${value}. ${hint}`} disabled={!onPress} onPress={onPress} style={({ pressed }) => [s.tile, { backgroundColor: bg, borderColor: active ? bg : colors.line }, pressed && { opacity: .85 }]}>
     <Text style={[s.tileValue, { color: fg }]}>{value}</Text>
     <Text maxFontSizeMultiplier={1.2} style={[s.tileLabel, { color: fg }]}>{label}</Text>
@@ -85,12 +101,12 @@ export function CounterTile({ label, value, hint, tone = 'neutral', onPress, tes
   </Pressable>;
 }
 
-export const blockStyles = StyleSheet.create({
+export const useBlockStyles = makeStyles(({ colors }) => ({
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginVertical: 6 },
   error: { backgroundColor: colors.dangerBg, color: colors.danger, padding: 12, borderRadius: radius.s, marginVertical: 8, fontSize: type.body, lineHeight: 22 },
-});
+}));
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   empty: { backgroundColor: colors.card, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.lineStrong, padding: space.xl, borderRadius: radius.m, marginVertical: space.m },
   emptyTitle: { color: colors.ink, fontWeight: '800', fontSize: type.body },
   emptyDetail: { color: colors.muted, lineHeight: 22, fontSize: type.body, marginTop: 6 },
@@ -112,4 +128,4 @@ const s = StyleSheet.create({
   tileValue: { fontSize: 30, fontWeight: '800', fontVariant: ['tabular-nums'] },
   tileLabel: { fontSize: type.caption, lineHeight: 18, fontWeight: '800', marginTop: 2 },
   tileHint: { fontSize: type.caption, lineHeight: 17, marginTop: 4 },
-});
+}));

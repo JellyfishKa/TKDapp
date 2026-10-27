@@ -1,25 +1,28 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
+import { Pressable, Text, TextInput, TextInputProps, View } from 'react-native';
 import { foregroundOn, readableAccent } from '../theme';
 import { Entity } from '../types';
 import { CommandDraft } from './athleteForm';
 import { showAlert } from '../ui/dialog';
+import { makeStyles, useUiTheme } from '../ui';
 
 // Small local building blocks for the athlete screens (base font 16, touch targets ≥ 48dp).
 
-export const colors = { ink: '#15293B', muted: '#5C6E7D', line: '#D5DFE5', soft: '#F3F6F8', danger: '#9D342A', ok: '#1F6B3A', warn: '#8A5A00' };
 
 type BtnKind = 'primary' | 'outline' | 'quiet' | 'danger';
 export function Btn({ title, onPress, accent, kind = 'outline', disabled, accessibilityLabel, testID }: { title: string; onPress: () => void; accent: string; kind?: BtnKind; disabled?: boolean; accessibilityLabel?: string; testID?: string }) {
+  const { colors } = useUiTheme();
+  const ui = useUi();
   const background = kind === 'primary' ? accent : 'transparent';
-  const color = kind === 'primary' ? foregroundOn(accent) : kind === 'danger' ? colors.danger : readableAccent(accent);
-  const border = kind === 'primary' ? accent : kind === 'danger' ? colors.danger : kind === 'outline' ? readableAccent(accent) : 'transparent';
+  const color = kind === 'primary' ? foregroundOn(accent) : kind === 'danger' ? colors.danger : readableAccent(accent, colors);
+  const border = kind === 'primary' ? accent : kind === 'danger' ? colors.danger : kind === 'outline' ? readableAccent(accent, colors) : 'transparent';
   return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => [ui.btn, { backgroundColor: background, borderColor: border }, (pressed || disabled) && { opacity: disabled ? 0.45 : 0.75 }]}>
     <Text style={[ui.btnText, { color }]}>{title}</Text>
   </Pressable>;
 }
 export function Chip({ label, selected, onPress, accent, detail, testID }: { label: string; selected: boolean; onPress: () => void; accent: string; detail?: string; testID?: string }) {
+  const ui = useUi();
   return <Pressable testID={testID} accessibilityRole="radio" accessibilityState={{ selected }} onPress={onPress}
     style={[ui.chip, selected && { backgroundColor: accent, borderColor: accent }]}>
     <Text style={[ui.chipText, selected && { color: foregroundOn(accent) }]}>{label}</Text>
@@ -27,11 +30,14 @@ export function Chip({ label, selected, onPress, accent, detail, testID }: { lab
   </Pressable>;
 }
 export function Section({ title, children, hint }: { title: string; children: React.ReactNode; hint?: string }) {
+  const ui = useUi();
   return <View style={ui.section}><Text accessibilityRole="header" style={ui.sectionTitle}>{title}</Text>{hint ? <Text style={ui.help}>{hint}</Text> : null}{children}</View>;
 }
 export function Field({ label, error, ...props }: TextInputProps & { label: string; error?: string }) {
+  const { colors } = useUiTheme();
+  const ui = useUi();
   return <View style={ui.field}><Text style={ui.label}>{label}</Text>
-    <TextInput accessibilityLabel={label} placeholderTextColor="#8A99A6" {...props} style={[ui.input, !!error && { borderColor: colors.danger }]} />
+    <TextInput accessibilityLabel={label} placeholderTextColor={colors.faint} {...props} style={[ui.input, !!error && { borderColor: colors.danger }]} />
     {error ? <Text style={ui.error}>{error}</Text> : null}</View>;
 }
 export type OnCommand = (type: string, payload: Record<string, unknown>, entity?: Entity) => Promise<void> | void;
@@ -56,8 +62,8 @@ export function confirmAction(title: string, message: string, confirmText: strin
   showAlert(title, message, [{ text: 'Отмена', style: 'cancel' }, { text: confirmText, style: 'destructive', onPress: onConfirm }]);
 }
 
-export const ui = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#FFFFFF' },
+export const useUi = makeStyles(({ colors }) => ({
+  screen: { flex: 1, backgroundColor: colors.card },
   // The overlay in App.tsx already pads the top safe-area inset of these self-scrolling screens; 8 matches other stack screens.
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 40 },
   title: { fontSize: 24, fontWeight: '800', color: colors.ink },
@@ -67,9 +73,9 @@ export const ui = StyleSheet.create({
   error: { fontSize: 15, lineHeight: 21, color: colors.danger, marginVertical: 6 },
   section: { marginTop: 24 },
   sectionTitle: { fontSize: 19, fontWeight: '800', color: colors.ink, marginBottom: 8 },
-  row: { paddingVertical: 12, borderBottomWidth: 1, borderColor: '#E8EDF0', minHeight: 48, justifyContent: 'center' },
+  row: { paddingVertical: 12, borderBottomWidth: 1, borderColor: colors.line, minHeight: 48, justifyContent: 'center' },
   rowLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  card: { backgroundColor: colors.soft, borderRadius: 12, padding: 14, marginVertical: 6 },
+  card: { backgroundColor: colors.page, borderRadius: 12, padding: 14, marginVertical: 6 },
   badge: { alignSelf: 'flex-start', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 5, marginTop: 8 },
   badgeText: { fontSize: 14, fontWeight: '700' },
   btn: { minHeight: 48, borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', marginVertical: 6 },
@@ -82,4 +88,4 @@ export const ui = StyleSheet.create({
   label: { fontSize: 16, fontWeight: '700', color: colors.ink, marginBottom: 6 },
   input: { minHeight: 48, borderWidth: 1, borderColor: colors.line, borderRadius: 12, paddingHorizontal: 14, fontSize: 16, color: colors.ink },
   link: { minHeight: 48, justifyContent: 'center' },
-});
+}));

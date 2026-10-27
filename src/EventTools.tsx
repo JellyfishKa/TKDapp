@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { getSession, saveSession, sessionEpoch } from './local';
 import { refreshToken } from './api';
 import { shareXlsx } from './reports';
@@ -12,7 +12,7 @@ import { EVENT_LEVELS, EVENT_LEVEL_LABELS, EventLevel, eventLevelOf, festivalDis
 import { DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode } from './events/entryRules';
 import { FEATURE_OFF_TEXT, featureOn } from './license';
 import { useLicense } from './licenseContext';
-import { Button, Chips, Field, Notice, Section, UiThemeProvider, colors, dateInputError, dateInputToIso, fallbackSecondary, isoToDateInput, maskDateInput, radius, touch, type } from './ui';
+import { Button, Chips, Field, makeStyles, Notice, Section, UiThemeProvider, dateInputError, dateInputToIso, isoToDateInput, maskDateInput, radius, touch, type } from './ui';
 
 type EventUpdate = { eventId: string | number; title: string; location: string; organizer: string; description: string; registrationDeadline: string | null; paymentRequired: boolean;
   /** Draw-sheet header (0.4.0); sent only by federation administrators. */
@@ -45,6 +45,7 @@ function exportFile(path: string, label: string): Promise<void> {
 
 export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOrganizerEmail = isAdmin, canEdit = true }: { event: Entity; accent: string; onUpdate: (payload: EventUpdate) => Promise<void>; isAdmin?: boolean; canEditOrganizerEmail?: boolean;
   /** false for a federation tournament seen by a non-administrator (the server answers 403). */ canEdit?: boolean }) {
+  const s = useStyles();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
@@ -105,7 +106,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   const emailCheck = checkOrganizerEmails(organizerEmail, organizerEmailCc);
   // 0.8.0: Excel files are a feature of the individual tariff.
   const excelOn = featureOn(useLicense().license, 'excelReports');
-  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><Section title="Турнир: сведения и файлы" hint="Здесь можно поправить название, даты, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
+  return <UiThemeProvider accent={accent}><Section title="Турнир: сведения и файлы" hint="Здесь можно поправить название, даты, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
     {canEdit ? <Button title={editing ? 'Скрыть сведения' : 'Изменить сведения о турнире'} kind="outline" disabled={busy} onPress={() => setEditing(!editing)} />
       : <Text style={s.help}>Это турнир федерации: сведения о нём меняет администратор федерации.</Text>}
     {editing && canEdit ? <>
@@ -174,7 +175,7 @@ export function PeriodReports({ accent }: { accent: string }) {
     } catch (e) { setError(asText((e as Error).message)); }
     finally { setBusy(false); }
   }
-  return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><View>
+  return <UiThemeProvider accent={accent}><View>
     <Chips<PeriodKind> label="За какой период" items={[{ value: 'month', label: 'Месяц' }, { value: 'autumn', label: 'Сен–дек' }, { value: 'spring', label: 'Янв–май' }, { value: 'season', label: 'Сезон' }]} value={kind} onChange={value => { setKind(value); setYear(String(defaultReportYear(value, new Date()))); }} />
     <Field label="Год" value={year} onChangeText={setYear} keyboardType="numeric" hint="Сезон идёт с сентября по май, его год — год сентября: сезон 2025/26 это 2025. Для периода «Янв–май» укажите год января, например 2026." />
     {kind === 'month' ? <Field label="Номер месяца" value={month} onChangeText={setMonth} keyboardType="numeric" hint="От 1 (январь) до 12 (декабрь)." /> : null}
@@ -184,7 +185,7 @@ export function PeriodReports({ accent }: { accent: string }) {
   </View></UiThemeProvider>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: 8 },
   label: { color: colors.ink, fontSize: type.small, fontWeight: '700', marginTop: 12 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, marginBottom: 4 },
@@ -194,4 +195,4 @@ const s = StyleSheet.create({
   box: { width: 28, height: 28, borderRadius: radius.s, borderWidth: 2, borderColor: colors.lineStrong, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
   tick: { color: '#fff', fontWeight: '800', fontSize: type.body },
   checkboxText: { flex: 1, color: colors.ink, fontSize: type.body },
-});
+}));

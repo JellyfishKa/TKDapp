@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { athleteStatus, isFormerForCoach } from '../athletes/athleteStats';
 import { EventTools } from '../EventTools';
 import { canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
@@ -12,7 +12,7 @@ import { useNavigation } from '../navigation';
 import { ApplicationSize } from './LicenseScreen';
 import type { AppData } from '../sync';
 import { asText, Entity, entityName, sameId } from '../types';
-import { blockStyles, Button, Card, colors, confirmAction, date, Empty, id, Notice, radius, Row, ScreenHeader, Section, space, touch, type, useUiTheme } from '../ui';
+import { useBlockStyles, Button, Card, confirmAction, date, Empty, id, makeStyles, Notice, radius, Row, ScreenHeader, Section, space, touch, type, useUiTheme } from '../ui';
 import { entryStatusLabel } from './model';
 import type { AddCommand, OpenForm } from './shared';
 
@@ -32,6 +32,8 @@ const noop = () => {};
 
 /** «Турниры»: competitions (entries, performances, results, files) and summer camps. */
 export function EventsScreen({ data, add, openForm, invite, selectedCompetition, onSelectCompetition, selectedCamp, onSelectCamp }: Props) {
+  const blockStyles = useBlockStyles();
+  const s = useStyles();
   const { accent } = useUiTheme();
   const nav = useNavigation();
   const collections = data.collections;
@@ -153,6 +155,9 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
 
 /** Collapsed list with a search box: avoids a wall of 50 rows that each create an entry on tap. */
 function AddAthletes({ title, candidates, onAdd }: { title: string; candidates: Entity[]; onAdd: (athlete: Entity) => void }) {
+  const { colors } = useUiTheme();
+  const blockStyles = useBlockStyles();
+  const s = useStyles();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const q = query.trim().toLocaleLowerCase('ru');
@@ -167,11 +172,11 @@ function AddAthletes({ title, candidates, onAdd }: { title: string; candidates: 
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   eventCard: { marginTop: space.l, padding: space.l },
   eventTitle: { color: colors.ink, fontSize: type.title, fontWeight: '800' },
   entry: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, padding: space.m, marginVertical: 4 },
   entryName: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
   entryStatus: { color: colors.muted, fontSize: type.small, marginTop: 2, marginBottom: 4 },
   search: { borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.s, minHeight: touch + 4, paddingHorizontal: 14, fontSize: type.body, color: colors.ink, backgroundColor: colors.card, marginTop: space.s },
-});
+}));

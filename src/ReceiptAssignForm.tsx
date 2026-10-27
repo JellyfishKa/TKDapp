@@ -1,8 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { foregroundOn } from './theme';
 import { Collections, Entity, Role, asText, entityName, sameId } from './types';
-import { Button, Chips, Notice, colors, moneyKopecks, periodLabel, radius, serviceLabel, touch, type } from './ui';
+import { Button, Chips, makeStyles, Notice, moneyKopecks, periodLabel, radius, serviceLabel, touch, type, useUiTheme } from './ui';
 import { shiftPaymentMonth, receiptAmount } from './websitePayments';
 import { ASSIGN_SERVICES, AssignRow, AssignService, MAX_ASSIGN_ROWS, buildReceiptAssign, defaultAssignRows, familyAthletes, rowsTotal, searchAthletes } from './receiptAssign';
 
@@ -17,6 +17,8 @@ type Props = {
  * (several months or several children of one payment). Saved on the phone (receipt.assign), sent with the next sync.
  */
 export function ReceiptAssignForm({ receipt, collections, role, accent, onCommand, onDone }: Props) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   const [rows, setRows] = useState<AssignRow[]>(() => defaultAssignRows(receipt));
   const [searches, setSearches] = useState<string[]>(() => rows.map(() => ''));
   const [error, setError] = useState('');
@@ -87,7 +89,7 @@ export function ReceiptAssignForm({ receipt, collections, role, accent, onComman
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   box: { borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.m, padding: 12, marginVertical: 6, marginLeft: 12, backgroundColor: colors.card },
   title: { color: colors.ink, fontSize: type.body, fontWeight: '800' },
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginVertical: 4 },
@@ -105,4 +107,4 @@ const s = StyleSheet.create({
   month: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   monthName: { flex: 1, textAlign: 'center', color: colors.ink, fontSize: type.body, fontWeight: '800' },
   step: { marginVertical: 0, minWidth: 56 },
-});
+}));

@@ -5,6 +5,7 @@ import { COLLECTION_NAMES, CollectionName, Collections, Command, Conflict, Entit
 import { createSerialQueue } from './writeQueue';
 import { afterAccountWipe, connectionPragmas, encrypted, openProblem, openWithRetry, separateWriteConnection } from './dbPlatform';
 import { newDeviceId, validDeviceId } from './security/deviceInfo';
+import { Appearance, parseAppearance } from './ui/appearance';
 
 const KEY = 'tkdapp.sqlcipher.key';
 const TOKEN = 'tkdapp.session.token';
@@ -16,6 +17,8 @@ const PIN_FAIL = 'tkdapp.pin.failures';
 const PIN_LOCK = 'tkdapp.pin.lockUntil';
 /** 0.8.7: this install's device id. Never deleted by «Выйти из аккаунта» or «Сменить федерацию» (see deviceId()). */
 const DEVICE_ID = 'tkdapp.device.id';
+/** 0.8.9 «Оформление» of this device. Kept by «Выйти из аккаунта», deleted by «Сменить федерацию». */
+const APPEARANCE = 'tkdapp.appearance';
 /** How long a connection waits for another connection's lock before failing with «database is locked». */
 export const BUSY_TIMEOUT_MS = 5000;
 let database: SQLite.SQLiteDatabase | null = null;
@@ -79,6 +82,10 @@ export function deviceId(): Promise<string> {
   }
   return deviceIdLoading;
 }
+/** 0.8.9: theme, colour set and text size chosen on this device (the defaults when nothing valid is stored). */
+export async function readAppearance(): Promise<Appearance> { return parseAppearance(await SecureStore.getItemAsync(APPEARANCE)); }
+export async function saveAppearance(appearance: Appearance): Promise<void> { await SecureStore.setItemAsync(APPEARANCE, JSON.stringify(appearance)); }
+
 export async function hasPin(): Promise<boolean> { return !!(await SecureStore.getItemAsync(PIN_HASH)); }
 async function pinDigest(pin: string, salt: string): Promise<string> { return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `${salt}:${pin}`); }
 export async function savePin(pin: string): Promise<void> {
@@ -318,7 +325,7 @@ export async function forgetSessionWithoutPin(): Promise<void> {
   epoch += 1;
   await Promise.all([TOKEN, REFRESH, PIN_SALT, PIN_HASH, PIN_FAIL, PIN_LOCK].map(key => SecureStore.deleteItemAsync(key)));
 }
-/** «Сменить федерацию»: deletes the database, its key, the server address, the session and the PIN. */
+/** «Сменить федерацию»: deletes the database, its key, the server address, the session, the PIN and «Оформление». */
 export async function clearAccount(): Promise<void> {
   epoch += 1;
   await writeLocked(async () => {
@@ -326,5 +333,5 @@ export async function clearAccount(): Promise<void> {
     if (database) { await database.closeAsync(); database = null; }
     await SQLite.deleteDatabaseAsync('tkdapp.db');
   });
-  await Promise.all([KEY, TOKEN, REFRESH, SERVER, PIN_SALT, PIN_HASH, PIN_FAIL, PIN_LOCK].map(key => SecureStore.deleteItemAsync(key)));
+  await Promise.all([KEY, TOKEN, REFRESH, SERVER, PIN_SALT, PIN_HASH, PIN_FAIL, PIN_LOCK, APPEARANCE].map(key => SecureStore.deleteItemAsync(key)));
 }

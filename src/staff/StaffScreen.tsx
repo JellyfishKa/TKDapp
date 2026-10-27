@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { getSession as getStoredSession } from '../local';
 import { foregroundOn, readableAccent } from '../theme';
 import { Collections, Command, Entity, Role, asText, entityName, sameId } from '../types';
@@ -7,7 +7,7 @@ import { live } from '../archive';
 import { StaffMember, createInvite, fetchStaff, grantClub, grantStaffGroup, grantStaffPoint, revokeStaffGroup, setStaffActive, updateStaff } from './staffApi';
 import { EMAIL_PATTERN, canCoach, canReceiveGrants, groupCoaches, inviteShareMessage, leaderClubNames, memberGroupIds, roleLabel, staffEditDraft, staffEditRights, staffHalls } from './staffLogic';
 import { CoachTarget, CommandDraft, clubCoachState, coachClubCommand, coachGroupCommand, isGroupCoach, leaderClubRemoval, pendingLeaderRemoval } from './coachAssignment';
-import { ScreenHeader } from '../ui';
+import { makeStyles, ScreenHeader, useUiTheme } from '../ui';
 import { shareText } from '../shareText';
 import { showAlert } from '../ui/dialog';
 
@@ -36,9 +36,6 @@ export type StaffScreenProps = {
   pending?: Command[];
 };
 
-const ink = '#15293B';
-const muted = '#5B6B78';
-const line = '#D7E0E5';
 
 /** Short Android toast for the result of an action (the same text is also drawn inline where the action was started). */
 function toast(message: string) {
@@ -54,6 +51,7 @@ function confirm(title: string, message: string, action: string): Promise<boolea
 
 /** «Тренеры группы» block for a group screen. Uses synced `staffGrants` unless a loaded staff list is passed. */
 export function GroupCoaches({ groupId, collections, staff }: { groupId: string | number; collections: Collections; staff?: StaffMember[] }) {
+  const s = useStyles();
   const coaches = groupCoaches(groupId, collections, staff).filter(coach => coach.active);
   return <View style={s.groupCoaches}>
     <Text style={s.label}>Тренеры группы</Text>
@@ -64,6 +62,7 @@ export function GroupCoaches({ groupId, collections, staff }: { groupId: string 
 }
 
 export function StaffScreen({ base, role, collections, accent, staffId, onChanged, onBack, getSession = getStoredSession, onCommand, staffName, pending = [] }: StaffScreenProps) {
+  const s = useStyles();
   const points = live(collections.points);
   const groups = live(collections.groups);
   const clubs = live(collections.clubs);
@@ -87,7 +86,8 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
   const [editEmail, setEditEmail] = useState('');
   /** Staff member whose card the last action came from: its result is shown inside that card, not at the top of the page. */
   const [scope, setScope] = useState<number | null>(null);
-  const link = readableAccent(accent);
+  const { colors } = useUiTheme();
+  const link = readableAccent(accent, colors);
   const onAccent = foregroundOn(accent);
 
   // A ref keeps an inline getSession prop from re-triggering the initial load on every render.
@@ -140,7 +140,7 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
     const disabled = busy || !!options.disabled;
     return <Pressable testID={options.testID} accessibilityRole="button" accessibilityLabel={options.label || title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
       style={[s.button, kind === 'primary' ? { backgroundColor: accent } : kind === 'danger' ? s.danger : [s.outline, { borderColor: link }], disabled && s.disabled]}>
-      <Text style={[s.buttonText, { color: kind === 'primary' ? onAccent : kind === 'danger' ? '#9D342A' : link }]}>{title}</Text>
+      <Text style={[s.buttonText, { color: kind === 'primary' ? onAccent : kind === 'danger' ? colors.danger : link }]}>{title}</Text>
     </Pressable>;
   };
   const chip = (key: string, title: string, chosen: boolean, onPress: () => void, testID?: string) => <Pressable key={key} testID={testID} accessibilityRole="button" accessibilityState={{ selected: chosen }} onPress={onPress} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}><Text style={[s.chipText, chosen && { color: onAccent }]}>{title}</Text></Pressable>;
@@ -374,36 +374,36 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
   </ScrollView>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   page: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 48 },
-  label: { color: ink, fontSize: 16, fontWeight: '700', marginTop: 12, marginBottom: 4 },
-  body: { color: ink, fontSize: 16, lineHeight: 22 },
-  help: { color: muted, fontSize: 15, lineHeight: 21 },
+  label: { color: colors.ink, fontSize: 16, fontWeight: '700', marginTop: 12, marginBottom: 4 },
+  body: { color: colors.ink, fontSize: 16, lineHeight: 22 },
+  help: { color: colors.muted, fontSize: 15, lineHeight: 21 },
   field: { marginTop: 4 },
-  input: { borderWidth: 1, borderColor: line, borderRadius: 10, minHeight: 48, paddingHorizontal: 14, fontSize: 16, color: ink, backgroundColor: '#fff' },
+  input: { borderWidth: 1, borderColor: colors.line, borderRadius: 10, minHeight: 48, paddingHorizontal: 14, fontSize: 16, color: colors.ink, backgroundColor: colors.card },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 8 },
   chips: { marginVertical: 6, flexGrow: 0 },
-  chip: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: '#CCD8DE', borderRadius: 24, paddingHorizontal: 16, marginRight: 8 },
-  chipText: { color: ink, fontSize: 16, fontWeight: '600' },
+  chip: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 24, paddingHorizontal: 16, marginRight: 8 },
+  chipText: { color: colors.ink, fontSize: 16, fontWeight: '600' },
   button: { minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 10, marginVertical: 6 },
   buttonText: { fontSize: 16, fontWeight: '800', textAlign: 'center' },
-  outline: { borderWidth: 2, backgroundColor: '#fff' },
-  danger: { borderWidth: 2, borderColor: '#C9574B', backgroundColor: '#FFF6F5' },
+  outline: { borderWidth: 2, backgroundColor: colors.card },
+  danger: { borderWidth: 2, borderColor: colors.danger, backgroundColor: colors.dangerBg },
   disabled: { opacity: .45 },
-  panel: { backgroundColor: '#F4F7F9', borderRadius: 12, padding: 14, marginVertical: 6 },
-  message: { backgroundColor: '#EEF4F6', borderRadius: 10, padding: 12, marginTop: 10 },
-  card: { borderWidth: 1, borderColor: line, borderRadius: 12, padding: 14, marginTop: 10, backgroundColor: '#fff' },
+  panel: { backgroundColor: colors.page, borderRadius: 12, padding: 14, marginVertical: 6 },
+  message: { backgroundColor: colors.page, borderRadius: 10, padding: 12, marginTop: 10 },
+  card: { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 14, marginTop: 10, backgroundColor: colors.card },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
-  name: { color: ink, fontSize: 17, fontWeight: '800' },
+  name: { color: colors.ink, fontSize: 17, fontWeight: '800' },
   badge: { fontSize: 14, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, overflow: 'hidden' },
-  badgeOn: { backgroundColor: '#E3F4E8', color: '#1F6B36' },
-  badgeOff: { backgroundColor: '#F1F1F1', color: '#5B5B5B' },
+  badgeOn: { backgroundColor: colors.successBg, color: colors.success },
+  badgeOff: { backgroundColor: colors.page, color: colors.muted },
   more: { fontSize: 15, fontWeight: '700', marginTop: 8 },
-  details: { borderTopWidth: 1, borderTopColor: line, marginTop: 10, paddingTop: 6 },
-  groupRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1, borderBottomColor: '#EDF1F3', paddingVertical: 4 },
-  hallGroup: { borderTopWidth: 1, borderTopColor: '#EDF1F3', marginTop: 8, paddingTop: 8 },
+  details: { borderTopWidth: 1, borderTopColor: colors.line, marginTop: 10, paddingTop: 6 },
+  groupRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 4 },
+  hallGroup: { borderTopWidth: 1, borderTopColor: colors.line, marginTop: 8, paddingTop: 8 },
   groupCoaches: { marginTop: 2 },
-  empty: { backgroundColor: '#F4F7F9', borderRadius: 12, padding: 18, marginTop: 12 },
-  notice: { backgroundColor: '#E3F4E8', color: '#1F6B36', fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
-  error: { backgroundColor: '#FFF0EE', color: '#9D342A', fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
-});
+  empty: { backgroundColor: colors.page, borderRadius: 12, padding: 18, marginTop: 12 },
+  notice: { backgroundColor: colors.successBg, color: colors.success, fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
+  error: { backgroundColor: colors.dangerBg, color: colors.danger, fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
+}));

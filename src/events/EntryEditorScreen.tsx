@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { EVENT_ARCHIVED_TEXT, isEventArchived } from '../archive';
 import { OnCommand, useCommandRunner } from '../athletes/athleteUi';
 import { completeness, currentGrade, fioOf, missingText, weightOf } from '../register/profileRules';
 import { foregroundOn } from '../theme';
 import { Entity, Role, asText, entityName, sameId } from '../types';
-import { Button, Chips, Empty, Field, Notice, ScreenHeader, Section, colors, confirmAction, date, radius, space, touch, type } from '../ui';
+import { Button, Chips, Empty, Field, makeStyles, Notice, ScreenHeader, Section, confirmAction, date, radius, space, touch, type } from '../ui';
 import {
   DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode, EntryCollections, EntryForm, buildDisciplinesSet, buildEntryWithdraw, canEditApplication, deadlinePassed,
   athleteClubIds, disciplinesBlockReason, entryDisciplines, entryFormOf, entryProblems, isLocalId, suggestForAthlete, weightOptions,
@@ -22,6 +22,7 @@ export type EntryEditorProps = {
 
 /** One athlete in a tournament application: disciplines, weight category for масоги, judging. Saved through the outbox. */
 export function EntryEditorScreen({ entryId, collections, role, accent, onCommand, onBack, onOpenProfile }: EntryEditorProps) {
+  const s = useStyles();
   const entry = (collections.eventEntries || []).find(row => sameId(row.id, entryId));
   const event = (collections.events || []).find(row => sameId(row.id, entry?.eventId ?? entry?.event_id));
   const athlete = (collections.athletes || []).find(row => sameId(row.id, entry?.athleteId ?? entry?.athlete_id));
@@ -129,7 +130,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   </ScrollView>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.page },
   content: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 40, gap: space.s },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s, marginTop: space.s },
@@ -142,4 +143,4 @@ const s = StyleSheet.create({
   checkboxText: { flex: 1, color: colors.ink, fontSize: type.body },
   strong: { fontSize: type.body, color: colors.ink, fontWeight: '700' },
   help: { fontSize: type.small, color: colors.muted, lineHeight: 20 },
-});
+}));

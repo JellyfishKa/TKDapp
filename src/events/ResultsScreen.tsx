@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { EVENT_ARCHIVED_TEXT, isEventArchived } from '../archive';
 import { describeProblem } from '../errors';
 import { withSession } from '../EventTools';
@@ -8,7 +8,7 @@ import { FEATURE_OFF_TEXT, featureOn } from '../license';
 import { useLicense } from '../licenseContext';
 import { foregroundOn } from '../theme';
 import { Role, Staff, asText, entityName, sameId } from '../types';
-import { Button, Chips, CounterTile, Empty, Notice, ScreenHeader, Section, colors, confirmAction, date, radius, space, touch, type } from '../ui';
+import { Button, Chips, CounterTile, Empty, makeStyles, Notice, ScreenHeader, Section, confirmAction, date, radius, space, touch, type, useUiTheme } from '../ui';
 import { asCorrection, canStartCorrection, participantsCount, resultsMode, summaryLines } from './resultsSummary';
 import { EntryCollections, isLocalId } from './entryRules';
 import { categoryLine, venueLine } from './protocolRules';
@@ -38,6 +38,8 @@ const PAGE = 25;
  * medal counters, per-club table (administrator), results.xlsx.
  */
 export function ResultsScreen({ eventId, collections, role, accent, staff, onBack, onCommand }: ResultsScreenProps) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -267,7 +269,7 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
   </ScrollView>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.page },
   content: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 40, gap: space.s },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
@@ -309,4 +311,4 @@ const s = StyleSheet.create({
   tableMedal: { color: colors.ink },
   clubRow: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, padding: space.m, marginVertical: 4, backgroundColor: colors.card },
   search: { borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.s, minHeight: touch + 4, paddingHorizontal: 14, fontSize: type.body, color: colors.ink, backgroundColor: colors.card, marginBottom: space.s },
-});
+}));

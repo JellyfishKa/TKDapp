@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { localIdFor } from '../offlineQueue';
 import { nextFullHour, usualLessonMinutes } from '../lessonRules';
@@ -7,7 +7,7 @@ import { eligibleIndividualAthlete } from '../training';
 import { Collections, Entity, Role, entityName, sameId } from '../types';
 import { buildEventCreate, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { live } from '../archive';
-import { blockStyles, Button, Chips, chargeLabel, colors, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputOf, dateTimeInputToDate, disciplineLabel, Field, id, isoToDateInput, maskDateInput, ScreenHeader, space, TimePicker } from '../ui';
+import { useBlockStyles, Button, Chips, chargeLabel, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputOf, dateTimeInputToDate, disciplineLabel, Field, id, isoToDateInput, makeStyles, maskDateInput, ScreenHeader, space, TimePicker } from '../ui';
 import { localClockOf, localDayOf } from '../ui/timePick';
 import { webForm } from '../ui/webLayout';
 import type { AddCommand, FormInit, FormKind } from './shared';
@@ -63,6 +63,8 @@ function dayChoices(now = new Date()): Array<{ key: string; value: string; label
 const noop = () => {};
 
 export function EntryForms({ form, openCount, init, onClose, collections, selectedGroupEntity, groupRoster, selectedClubId, onSelectGroup, add, onLessonQueued, role }: Props) {
+  const blockStyles = useBlockStyles();
+  const s = useStyles();
   const insets = useSafeAreaInsets();
   const groups = live(collections.groups);
   const [error, setError] = useState('');
@@ -203,7 +205,7 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   </Modal>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   modal: { flex: 1, backgroundColor: colors.page },
   content: { paddingHorizontal: 20 },
-});
+}));

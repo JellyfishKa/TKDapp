@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { installedVersion } from './appUpdate';
 import { readLastError } from './errorReporting';
 import { readSyncStats, type AppData, type SyncStats } from './sync';
 import { unsentCount } from './screens/model';
-import { Card, ScreenHeader, Section, colors, dateTime, space, type } from './ui';
+import { Card, makeStyles, ScreenHeader, Section, dateTime, space, type } from './ui';
 
 /** «Ещё → О приложении» (0.8.0): version, last successful sync and its duration, waiting changes, last error. */
 export function AboutScreen({ data, server, syncing, onBack }: { data: AppData; server: string; syncing: boolean; onBack: () => void }) {
+  const s = useStyles();
   const version = installedVersion();
   const [stats, setStats] = useState<SyncStats>({});
   const [lastError, setLastError] = useState<{ at: string; message: string } | null>(null);
@@ -40,10 +41,11 @@ export function AboutScreen({ data, server, syncing, onBack }: { data: AppData; 
 }
 
 function Line({ label, value, testID }: { label: string; value: string; testID?: string }) {
+  const s = useStyles();
   return <Text testID={testID} style={s.value} selectable><Text style={s.label}>{`${label}: `}</Text>{value}</Text>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   label: { color: colors.muted, fontWeight: '700' },
   value: { color: colors.ink, fontSize: type.small, lineHeight: 20, marginVertical: space.xs },
-});
+}));

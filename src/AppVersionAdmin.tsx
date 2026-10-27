@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { buildAppVersion, fetchAppVersion, installedVersion, saveAppVersion } from './appUpdate';
 import { getSession as getStoredSession } from './local';
-import { Button, Card, Field, Notice, ScreenHeader, Section, colors, space, type } from './ui';
+import { Button, Card, Field, makeStyles, Notice, ScreenHeader, Section, space, type } from './ui';
 
 /**
  * «Ещё → Обновление приложения» (federation administrator). After uploading a new APK to Google Drive
@@ -10,6 +10,7 @@ import { Button, Card, Field, Notice, ScreenHeader, Section, colors, space, type
  * every phone then offers the update. «Минимальный код» forces the update for builds below it.
  */
 export function AppVersionAdmin({ base, onBack, getSession = getStoredSession }: { base: string; onBack: () => void; getSession?: () => Promise<{ token: string } | null> }) {
+  const s = useStyles();
   const installed = installedVersion();
   const [form, setForm] = useState({ latestVersion: '', latestVersionCode: '', minVersionCode: '', downloadUrl: '', notes: '' });
   const [error, setError] = useState('');
@@ -55,6 +56,6 @@ export function AppVersionAdmin({ base, onBack, getSession = getStoredSession }:
   </>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   meta: { fontSize: type.small, color: colors.muted, marginVertical: space.xs },
-});
+}));

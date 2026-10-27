@@ -1,25 +1,6 @@
-// Design tokens shared by every screen. Federation colors (accent/secondary) come
-// from the server at runtime and are only used for actions, active states and
-// small marks, never for body text (see readableAccent/foregroundOn in ../theme).
-export const colors = {
-  ink: '#15293B', // body text, 14:1 on white
-  muted: '#4E5E6B', // secondary text, ≥ 6:1 on white and on `page`
-  faint: '#7A8994', // placeholders only
-  page: '#F3F5F7', // screen background
-  card: '#FFFFFF',
-  line: '#DCE3E8',
-  lineStrong: '#B9C5CD',
-  danger: '#A3362B',
-  dangerBg: '#FCEDEB',
-  warning: '#6E4A0E',
-  warningBg: '#FFF3D6',
-  success: '#1D6A3A',
-  successBg: '#E6F4EA',
-  partial: '#8A3D06', // 0.8.5: «оплачено частично» (orange), ≥ 6:1 on partialBg
-  partialBg: '#FDEBDD',
-  info: '#24485F',
-  infoBg: '#E7F0F5',
-};
+// Design tokens shared by every screen. Colours are not here: they depend on the theme chosen on the device
+// (src/ui/appearance.ts palettes, read through useUiTheme / makeStyles). Accent colours are only used for actions,
+// active states and small marks, never for body text (see readableAccent/foregroundOn in ../theme).
 
 export const fallbackAccent = '#0A6580';
 export const fallbackSecondary = '#E8B44B';

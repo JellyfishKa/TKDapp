@@ -1,10 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { isFormerForCoach } from '../athletes/athleteStats';
 import { buildEquipmentSale, confirmEquipmentText, equipmentChips, ITEM_MAX } from '../equipmentSales';
 import type { PaymentMethod } from '../monthlyPayments';
 import { asText, Collections, entityName, Role, sameId } from '../types';
-import { Button, Chips, colors, confirmAction, Empty, Field, id, moneyKopecks, Notice, Row, ScreenHeader, space, type } from '../ui';
+import { Button, Chips, confirmAction, Empty, Field, id, makeStyles, moneyKopecks, Notice, Row, ScreenHeader, space, type } from '../ui';
 import type { AddCommand } from './shared';
 
 type Props = {
@@ -23,6 +23,7 @@ const PAGE = 30;
  * phone and sent as `equipment.sale`; the server records the purchase and the receipt with the seller's name.
  */
 export function EquipmentSaleScreen({ athleteId, collections, role, add, onBack }: Props) {
+  const s = useStyles();
   const [picked, setPicked] = useState<string | number | undefined>(athleteId);
   const [search, setSearch] = useState('');
   const [item, setItem] = useState('');
@@ -95,6 +96,6 @@ export function EquipmentSaleScreen({ athleteId, collections, role, add, onBack 
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: space.m },
-});
+}));

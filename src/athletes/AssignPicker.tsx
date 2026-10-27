@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Collections, asText, entityName, sameId } from '../types';
 import { groupCoaches, groupsOfPoint, pointsByClub } from './athleteStats';
 import { ScreenHeader } from '../ui';
-import { Btn, Chip, ui } from './athleteUi';
+import { Btn, Chip, useUi } from './athleteUi';
 import { webForm } from '../ui/webLayout';
 
 type Props = {
@@ -14,6 +14,7 @@ type Props = {
 };
 /** Full-screen hall → group picker (group optional, coach names shown). */
 export function AssignPicker({ collections, accent, title, athleteName, initialPointId = '', busy, error, onCancel, onConfirm }: Props) {
+  const ui = useUi();
   const [choice, setPoint] = useState(initialPointId); const [groupId, setGroup] = useState('');
   // Shown inside a full-screen Modal (edge-to-edge): keep the bar and buttons clear of the status and navigation bars.
   const insets = useSafeAreaInsets();

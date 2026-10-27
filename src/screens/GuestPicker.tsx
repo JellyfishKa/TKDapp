@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { refreshToken } from '../api';
 import { getSession, saveSession, sessionEpoch } from '../local';
 import { fetchGuests } from '../guestApi';
 import { filterGuestResults, GuestCandidate, guestQueryReady, guestSearchFailure, localGuestCandidates } from '../guestVisits';
 import type { Collections, Entity } from '../types';
-import { Button, colors, Field, Notice, radius, type } from '../ui';
+import { Button, Field, makeStyles, Notice, radius, type } from '../ui';
 
 /** Online guest search; renews an expired token once, like the staff list and the Excel exports. */
 async function searchOnline(query: string): Promise<GuestCandidate[]> {
@@ -29,6 +29,7 @@ type Props = { collections: Collections; lesson: Entity; onPick: (guest: GuestCa
  * searched; without a connection the athletes already on this phone are offered.
  */
 export function GuestPicker({ collections, lesson, onPick, onClose }: Props) {
+  const s = useStyles();
   const [query, setQuery] = useState('');
   const [online, setOnline] = useState<GuestCandidate[] | null>(null);
   const [offline, setOffline] = useState(false);
@@ -74,10 +75,10 @@ export function GuestPicker({ collections, lesson, onPick, onClose }: Props) {
   </View>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   panel: { marginTop: 8, gap: 6 },
   result: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.m, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.card },
   name: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
   help: { color: colors.muted, fontSize: type.small, marginTop: 2 },
   warn: { color: colors.warning, fontSize: type.small, fontWeight: '700', marginTop: 4 },
-});
+}));

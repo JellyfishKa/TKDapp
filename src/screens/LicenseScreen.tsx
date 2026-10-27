@@ -1,13 +1,14 @@
 import React from 'react';
 import { plural } from '../orgRules';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { FEATURES, FEATURE_LABELS, FEATURE_OFF_TEXT, License, applicationSize, applicationSizeText, usageRows } from '../license';
 import { useLicense } from '../licenseContext';
-import { Card, Empty, Notice, ScreenHeader, Section, colors, radius, space, type, useUiTheme } from '../ui';
+import { Card, Empty, makeStyles, Notice, ScreenHeader, Section, radius, space, type, useUiTheme } from '../ui';
 
 /** More → «Тариф» (0.8.0): plan, usage against the limits and the features of the plan. */
 export function LicenseScreen({ license, onBack }: { license: License | null; onBack: () => void }) {
-  const { accent } = useUiTheme();
+  const s = useStyles();
+  const { accent, colors } = useUiTheme();
   if (!license) return <View>
     <ScreenHeader title="Тариф" onBack={onBack} />
     <Empty title="Сведений о тарифе нет" detail="Сервер федерации их пока не присылает: ограничений нет. Обновите данные, когда сервер обновят." />
@@ -39,6 +40,8 @@ export function LicenseScreen({ license, onBack }: { license: License | null; on
 
 /** «В заявке 34 из 80» on the tournament screens (the federation's combined application, all clubs). */
 export function ApplicationSize({ eventId }: { eventId: unknown }) {
+  const { colors } = useUiTheme();
+  const s = useStyles();
   const { license, outbox } = useLicense();
   const size = applicationSize(license, eventId, outbox);
   if (!size) return null;
@@ -48,7 +51,7 @@ export function ApplicationSize({ eventId }: { eventId: unknown }) {
   </Text>;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   plan: { color: colors.ink, fontSize: 24, fontWeight: '800' },
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginVertical: 4 },
   usage: { marginVertical: space.s },
@@ -56,4 +59,4 @@ const s = StyleSheet.create({
   track: { height: 10, borderRadius: radius.s, backgroundColor: colors.line, marginTop: 6, overflow: 'hidden' },
   fill: { height: 10, borderRadius: radius.s },
   feature: { color: colors.ink, fontSize: type.body, lineHeight: 26 },
-});
+}));
