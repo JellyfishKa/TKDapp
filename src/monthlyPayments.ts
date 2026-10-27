@@ -81,11 +81,17 @@ export function athleteHalls(collections: Collections, athleteId: unknown): Enti
  */
 export function expectedMonthlyPrice(collections: Collections, athleteId: unknown, period: string): { amount: number; base: number; discount: number } | null {
   const halls = athleteHalls(collections, athleteId).map(p => asText(p.id));
+  // As the server's createCharge: the price in force on the 1st; if a new offer took effect later in that month (offer
+  // 1.6 replaced the old prices on 13 October 2026), the earliest price that took effect within the month.
+  const monthEnd = shiftPeriod(period, 1);
+  const from = (p: Entity) => asText(p.effectiveFrom).slice(0, 10);
   const candidates = (collections.prices || []).filter(p => (p.code === 'monthly_subscription' || p.serviceKind === 'monthly_subscription')
-    && asText(p.effectiveFrom).slice(0, 10) <= period && amountOf(p.amountKopecks) > 0
+    && from(p) < monthEnd && amountOf(p.amountKopecks) > 0
     && (p.pointId == null || p.pointId === '' || halls.includes(asText(p.pointId))));
+  const inForce = (p: Entity) => from(p) <= period;
   const price = candidates.sort((a, b) => Number(b.pointId != null && b.pointId !== '') - Number(a.pointId != null && a.pointId !== '')
-    || asText(b.effectiveFrom).localeCompare(asText(a.effectiveFrom)) || Number(b.id) - Number(a.id))[0];
+    || Number(inForce(b)) - Number(inForce(a))
+    || (inForce(a) ? from(b).localeCompare(from(a)) : from(a).localeCompare(from(b))) || Number(b.id) - Number(a.id))[0];
   if (!price) return null;
   const base = amountOf(price.amountKopecks);
   const earlier = (collections.charges || []).filter(c => sameId(c.athleteId, athleteId) && c.kind === 'monthly_subscription' && amountOf(c.baseKopecks) === base && amountOf(c.discountKopecks) > 0)

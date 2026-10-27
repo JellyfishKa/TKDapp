@@ -52,6 +52,20 @@ describe('month status', () => {
     expect(monthPayment(data, 4, '2026-11-01')).toMatchObject({ amount: null, expected: 400000, remaining: 400000, status: 'unpaid' });
   });
 
+  // tkdrm.ru, October 2026: offer 1.6 replaced the price on 13 October and the old one was switched off, so no price was
+  // in force on 1 October. The month takes the first price that took effect within it, as the server's createCharge.
+  it('a price that took effect in the middle of the month is the month price', () => {
+    const data = base();
+    data.prices = [{ id: 7, code: 'monthly_subscription', amountKopecks: 350000, effectiveFrom: '2026-10-13', pointId: null }];
+    data.paymentReceipts = [{ id: 'line:9', athleteId: 4, serviceCode: 'monthly_subscription', periodStart: '2026-10-01', chargeId: null, baseKopecks: 350000, discountKopecks: 0, totalKopecks: 350000 }];
+    expect(expectedMonthlyPrice(data, 4, '2026-10-01')?.amount).toBe(350000);
+    expect(monthPayment(data, 4, '2026-10-01')).toMatchObject({ expected: 350000, paid: 350000, remaining: 0, status: 'paid' });
+    expect(expectedMonthlyPrice(data, 4, '2026-09-01')).toBeNull();
+    // A price in force on the 1st still wins over one that starts later in the month.
+    data.prices.push({ id: 8, code: 'monthly_subscription', amountKopecks: 300000, effectiveFrom: '2026-09-01', pointId: null });
+    expect(expectedMonthlyPrice(data, 4, '2026-10-01')?.amount).toBe(300000);
+  });
+
   // tkdrm.ru, October 2026: the website gave a family discount (3 500 − 500) and wrote it on the payment line. The month
   // is paid in full, whatever our own family records say, and with or without a charge for the month.
   it('a website payment with the family discount pays the month in full', () => {
