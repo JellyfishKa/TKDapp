@@ -11,7 +11,7 @@ export type ProblemInfo = {
 };
 
 const NETWORK_PATTERN = /network request failed|fetch failed|failed to fetch|networkerror|connectexception|unknownhostexception|unable to resolve host|sockettimeout|timed? ?out|econnrefused|econnreset|enotfound|ehostunreach|connection (refused|reset|abort)|abort/i;
-export const OFFLINE_MESSAGE = 'Нет связи с сервером. Изменения сохранены на телефоне и отправятся позже.';
+export const OFFLINE_MESSAGE = 'Нет связи с сервером. Изменения сохранены на этом устройстве и отправятся позже.';
 export const OFFLINE_SIGN_IN_MESSAGE = 'Нет связи с сервером. Проверьте интернет и адрес сервера.';
 
 function technicalText(error: unknown): string {

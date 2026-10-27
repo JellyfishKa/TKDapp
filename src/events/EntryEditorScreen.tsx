@@ -49,7 +49,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   const change = (next: Partial<EntryForm>) => { setNotice(''); setError(''); setForm(prev => ({ ...prev, ...next })); };
   const toggle = (code: DisciplineCode) => change({ disciplines: form.disciplines.includes(code) ? form.disciplines.filter(item => item !== code) : [...form.disciplines, code] });
   async function save() {
-    if (await run([buildDisciplinesSet(entry!, form, { role, event, options, athlete })])) setNotice('Сохранено на телефоне. Отправится на сервер, когда будет интернет.');
+    if (await run([buildDisciplinesSet(entry!, form, { role, event, options, athlete })])) setNotice('Сохранено на этом устройстве. Отправится на сервер, когда будет интернет.');
   }
   const withdrawn = asText(entry.status) === 'withdrawn';
   const withdraw = buildEntryWithdraw(collections, entry, { role, event });
@@ -65,7 +65,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
     {check ? check.complete
       ? <Notice tone="success" title="Профиль заполнен для листа жеребьёвки" detail={check.warnings.join('; ') || undefined} />
       : <Notice tone="warning" title={missingText(check.missing)} detail={check.warnings.join('; ') || undefined} />
-      : <Notice tone="warning" title="Спортсмена нет в данных телефона" detail="Обновите данные, потянув экран вниз на главной." />}
+      : <Notice tone="warning" title="Спортсмена нет в данных этого устройства" detail="Обновите данные, потянув экран вниз на главной." />}
     {athlete ? <Button testID="entry-open-profile" kind="outline" accent={accent} title="Заполнить профиль" accessibilityHint="Паспорт, ФИО, пол, разряд, вес и аттестации" onPress={() => onOpenProfile(athlete.id)} /> : null}
     {archived ? <Notice tone="info" title="Турнир в архиве" detail={EVENT_ARCHIVED_TEXT} />
       : !editable ? <Notice tone="warning" title="Срок подачи заявок истёк" detail={`Заявки принимались до ${date(asText(event?.registrationDeadline))}. Изменить заявку может только администратор федерации.`} />

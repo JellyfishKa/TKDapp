@@ -41,7 +41,7 @@ export function AthleteProfileForm({ athlete, collections, role, accent, onComma
   const nameEmpty = !form.lastName && !form.firstName && !form.patronymic;
 
   async function save() {
-    if (await run([buildProfileUpdate(athlete, form, role)])) setNotice('Сохранено на телефоне. Отправится на сервер, когда будет интернет.');
+    if (await run([buildProfileUpdate(athlete, form, role)])) setNotice('Сохранено на этом устройстве. Отправится на сервер, когда будет интернет.');
   }
   async function saveGrade() {
     if (!grade) return;
@@ -106,7 +106,7 @@ export function AthleteProfileForm({ athlete, collections, role, accent, onComma
     <Section title="Аттестация" hint={current ? `Текущая: ${current}` : 'Аттестаций пока нет'}
       action={canRecordGrade(role) && !grade ? 'Записать аттестацию' : undefined} onAction={() => { setNotice(''); setError(''); setGrade({ ...emptyGrade }); }}>
       {grade ? <Card>
-        <Chips label="Гып / дан" value={grade.grade} onChange={value => setGrade({ ...grade, grade: value })}
+        <Chips label="Гуп / дан" value={grade.grade} onChange={value => setGrade({ ...grade, grade: value })}
           items={GRADES.map(item => ({ value: item, label: item, testID: `grade-option-${item}` }))} />
         <Field testID="grade-exam-date" label="Дата аттестации" value={grade.examDate} placeholder="ДД.ММ.ГГГГ" keyboardType="number-pad"
           onChangeText={value => setGrade({ ...grade, examDate: maskDateInput(value) })} />

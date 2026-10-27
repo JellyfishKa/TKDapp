@@ -3,12 +3,22 @@ import { ActivityIndicator, KeyboardAvoidingView, Modal, ScrollView, StyleSheet,
 import { CameraView } from 'expo-camera';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { webForm } from '../ui/webLayout';
 import { blockStyles, Button, colors, confirmAction, Empty, fallbackAccent, Field, PinField, radius, type } from '../ui';
 
 export type AuthPhase = 'connect' | 'login' | 'invite' | 'pin' | 'setupPin';
 
 export function LoadingScreen() {
-  return <View style={s.loading}><ActivityIndicator color={fallbackAccent} size="large" /><Text style={s.lead}>Открываем данные на телефоне…</Text></View>;
+  return <View style={s.loading}><ActivityIndicator color={fallbackAccent} size="large" /><Text style={s.lead}>Открываем данные на этом устройстве…</Text></View>;
+}
+
+/** Web: the database is held by another tab (or the page before a reload); reloading usually frees it. */
+export function OtherTabScreen({ message, onReload }: { message: string; onReload: () => void }) {
+  return <AuthFrame>
+    <Text accessibilityRole="header" style={s.title}>Приложение открыто в другой вкладке</Text>
+    <Text accessibilityLiveRegion="polite" style={s.lead}>{message}</Text>
+    <Button testID="other-tab-reload" title="Обновить страницу" large onPress={onReload} />
+  </AuthFrame>;
 }
 
 type InviteProps = {
@@ -57,7 +67,7 @@ export function AuthScreen(p: AuthProps) {
   const insets = useSafeAreaInsets();
   const lead = p.phase === 'connect' ? 'Отсканируйте QR-код из приглашения или введите адрес сайта вашей федерации.'
     : p.phase === 'login' ? 'Войдите с почтой и паролем сотрудника.'
-      : p.phase === 'pin' ? 'PIN защищает данные на телефоне. Он работает и без интернета.'
+      : p.phase === 'pin' ? 'PIN защищает данные на этом устройстве. Он работает и без интернета.'
         : 'От 4 до 8 цифр. PIN нужно будет вводить при каждом запуске, даже без интернета.';
   return <AuthFrame>
     <View style={[s.brandMark, { backgroundColor: fallbackAccent }]}><Text style={s.brandMarkText}>ТКД</Text></View>
@@ -75,9 +85,9 @@ export function AuthScreen(p: AuthProps) {
       <Button title="У меня есть код приглашения" kind="outline" onPress={p.onInvite} />
       <Button title="Другая федерация" kind="quiet" onPress={p.onOtherServer} />
     </> : <>
-      <PinField testID="pin-input" label="PIN" value={p.pin} onChangeText={p.setPin} hint={p.phase === 'pin' ? undefined : 'Цифры скрыты точками. Запомните PIN: без него данные на телефоне не открыть.'} autoFocus />
+      <PinField testID="pin-input" label="PIN" value={p.pin} onChangeText={p.setPin} hint={p.phase === 'pin' ? undefined : 'Цифры скрыты точками. Запомните PIN: без него данные на этом устройстве не открыть.'} autoFocus />
       <Button testID="pin-submit" title={p.phase === 'pin' ? 'Открыть' : 'Сохранить PIN'} large onPress={p.onPin} />
-      <Button title="Сменить федерацию и удалить данные с телефона" kind="quiet" onPress={() => confirmAction('Удалить данные с телефона?', 'Изменения, которые ещё не отправлены на сервер, будут потеряны.', 'Удалить', p.onReset)} />
+      <Button title="Сменить федерацию и удалить данные с этого устройства" kind="quiet" onPress={() => confirmAction('Удалить данные с этого устройства?', 'Изменения, которые ещё не отправлены на сервер, будут потеряны.', 'Удалить', p.onReset)} />
     </>}
     {p.error ? <Text accessibilityLiveRegion="assertive" style={blockStyles.error}>{p.error}</Text> : null}
     <Modal visible={p.scanner} animationType="slide" onRequestClose={p.onCloseScanner}>
@@ -87,7 +97,7 @@ export function AuthScreen(p: AuthProps) {
           <Text style={{ color: '#D7E4EB', fontSize: type.body, marginTop: 8 }}>Наведите камеру на QR-код из приглашения.</Text>
         </View>
         {p.cameraGranted ? <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => p.onScanned(data)} />
-          : <View style={{ padding: 20 }}><Empty title="Нет доступа к камере" detail="Разрешите доступ к камере в настройках телефона или введите адрес вручную." /></View>}
+          : <View style={{ padding: 20 }}><Empty title="Нет доступа к камере" detail="Разрешите доступ к камере в настройках телефона или браузера или введите адрес вручную." /></View>}
         <View style={{ padding: 20, paddingBottom: insets.bottom + 20 }}><Button title="Закрыть" large accent="#FFFFFF" onPress={p.onCloseScanner} /></View>
       </View>
     </Modal>
@@ -98,7 +108,7 @@ function AuthFrame({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   return <KeyboardAvoidingView style={s.auth} behavior="padding">
     <ExpoStatusBar style="dark" />
-    <ScrollView contentContainerStyle={[s.content, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 28 }]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+    <ScrollView contentContainerStyle={[s.content, webForm, { paddingTop: insets.top + 28, paddingBottom: insets.bottom + 28 }]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
   </KeyboardAvoidingView>;
 }
 

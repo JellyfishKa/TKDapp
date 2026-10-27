@@ -29,11 +29,11 @@ export function ClientErrorsScreen({ base, onBack, getSession = getStoredSession
   useEffect(() => { void load(); }, [load]);
 
   return <>
-    <ScreenHeader title="Ошибки приложения" purpose="Последние 100 отчётов со всех телефонов, без личных данных. Нужен интернет." onBack={onBack} />
+    <ScreenHeader title="Ошибки приложения" purpose="Последние 100 отчётов со всех устройств, без личных данных. Нужен интернет." onBack={onBack} />
     {error ? <Notice tone="error" title={error} /> : null}
     <Button title={busy ? 'Загружаем…' : 'Обновить'} icon="refresh" kind="outline" onPress={() => void load()} disabled={busy} testID="client-errors-refresh" />
     <Section title="По тексту ошибки" count={groups?.length}>
-      {groups && !groups.length ? <Empty title="Ошибок нет" detail="Когда на телефонах что-то пойдёт не так, отчёт появится здесь." /> : null}
+      {groups && !groups.length ? <Empty title="Ошибок нет" detail="Когда на устройствах что-то пойдёт не так, отчёт появится здесь." /> : null}
       {(groups || []).map((group, index) => {
         const key = `${group.kind}:${group.message}`;
         return <Card key={key}>

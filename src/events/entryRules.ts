@@ -68,7 +68,7 @@ const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
  */
 export function entryProblems(athlete: Entity | undefined, grade: string, disciplines: readonly EntryDiscipline[], today: Date = new Date(),
   /** false = the athlete has no club (no active group, no home hall): the sheet's club column stays empty. */ clubKnown?: boolean): string[] {
-  if (!athlete) return ['Спортсмена нет в данных телефона: обновите данные'];
+  if (!athlete) return ['Спортсмена нет в данных этого устройства: обновите данные'];
   const problems: string[] = [];
   const name = fioOf(athlete);
   if (!name) problems.push('Не указаны фамилия и имя');

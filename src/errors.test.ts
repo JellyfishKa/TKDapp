@@ -5,7 +5,7 @@ it('turns a raw Android connection failure into the plain offline text and keeps
   const raw = new TypeError('fetch failed: java.net.ConnectException: Failed to connect to /10.0.2.2:3000');
   const problem = describeProblem(raw);
   expect(problem).toMatchObject({ offline: true, message: OFFLINE_MESSAGE });
-  expect(problem.message).toBe('Нет связи с сервером. Изменения сохранены на телефоне и отправятся позже.');
+  expect(problem.message).toBe('Нет связи с сервером. Изменения сохранены на этом устройстве и отправятся позже.');
   expect(problem.message).not.toContain('java');
   expect(problem.technical).toContain('java.net.ConnectException');
   expect(isNetworkError(new Error('Network request failed'))).toBe(true);

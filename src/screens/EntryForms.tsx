@@ -8,6 +8,7 @@ import { Collections, Entity, Role, entityName, sameId } from '../types';
 import { buildEventCreate, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { live } from '../archive';
 import { blockStyles, Button, Chips, chargeLabel, colors, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputOf, dateTimeInputToDate, disciplineLabel, Field, id, maskDateInput, maskDateTimeInput, ScreenHeader, space } from '../ui';
+import { webForm } from '../ui/webLayout';
 import type { AddCommand, FormInit, FormKind } from './shared';
 
 type Props = {
@@ -133,7 +134,7 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   const performanceEvent = (collections.events || []).find(e => sameId(e.id, performanceEntryEntity?.eventId));
   return <Modal visible={!!form} animationType="slide" onRequestClose={onClose}>
     <KeyboardAvoidingView style={s.modal} behavior="padding">
-      <ScrollView contentContainerStyle={[s.content, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[s.content, webForm, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
         {form ? <ScreenHeader title={titles[form]} purpose={purposes[form]} onBack={() => { setError(''); onClose(); }} /> : null}
 
         {(form === 'lesson' || form === 'individualLesson') ? <>

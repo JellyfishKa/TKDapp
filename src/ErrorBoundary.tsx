@@ -22,7 +22,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
     if (!this.state.failed) return this.props.children;
     return <View style={s.page}>
       <Text style={s.title}>Что-то пошло не так</Text>
-      <Text style={s.detail}>Приложение столкнулось с ошибкой. Ваши отметки и изменения сохранены на телефоне. Отчёт об ошибке без личных данных уйдёт администратору при следующей синхронизации.</Text>
+      <Text style={s.detail}>Приложение столкнулось с ошибкой. Ваши отметки и изменения сохранены на этом устройстве. Отчёт об ошибке без личных данных уйдёт администратору при следующей синхронизации.</Text>
       <Pressable testID="error-boundary-restart" accessibilityRole="button" style={({ pressed }) => [s.button, pressed && { opacity: .7 }]}
         onPress={() => { this.setState({ failed: false }); this.props.onRestart(); }}>
         <Text style={s.buttonText}>Перезапустить</Text>

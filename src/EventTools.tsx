@@ -158,7 +158,7 @@ export function PeriodReports({ accent }: { accent: string }) {
     <Field label="Год" value={year} onChangeText={setYear} keyboardType="numeric" hint="Сезон идёт с сентября по май, его год — год сентября: сезон 2025/26 это 2025. Для периода «Янв–май» укажите год января, например 2026." />
     {kind === 'month' ? <Field label="Номер месяца" value={month} onChangeText={setMonth} keyboardType="numeric" hint="От 1 (январь) до 12 (декабрь)." /> : null}
     <Button title={busy ? 'Формируем…' : 'Скачать отчёт в Excel'} large icon="report" disabled={busy || !excelOn} onPress={() => void exportPeriod()} />
-    {!excelOn ? <Notice tone="info" title={FEATURE_OFF_TEXT} detail="Отчёты в Excel входят в индивидуальный тариф. Отчёты на телефоне («Ещё» → «Отчёты») доступны всегда." /> : null}
+    {!excelOn ? <Notice tone="info" title={FEATURE_OFF_TEXT} detail="Отчёты в Excel входят в индивидуальный тариф. Отчёты в приложении («Ещё» → «Отчёты») доступны всегда." /> : null}
     {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
   </View></UiThemeProvider>;
 }

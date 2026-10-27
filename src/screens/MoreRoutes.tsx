@@ -14,11 +14,11 @@ import { canRetryConflict, commandLabel, conflictSubject, roleLabel, unsentCount
 export function SyncScreen({ data, syncing, onSync, onRetry, onDiscard, onBack }: { data: AppData; syncing: boolean; onSync: () => void; onRetry: (c: Conflict) => void; onDiscard: (c: Conflict) => void; onBack: () => void }) {
   const waiting = unsentCount(data);
   return <View>
-    <ScreenHeader title="Отправка данных" purpose="Приложение работает без интернета: отметки сохраняются на телефоне и отправляются на сервер, когда появится связь." onBack={onBack} />
+    <ScreenHeader title="Отправка данных" purpose="Приложение работает без интернета: отметки сохраняются на этом устройстве и отправляются на сервер, когда появится связь." onBack={onBack} />
     <Card>
       <Text style={s.big}>{waiting}</Text>
       <Text style={s.bigLabel}>{waiting ? plural(waiting, ['изменение ждёт отправки', 'изменения ждут отправки', 'изменений ждут отправки']) : 'Всё отправлено на сервер'}</Text>
-      <Text style={blockStyles.help}>Отметки посещения, новые занятия и другие изменения хранятся на телефоне, пока сервер их не примет. Не удаляйте приложение, пока здесь не 0.</Text>
+      <Text style={blockStyles.help}>Отметки посещения, новые занятия и другие изменения хранятся на этом устройстве, пока сервер их не примет. Не удаляйте приложение, пока здесь не 0.</Text>
       <Button title={syncing ? 'Отправляем…' : 'Отправить сейчас'} icon="send" large onPress={onSync} disabled={syncing} />
     </Card>
 
@@ -32,7 +32,7 @@ export function SyncScreen({ data, syncing, onSync, onRetry, onDiscard, onBack }
         {/* 0.8.5: a refusal (no access, invalid data) fails the same way again, so only a version conflict or a tariff limit can be retried. */}
         {canRetryConflict(c) ? <Button title="Отправить ещё раз" kind="outline" onPress={() => confirmAction('Отправить ещё раз?', isLicenseConflict(c) ? 'Изменение будет отправлено на сервер снова.' : 'Ваше изменение заменит то, что сейчас записано на сервере.', 'Отправить', () => onRetry(c), false)} />
           : <Text style={s.conflictReason}>Повторная отправка не поможет: сервер откажет по той же причине. Отмените изменение и при необходимости сделайте его заново.</Text>}
-        <Button title="Отменить моё изменение" kind="danger" onPress={() => confirmAction('Отменить изменение?', 'Ваше изменение будет удалено с телефона. На сервере останется текущая запись.', 'Отменить изменение', () => onDiscard(c))} />
+        <Button title="Отменить моё изменение" kind="danger" onPress={() => confirmAction('Отменить изменение?', 'Ваше изменение будет удалено с этого устройства. На сервере останется текущая запись.', 'Отменить изменение', () => onDiscard(c))} />
       </Card>; }) : <Empty title="Всё в порядке" detail="Если сервер не примет какое-то изменение, оно появится здесь вместе с причиной." />}
     </Section>
   </View>;
@@ -82,7 +82,7 @@ export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogo
   const waiting = unsentCount(data);
   const refused = data.conflicts.length;
   return <View>
-    <ScreenHeader title="Аккаунт" purpose="Кто вошёл в приложение и к какой федерации подключён телефон." onBack={onBack} />
+    <ScreenHeader title="Аккаунт" purpose="Кто вошёл в приложение и к какой федерации подключено это устройство." onBack={onBack} />
     <Card>
       <Text style={s.conflictTitle}>{data.staff.fullName}</Text>
       <Text style={s.conflictReason}>{roleLabel(data.staff.role)}</Text>
@@ -90,17 +90,17 @@ export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogo
       {server ? <Text selectable style={s.conflictReason}>Сервер: {server}</Text> : null}
     </Card>
     <Button title={syncing ? 'Обновляем…' : 'Обновить данные'} kind="outline" icon="refresh" onPress={onSync} disabled={syncing} />
-    {onLogout ? <Section title="Выйти из аккаунта" hint="Например, чтобы на этом телефоне вошёл другой сотрудник. Адрес сервера и оформление федерации останутся, данные вашего аккаунта будут удалены с телефона.">
+    {onLogout ? <Section title="Выйти из аккаунта" hint="Например, чтобы на этом устройстве вошёл другой сотрудник. Адрес сервера и оформление федерации останутся, данные вашего аккаунта будут удалены с этого устройства.">
       {waiting ? <>
         <Notice tone="warning" title={`Не отправлено изменений: ${waiting}`} detail="Сначала отправьте их на сервер, иначе они пропадут. Нужен интернет." />
         <Button testID="account-send-logout" title={syncing ? 'Отправляем…' : 'Отправить и выйти'} icon="send" disabled={syncing} onPress={() => onSendAndLogout?.()} />
       </> : <Button testID="account-logout" title="Выйти из аккаунта" kind="outline" disabled={syncing} onPress={() => confirmAction('Выйти из аккаунта?',
-        refused ? `Изменения, которые сервер не принял (${refused}), будут удалены с телефона. Чтобы снова работать, войдите с почтой и паролем.` : 'Чтобы снова работать, войдите с почтой и паролем и придумайте PIN.',
+        refused ? `Изменения, которые сервер не принял (${refused}), будут удалены с этого устройства. Чтобы снова работать, войдите с почтой и паролем.` : 'Чтобы снова работать, войдите с почтой и паролем и придумайте PIN.',
         'Выйти', onLogout)} />}
     </Section> : null}
-    <Section title="Сменить федерацию" hint="Все данные этой федерации будут удалены с телефона. Изменения, которые ещё не отправлены, пропадут.">
+    <Section title="Сменить федерацию" hint="Все данные этой федерации будут удалены с этого устройства. Изменения, которые ещё не отправлены, пропадут.">
       {waiting ? <Notice tone="warning" title={`Не отправлено изменений: ${waiting}`} detail="Сначала отправьте их в разделе «Отправка данных»." /> : null}
-      <Button title="Выйти и сменить федерацию" kind="danger" onPress={() => confirmAction('Удалить данные с телефона?', waiting ? `${waiting} ${plural(waiting, ['неотправленное изменение будет потеряно', 'неотправленных изменения будут потеряны', 'неотправленных изменений будут потеряны'])}.` : 'Чтобы снова работать, нужно будет подключиться и войти.', 'Удалить и выйти', onSignOut)} />
+      <Button title="Выйти и сменить федерацию" kind="danger" onPress={() => confirmAction('Удалить данные с этого устройства?', waiting ? `${waiting} ${plural(waiting, ['неотправленное изменение будет потеряно', 'неотправленных изменения будут потеряны', 'неотправленных изменений будут потеряны'])}.` : 'Чтобы снова работать, нужно будет подключиться и войти.', 'Удалить и выйти', onSignOut)} />
     </Section>
   </View>;
 }

@@ -95,7 +95,7 @@ export function TrainingManagement({ collections, staff, accent, onCommand, onAt
     <Text accessibilityRole="header" style={s.listTitle}>{listTitle}: {visible.length}</Text>
     {error ? <Notice tone="error" title="Не получилось сохранить" detail={error} /> : null}
     {waiting.length ? <View testID="athletes-pending-new"><Card style={s.waiting}>
-      <Text style={s.name}>Добавлены на телефоне, ждут отправки: {waiting.length}</Text>
+      <Text style={s.name}>Добавлены на этом устройстве, ждут отправки: {waiting.length}</Text>
       <Text style={s.groups}>{waiting.map(item => item.name).join(', ')}</Text>
       <Text style={s.help}>Они появятся в списке после синхронизации, тогда их можно будет распределить по группам.</Text>
     </Card></View> : null}

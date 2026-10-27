@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system/legacy';
 import { deleteProtocol, protocolCheck, uploadProtocol } from '../api';
 import { describeProblem } from '../errors';
+import { readPickedFileBase64 } from '../fileRead';
 import { withSession } from '../EventTools';
 import { Entity } from '../types';
 import { Button, Notice, Section, colors, confirmAction, radius, space, type } from '../ui';
@@ -55,7 +55,7 @@ export function ProtocolPanel({ event, accent, notSynced, onChanged }: Props) {
       const asset = picked.assets[0];
       const problem = protocolFileProblem({ name: asset.name, size: asset.size ?? null });
       if (problem) { setError(problem); return; }
-      const base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.Base64 });
+      const base64 = await readPickedFileBase64(asset);
       if (base64Bytes(base64) > PROTOCOL_MAX_BYTES) { setError(protocolFileProblem({ name: asset.name, size: base64Bytes(base64) }) || 'Файл больше 5 МБ.'); return; }
       await withSession((base, token) => uploadProtocol(base, token, event.id, { filename: asset.name, base64 }));
       setNotice('Протокол загружен. Категории спортсменов появятся в «Результатах».');

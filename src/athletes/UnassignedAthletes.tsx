@@ -37,7 +37,7 @@ export function UnassignedAthletes({ collections, role, accent, onCommand, onOpe
     if (!drafts.length) { setTarget(null); return; }
     if (await run(drafts)) {
       const point = (collections.points || []).find(p => sameId(p.id, pointId)); const group = (collections.groups || []).find(g => sameId(g.id, groupId));
-      setNotice(`${entityName(target)}: ${group ? `группа «${entityName(group)}»` : `зал «${point ? entityName(point) : pointId}»`}. Изменение сохранено на телефоне и отправится на сервер, когда будет интернет.`);
+      setNotice(`${entityName(target)}: ${group ? `группа «${entityName(group)}»` : `зал «${point ? entityName(point) : pointId}»`}. Изменение сохранено на этом устройстве и отправится на сервер, когда будет интернет.`);
       setTarget(null);
     }
   }

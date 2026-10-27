@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler } from 'react-native';
+import { BackHandler } from './backHandler';
 
 /*
  * Tiny in-app stack, rendered as a full-screen overlay above the tab screens.

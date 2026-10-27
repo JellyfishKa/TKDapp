@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { BackHandler, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { BackHandler } from '../backHandler';
 import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
 import { live, nameWithArchive } from '../archive';
 import { formatReceiptAmount, receiptAmount } from '../websitePayments';
@@ -153,7 +154,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
       {former ? <View style={[ui.badge, { backgroundColor: colors.soft }]}><Text style={[ui.badgeText, { color: colors.muted }]}>Больше не занимается в ваших группах</Text></View>
         : <View style={[ui.badge, { backgroundColor: inactive ? '#F1E6E4' : '#E3F1E8' }]}><Text style={[ui.badgeText, { color: inactive ? colors.danger : colors.ok }]}>
           {inactive ? `Не занимается${formatRuDate(athlete.inactiveFrom) ? ` с ${formatRuDate(athlete.inactiveFrom)}` : ''}` : 'Занимается'}</Text></View>}
-      {savedNotice && pending ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">Изменения сохранены на телефоне и отправятся на сервер, когда будет интернет.</Text>
+      {savedNotice && pending ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">Изменения сохранены на этом устройстве и отправятся на сервер, когда будет интернет.</Text>
         : pending ? <Text style={ui.help}>Есть изменения, которые ещё не отправлены на сервер.</Text> : null}
       {notice ? <Text style={[ui.help, { color: colors.ok }]} accessibilityLiveRegion="polite">{notice}</Text> : null}
       {error && mode !== 'details' && mode !== 'family' ? <Text style={ui.error}>{error}</Text> : null}

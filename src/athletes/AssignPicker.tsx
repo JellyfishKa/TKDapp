@@ -5,6 +5,7 @@ import { Collections, asText, entityName, sameId } from '../types';
 import { groupCoaches, groupsOfPoint, pointsByClub } from './athleteStats';
 import { ScreenHeader } from '../ui';
 import { Btn, Chip, ui } from './athleteUi';
+import { webForm } from '../ui/webLayout';
 
 type Props = {
   collections: Collections; accent: string; title: string; athleteName?: string;
@@ -23,7 +24,7 @@ export function AssignPicker({ collections, accent, title, athleteName, initialP
   const groups = pointId ? groupsOfPoint(collections, pointId) : [];
   const point = (collections.points || []).find(p => sameId(p.id, pointId));
   return <View style={[ui.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
-    <ScrollView contentContainerStyle={[ui.content, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={[ui.content, webForm, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
       <ScreenHeader title={title} purpose="Выберите зал и, если нужно, группу." onBack={onCancel} />
       {athleteName ? <Text style={ui.strong}>{athleteName}</Text> : null}
       <Text style={ui.help}>Сначала выберите зал, затем группу. Группу можно не выбирать — тогда спортсмен останется в списке «Без группы» этого зала.</Text>

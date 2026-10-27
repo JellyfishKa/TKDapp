@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler } from '../backHandler';
 import { Entity, Role, asText, entityName, sameId } from '../types';
 import { live } from '../archive';
 import { Chips, CounterTile, Empty, Field, ScreenHeader, colors, radius, space, type } from '../ui';
@@ -20,7 +21,7 @@ const missingItems: Array<{ value: MissingFilter; label: string }> = [
   { value: 'all', label: 'Все' }, { value: 'incomplete', label: 'Не всё заполнено' }, { value: 'complete', label: 'Всё заполнено' },
   ...REQUIRED.map(key => ({ value: key, label: `Нет: ${REQUIRED_LABELS[key]}` })),
 ];
-const gradeItems = [{ value: ALL, label: 'Любая' }, { value: 'none', label: 'Нет аттестации' }, { value: 'gup', label: 'Гыпы' }, { value: 'dan', label: 'Даны' },
+const gradeItems = [{ value: ALL, label: 'Любая' }, { value: 'none', label: 'Нет аттестации' }, { value: 'gup', label: 'Гупы' }, { value: 'dan', label: 'Даны' },
   ...GRADES.map(grade => ({ value: grade, label: grade }))];
 const rankItems = [{ value: ALL, label: 'Любой' }, { value: 'none', label: 'Не указан' }, ...SPORT_RANKS.map(rank => ({ value: rank, label: rank }))];
 const sexItems: Array<{ value: NonNullable<RegisterFilters['sex']>; label: string }> = [

@@ -147,6 +147,34 @@ describe('refresh token rotation (0.8.2)', () => {
     expect(kept).toEqual([]);
   });
 
+  it('parallel renewals with the same refresh token share one request (a rotated token is accepted once)', async () => {
+    const kept: string[] = [];
+    configureRefreshTokenStore(async value => { kept.push(value); });
+    let release: (() => void) | null = null;
+    const fetchMock = vi.fn(() => new Promise(resolve => { release = () => resolve({ ok: true, status: 200, json: async () => ({ token: 'access-2', refreshToken: 'refresh-2' }) }); }));
+    vi.stubGlobal('fetch', fetchMock);
+    const first = refreshToken('https://x.ru', 'refresh-1', 3);
+    const second = refreshToken('https://x.ru', 'refresh-1', 3);
+    await vi.waitFor(() => expect(release).not.toBeNull());
+    release!();
+    await expect(Promise.all([first, second])).resolves.toEqual([{ token: 'access-2', refreshToken: 'refresh-2' }, { token: 'access-2', refreshToken: 'refresh-2' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(kept).toEqual(['refresh-2']);
+    // Settled: the next renewal is a new request; a different refresh token never waits for another one.
+    answer({ token: 'access-3' });
+    await refreshToken('https://x.ru', 'refresh-1');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed shared renewal fails every caller and is not cached', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: 'Сессия истекла' }) })));
+    const calls = [refreshToken('https://x.ru', 'refresh-x'), refreshToken('https://x.ru', 'refresh-x')];
+    for (const call of calls) await expect(call).rejects.toMatchObject({ status: 401 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    answer({ token: 'access-4' });
+    await expect(refreshToken('https://x.ru', 'refresh-x')).resolves.toEqual({ token: 'access-4' });
+  });
+
   it('a failed save does not lose the renewed access token', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     configureRefreshTokenStore(async () => { throw new Error('keystore unavailable'); });

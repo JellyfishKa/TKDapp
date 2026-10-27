@@ -59,7 +59,7 @@ export function GuestPicker({ collections, lesson, onPick, onClose }: Props) {
   return <View style={s.panel}>
     <Field label="Гость: фамилия или имя" value={query} onChangeText={setQuery} placeholder="Например, Иванов" testID="guest-search-input"
       hint="Спортсмен любого клуба федерации. Введите хотя бы три буквы." />
-    {offline ? <Notice tone="info" title="Нет связи с сервером" detail="Показаны только спортсмены, которые уже есть в телефоне." /> : null}
+    {offline ? <Notice tone="info" title="Нет связи с сервером" detail="Показаны только спортсмены, которые уже есть на этом устройстве." /> : null}
     {ready && loading && !results.length ? <Text style={s.help}>Ищем…</Text> : null}
     {serverError ? <Notice tone="error" title="Поиск не получился" detail={serverError} /> : null}
     {ready && !loading && !serverError && !results.length ? <Text style={s.help}>Никого не нашли. Проверьте написание фамилии.</Text> : null}

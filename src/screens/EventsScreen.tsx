@@ -74,7 +74,7 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
       action={archivedCount ? showArchive ? 'Скрыть архив' : `Показать архив (${archivedCount})` : undefined} onAction={archivedCount ? () => setShowArchive(value => !value) : undefined}>
       {competitions.length ? competitions.map(c => <Row key={id(c)} title={entityName(c)} subtitle={[isEventArchived(c) ? 'в архиве' : '', isFederationEvent(c) ? FEDERATION_EVENT_LABEL : '', date(c.startsOn), asText(c.location)].filter(Boolean).join(', ')} selected={sameId(selectedEventEntity?.id, c.id)} onPress={() => onSelectCompetition(id(c))} />)
         : archivedCount ? <Empty title="Действующих турниров нет" detail={`В архиве: ${archivedCount}. Нажмите «Показать архив», чтобы посмотреть их.`} />
-        : <Empty title="Турниров пока нет" detail="Создайте турнир кнопкой «Новый турнир». Без интернета он сохранится на телефоне и отправится позже." />}
+        : <Empty title="Турниров пока нет" detail="Создайте турнир кнопкой «Новый турнир». Без интернета он сохранится на этом устройстве и отправится позже." />}
     </Section>
 
     {selectedEventEntity ? <Card style={s.eventCard}>

@@ -101,6 +101,20 @@ export function buildApplicationMail(input: MailInput): MailPayload {
   };
 }
 
+/**
+ * mailto: link for the web build (RFC 6068): recipients, copy, subject and text; the file is attached by hand.
+ * Line breaks become CRLF, as mail programs expect.
+ */
+export function mailtoUrl(mail: MailPayload): string {
+  const encode = (value: string) => encodeURIComponent(value).replace(/%40/g, '@');
+  const query = [
+    mail.ccRecipients.length ? `cc=${mail.ccRecipients.map(encode).join(',')}` : '',
+    `subject=${encode(mail.subject)}`,
+    `body=${encode(mail.body.replace(/\r?\n/g, '\r\n'))}`,
+  ].filter(Boolean).join('&');
+  return `mailto:${mail.recipients.map(encode).join(',')}?${query}`;
+}
+
 // ---------- What MailComposer's answer means ----------
 
 export type MailOutcome = 'sent' | 'ask' | 'saved' | 'cancelled';

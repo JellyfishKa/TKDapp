@@ -146,7 +146,20 @@ export function configureRefreshTokenStore(store: ((refreshToken: string, epoch?
  * Older servers answer only `{ token }` and the stored refresh token stays.
  * 0.8.3 `epoch`: the session epoch read with the session (local.sessionEpoch); the store skips it after a sign-out.
  */
-export async function refreshToken(base: string, refresh: string, epoch?: number): Promise<{ token: string; refreshToken?: string }> {
+/**
+ * Single flight: callers renewing with the same refresh token at the same time (sync, an export, a guest search) share
+ * one request: no duplicate renewals, and still correct if the server starts accepting each refresh token only once.
+ */
+const refreshing = new Map<string, Promise<{ token: string; refreshToken?: string }>>();
+export function refreshToken(base: string, refresh: string, epoch?: number): Promise<{ token: string; refreshToken?: string }> {
+  const key = JSON.stringify([base, refresh]);
+  const running = refreshing.get(key);
+  if (running) return running;
+  const call = renewToken(base, refresh, epoch).finally(() => { refreshing.delete(key); });
+  refreshing.set(key, call);
+  return call;
+}
+async function renewToken(base: string, refresh: string, epoch?: number): Promise<{ token: string; refreshToken?: string }> {
   const answer = await request<{ token: string; refreshToken?: unknown }>(base, '/api/mobile/refresh', undefined, { refreshToken: refresh });
   const rotated = typeof answer.refreshToken === 'string' && answer.refreshToken ? answer.refreshToken : undefined;
   if (rotated && keepRefreshToken) {

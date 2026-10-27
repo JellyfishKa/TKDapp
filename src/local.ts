@@ -1,8 +1,9 @@
 import * as Crypto from 'expo-crypto';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from './secureStore';
 import * as SQLite from 'expo-sqlite';
 import { COLLECTION_NAMES, CollectionName, Collections, Command, Conflict, Entity, Federation, Staff } from './types';
 import { createSerialQueue } from './writeQueue';
+import { afterAccountWipe, connectionPragmas, encrypted, openProblem, openWithRetry, separateWriteConnection } from './dbPlatform';
 
 const KEY = 'tkdapp.sqlcipher.key';
 const TOKEN = 'tkdapp.session.token';
@@ -23,10 +24,11 @@ let opening: Promise<SQLite.SQLiteDatabase> | null = null;
  */
 const writeLocked = createSerialQueue();
 
-/** Keys a connection: SQLCipher's key must be the very first statement, the busy timeout comes right after it. */
+/** Keys a connection: SQLCipher's key must be the very first statement, the busy timeout comes right after it. Web: no key. */
 async function keyConnection(db: SQLite.SQLiteDatabase, key: string): Promise<void> {
-  await db.execAsync(`PRAGMA key = '${key}';`);
+  if (encrypted) await db.execAsync(`PRAGMA key = '${key}';`);
   await db.execAsync(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
+  if (connectionPragmas) await db.execAsync(connectionPragmas);
 }
 
 export async function getSession(): Promise<{ base: string; token: string; refreshToken: string | null } | null> {
@@ -77,18 +79,19 @@ export async function checkPin(pin: string): Promise<boolean> {
 export async function openLocal(): Promise<SQLite.SQLiteDatabase> {
   if (database) return database;
   // Concurrent first calls share one opening instead of each creating a main connection.
-  if (!opening) opening = openDatabase().finally(() => { opening = null; });
+  if (!opening) opening = openWithRetry(openDatabase).catch(error => { throw openProblem(error); }).finally(() => { opening = null; });
   return opening;
 }
 async function openDatabase(): Promise<SQLite.SQLiteDatabase> {
-  let key = await SecureStore.getItemAsync(KEY);
-  if (!key) {
+  // Web (dbPlatform.web.ts): no SQLCipher, so no key and no cipher check.
+  let key = encrypted ? await SecureStore.getItemAsync(KEY) : '';
+  if (encrypted && !key) {
     key = Array.from(Crypto.getRandomBytes(32), byte => byte.toString(16).padStart(2, '0')).join('');
     await SecureStore.setItemAsync(KEY, key);
   }
   const db = await SQLite.openDatabaseAsync('tkdapp.db');
-  await keyConnection(db, key);
-  const cipher = await db.getFirstAsync<{ cipher_version: string }>('PRAGMA cipher_version');
+  await keyConnection(db, key || '');
+  const cipher = encrypted ? await db.getFirstAsync<{ cipher_version: string }>('PRAGMA cipher_version') : { cipher_version: 'none (web)' };
   if (!cipher?.cipher_version) { await db.closeAsync(); throw new Error('SQLCipher недоступен. Установите Android-сборку приложения, а не Expo Go.'); }
   await db.execAsync('PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS records (collection TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(collection,id)); CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, data TEXT NOT NULL, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS conflicts (id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
   database = db;
@@ -127,42 +130,47 @@ function parseFingerprints(value: string | null | undefined): Fingerprints {
 }
 export async function readFingerprints(): Promise<Fingerprints> { return parseFingerprints(await getMeta(FINGERPRINTS_KEY)); }
 export async function storeCollections(collections: Collections, replace = false, fingerprints?: Record<string, string>): Promise<void> {
-  await openLocal();
-  await writeLocked(() => writeCollections(collections, replace, fingerprints));
+  const main = await openLocal();
+  await writeLocked(() => writeCollections(collections, replace, fingerprints, main));
 }
-async function writeCollections(collections: Collections, replace: boolean, fingerprints?: Record<string, string>): Promise<void> {
+async function writeCollections(collections: Collections, replace: boolean, fingerprints: Record<string, string> | undefined, main: SQLite.SQLiteDatabase): Promise<void> {
+  // Web: one connection (dbPlatform.web.ts); every write goes through writeLocked, so nothing else writes meanwhile.
+  if (!separateWriteConnection) return writeRecords(main, collections, replace, fingerprints);
   const key = await SecureStore.getItemAsync(KEY);
   if (!key) throw new Error('Ключ локальной базы недоступен');
   // Expo's exclusive transaction opens another connection, which has no SQLCipher key.
   const tx = await SQLite.openDatabaseAsync('tkdapp.db', { useNewConnection: true });
   try {
     await keyConnection(tx, key);
-    await tx.execAsync('BEGIN IMMEDIATE');
-    try {
-      for (const name of COLLECTION_NAMES) {
-        const rows = collections[name];
-        if (!rows) continue;
-        if (replace) await tx.runAsync('DELETE FROM records WHERE collection = ?', name);
-        for (const raw of rows) {
-          const row = normalizeRow(name, raw);
-          await tx.runAsync('INSERT OR REPLACE INTO records(collection,id,data) VALUES(?,?,?)', name, String(row.id), JSON.stringify(row));
-        }
-      }
-      // Same transaction as the rows: a fingerprint never outlives the copy it describes.
-      const current = parseFingerprints((await tx.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', FINGERPRINTS_KEY))?.value);
-      const next: Fingerprints = { ...current };
-      for (const name of COLLECTION_NAMES) {
-        if (!collections[name]) continue;
-        const hash = replace ? fingerprints?.[name] : undefined;
-        if (typeof hash === 'string' && FINGERPRINT.test(hash)) next[name] = hash; else delete next[name];
-      }
-      if (JSON.stringify(next) !== JSON.stringify(current)) await tx.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', FINGERPRINTS_KEY, JSON.stringify(next));
-      await tx.execAsync('COMMIT');
-    } catch (error) {
-      try { await tx.execAsync('ROLLBACK'); } catch { /* Preserve the failing write. */ }
-      throw error;
-    }
+    await writeRecords(tx, collections, replace, fingerprints);
   } finally { await tx.closeAsync(); }
+}
+async function writeRecords(tx: SQLite.SQLiteDatabase, collections: Collections, replace: boolean, fingerprints?: Record<string, string>): Promise<void> {
+  await tx.execAsync('BEGIN IMMEDIATE');
+  try {
+    for (const name of COLLECTION_NAMES) {
+      const rows = collections[name];
+      if (!rows) continue;
+      if (replace) await tx.runAsync('DELETE FROM records WHERE collection = ?', name);
+      for (const raw of rows) {
+        const row = normalizeRow(name, raw);
+        await tx.runAsync('INSERT OR REPLACE INTO records(collection,id,data) VALUES(?,?,?)', name, String(row.id), JSON.stringify(row));
+      }
+    }
+    // Same transaction as the rows: a fingerprint never outlives the copy it describes.
+    const current = parseFingerprints((await tx.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', FINGERPRINTS_KEY))?.value);
+    const next: Fingerprints = { ...current };
+    for (const name of COLLECTION_NAMES) {
+      if (!collections[name]) continue;
+      const hash = replace ? fingerprints?.[name] : undefined;
+      if (typeof hash === 'string' && FINGERPRINT.test(hash)) next[name] = hash; else delete next[name];
+    }
+    if (JSON.stringify(next) !== JSON.stringify(current)) await tx.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', FINGERPRINTS_KEY, JSON.stringify(next));
+    await tx.execAsync('COMMIT');
+  } catch (error) {
+    try { await tx.execAsync('ROLLBACK'); } catch { /* Preserve the failing write. */ }
+    throw error;
+  }
 }
 export function normalizeRow(name: CollectionName, raw: Entity): Entity {
   const row: Entity = { ...raw };
@@ -271,7 +279,20 @@ export async function signOutAccount(): Promise<void> {
       try { await db.execAsync('ROLLBACK'); } catch { /* Preserve the failing write. */ }
       throw error;
     }
+    // Web: VACUUM. The rows are already deleted: a failure here must neither keep the secrets below nor fail the sign-out.
+    try { await afterAccountWipe(db); } catch (error) { console.warn('Compacting the database after sign-out failed:', error); }
   });
+  epoch += 1;
+  await Promise.all([TOKEN, REFRESH, PIN_SALT, PIN_HASH, PIN_FAIL, PIN_LOCK].map(key => SecureStore.deleteItemAsync(key)));
+}
+/**
+ * Web: a saved session without a PIN (the page was reloaded before a PIN was chosen, or the PIN was lost) is never
+ * resumed — anyone at the computer would be inside without a PIN. It is signed out like «Выйти из аккаунта»; if that
+ * is refused (changes wait to be sent), at least the session and PIN secrets are forgotten, so a sign-in is needed.
+ */
+export async function forgetSessionWithoutPin(): Promise<void> {
+  try { await signOutAccount(); return; }
+  catch (error) { console.warn('Signing out a session without a PIN failed:', error); }
   epoch += 1;
   await Promise.all([TOKEN, REFRESH, PIN_SALT, PIN_HASH, PIN_FAIL, PIN_LOCK].map(key => SecureStore.deleteItemAsync(key)));
 }

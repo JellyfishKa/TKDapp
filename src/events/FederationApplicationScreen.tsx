@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import * as MailComposer from 'expo-mail-composer';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { applicationSummary } from '../api';
 import { describeProblem } from '../errors';
+import { composeMail, MAIL_ASK_PREFIX, MAIL_ATTACHES_FILE, mailAvailable } from '../mail';
 import { withSession } from '../EventTools';
 import { ApplicationSize } from '../screens/LicenseScreen';
 import { downloadXlsx, shareXlsx } from '../reports';
@@ -11,9 +11,10 @@ import { Button, Empty, Notice, ScreenHeader, Section, colors, date, dateTime, r
 import { EntryCollections, sheetEntries, deadlinePassed, isLocalId } from './entryRules';
 import { applicationConsentWarning } from '../consents/consentRules';
 import { fioOf } from '../register/profileRules';
+import { showAlert } from '../ui/dialog';
 import {
   ApplicationSummary, NO_CLUB, applicationSentCommand, athletesWord, buildFederationMail, eventSends, federationSummary, federationTotalLine,
-  isFederationSend, mailOutcome, normalizeApplicationSummary, sendHistoryLine, splitEmails, templateInfo, templateNote,
+  isFederationSend, normalizeApplicationSummary, sendHistoryLine, splitEmails, templateInfo, templateNote,
 } from './sendRules';
 
 export type FederationApplicationScreenProps = {
@@ -55,14 +56,14 @@ export function FederationApplicationScreen({ eventId, collections, accent, fede
     start('refresh');
     try {
       const result = normalizeApplicationSummary(await withSession((base, token) => applicationSummary(base, token, eventId)));
-      if (!result) { setServer(null); if (!silent) setNotice('Сервер не прислал сводку. Показываем данные телефона.'); return; }
+      if (!result) { setServer(null); if (!silent) setNotice('Сервер не прислал сводку. Показываем данные этого устройства.'); return; }
       setServer(result);
       if (!silent) setNotice('Сводка обновлена по данным сервера.');
     } catch (e) {
       setServer(null);
       if (silent) return;
-      if ((e as { status?: unknown } | null)?.status === 404) setNotice('Сервер пока не умеет считать сводку. Показываем данные телефона.');
-      else setError(describeProblem(e, 'Нет интернета. Показываем данные телефона.').message);
+      if ((e as { status?: unknown } | null)?.status === 404) setNotice('Сервер пока не умеет считать сводку. Показываем данные этого устройства.');
+      else setError(describeProblem(e, 'Нет интернета. Показываем данные этого устройства.').message);
     } finally { setBusy(''); }
   }
   useEffect(() => { if (!notSynced) void refresh(true); }, [eventId]);
@@ -91,27 +92,25 @@ export function FederationApplicationScreen({ eventId, collections, accent, fede
     }
     start('send');
     try {
-      if (!(await MailComposer.isAvailableAsync())) {
+      if (!(await mailAvailable())) {
         setBusy('');
-        Alert.alert('Почтовое приложение не найдено',
+        showAlert('Почтовое приложение не найдено',
           'На телефоне нет почтового приложения с подключённой почтой. Можно отправить файл через мессенджер или другое приложение и написать организатору самостоятельно.',
           [{ text: 'Закрыть', style: 'cancel' }, { text: 'Поделиться файлом', onPress: () => void download() }]);
         return;
       }
-      const uri = await withSession((base, token) => downloadXlsx(base, token, sheetPath, `draw-sheet-${asText(eventId)}`));
       const mail = buildFederationMail({
         eventTitle: entityName(event), eventDate: event.startsOn ? date(event.startsOn) : undefined, federationName,
         clubs: summary.clubs.map(club => ({ name: club.name, athletes: club.athletes })), total: summary.total,
         sender: { name: staff?.fullName || '', phone: asText(staff?.phone), email: asText(staff?.email) },
         organizerEmail, organizerEmailCc,
       });
-      const result = await MailComposer.composeAsync({ ...mail, attachments: [uri] });
-      const outcome = mailOutcome(result.status, Platform.OS);
+      const outcome = await composeMail(mail, () => withSession((base, token) => downloadXlsx(base, token, sheetPath, `draw-sheet-${asText(eventId)}`)));
       setBusy('');
       if (outcome === 'sent') await record();
       else if (outcome === 'saved') setNotice('Письмо сохранено в черновиках и ещё не отправлено.');
       else if (outcome === 'cancelled') setNotice('Отправку отменили, письмо не ушло.');
-      else Alert.alert('Письмо отправлено?', `Если вы нажали «Отправить» в почтовом приложении, отметим, что общая заявка ушла на ${organizerEmail}.`, [
+      else showAlert('Письмо отправлено?', `${MAIL_ASK_PREFIX}Если вы нажали «Отправить» в почтовом приложении, отметим, что общая заявка ушла на ${organizerEmail}.`, [
         { text: 'Нет', style: 'cancel', onPress: () => setNotice('Не отмечаем отправку. Когда отправите письмо, нажмите кнопку ещё раз.') },
         { text: 'Да, отправлено', onPress: () => void record() },
       ]);
@@ -137,7 +136,7 @@ export function FederationApplicationScreen({ eventId, collections, accent, fede
 
     <Text testID="federation-application-total" style={s.counter}>{federationTotalLine(summary)}</Text>
     <ApplicationSize eventId={eventId} />
-    <Text style={s.help}>{server ? 'По данным сервера.' : 'По данным телефона. Изменения, которые ещё не отправлены, уже учтены.'}</Text>
+    <Text style={s.help}>{server ? 'По данным сервера.' : 'По данным этого устройства. Изменения, которые ещё не отправлены, уже учтены.'}</Text>
     {consentWarning ? <View testID="federation-application-consent-warning"><Notice tone="warning" title={consentWarning.title} detail={consentWarning.detail} /></View> : null}
     <Button testID="federation-application-refresh" title={busy === 'refresh' ? 'Обновляем…' : 'Обновить с сервера'} kind="outline" icon="refresh" accent={accent}
       disabled={!!busy || notSynced} onPress={() => void refresh()} accessibilityHint="Сводка по клубам с сервера. Нужен интернет." />
@@ -161,7 +160,7 @@ export function FederationApplicationScreen({ eventId, collections, accent, fede
       <Text style={s.help}>{organizerEmail ? `Получатель: ${organizerEmail}${ccList.length ? `, копия: ${ccList.join(', ')}` : ''}` : 'Почта организатора не указана: добавьте её в сведениях о турнире.'}</Text>
       <Button testID="federation-application-send" title={busy === 'send' ? 'Готовим письмо…' : 'Отправить организатору'} icon="send" accent={accent}
         disabled={!!busy || notSynced || !summary.total} onPress={() => void send()} accessibilityHint="Скачивает общий лист и открывает почтовое приложение. Нужен интернет." />
-      <Text style={s.help}>Письмо уйдёт с почты, подключённой в приложении «Почта» на этом телефоне. Клубы по-прежнему могут отправить свою часть сами.</Text>
+      <Text style={s.help}>{MAIL_ATTACHES_FILE ? 'Письмо уйдёт с почты, подключённой в приложении «Почта» на этом телефоне.' : 'Скачаем лист жеребьёвки и откроем письмо в почтовой программе этого устройства: приложите к нему скачанный файл и отправьте.'} Клубы по-прежнему могут отправить свою часть сами.</Text>
       {notSynced ? <Text style={s.help}>Турнир ещё не отправлен на сервер. Лист и отправка станут доступны после отправки.</Text> : null}
       {sends.length ? <View testID="federation-application-history" style={s.history}>
         {sends.slice(0, 10).map(row => <Text key={asText(row.id)} style={s.historyLine}>{sendHistoryLine(row)}</Text>)}

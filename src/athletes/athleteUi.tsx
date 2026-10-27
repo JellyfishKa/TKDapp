@@ -1,8 +1,9 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
 import { foregroundOn, readableAccent } from '../theme';
 import { Entity } from '../types';
 import { CommandDraft } from './athleteForm';
+import { showAlert } from '../ui/dialog';
 
 // Small local building blocks for the athlete screens (base font 16, touch targets ≥ 48dp).
 
@@ -52,7 +53,7 @@ export function useCommandRunner(onCommand: OnCommand) {
 }
 /** Asks before a destructive action; resolves only on confirm. */
 export function confirmAction(title: string, message: string, confirmText: string, onConfirm: () => void) {
-  Alert.alert(title, message, [{ text: 'Отмена', style: 'cancel' }, { text: confirmText, style: 'destructive', onPress: onConfirm }]);
+  showAlert(title, message, [{ text: 'Отмена', style: 'cancel' }, { text: confirmText, style: 'destructive', onPress: onConfirm }]);
 }
 
 export const ui = StyleSheet.create({

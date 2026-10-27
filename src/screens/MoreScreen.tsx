@@ -1,11 +1,12 @@
 import React from 'react';
-import { Alert, Linking, View } from 'react-native';
+import { Linking, View } from 'react-native';
 import type { Route } from '../navigation';
 import type { AppData } from '../sync';
 import { usageRows } from '../license';
 import { Row, ScreenHeader, Section } from '../ui';
 import { roleLabel, unsentCount } from './model';
 import { privacyPolicyUrl } from '../consents/consentRules';
+import { showAlert } from '../ui/dialog';
 
 /** «Ещё»: rare tasks and admin setup, each opens its own full screen. */
 export function MoreScreen({ data, navigate, server = '' }: { data: AppData; navigate: (route: Route) => void; server?: string }) {
@@ -13,11 +14,11 @@ export function MoreScreen({ data, navigate, server = '' }: { data: AppData; nav
   const admin = data.staff.role === 'federation_admin';
   const waiting = unsentCount(data);
   const privacyUrl = privacyPolicyUrl(data.federation.privacyUrl, server);
-  const openPrivacy = () => { void Linking.openURL(privacyUrl).catch(() => Alert.alert('Не удалось открыть ссылку', privacyUrl)); };
+  const openPrivacy = () => { void Linking.openURL(privacyUrl).catch(() => showAlert('Не удалось открыть ссылку', privacyUrl)); };
   return <View>
     <ScreenHeader title="Ещё" purpose="Отчёты, настройки и ваш аккаунт." />
 
-    <Section title="Данные на телефоне">
+    <Section title="Данные на этом устройстве">
       <Row icon="send" title="Отправка данных" subtitle={data.conflicts.length ? 'Есть изменения, которые сервер не принял' : waiting ? `Ждут отправки: ${waiting}` : 'Всё отправлено на сервер'} badge={data.conflicts.length || undefined} onPress={() => navigate({ name: 'sync' })} />
     </Section>
 
@@ -30,7 +31,7 @@ export function MoreScreen({ data, navigate, server = '' }: { data: AppData; nav
       {editor ? <Row icon="settings" title="Настройка клубов и залов" subtitle="Клубы, залы, группы и расписание" onPress={() => navigate({ name: 'setup' })} /> : null}
       {admin ? <Row icon="palette" title="Оформление федерации" subtitle="Название, логотип и цвета приложения" onPress={() => navigate({ name: 'theme' })} /> : null}
       {admin ? <Row testID="more-app-version" icon="settings" title="Обновление приложения" subtitle="Ссылка на новую версию для всех телефонов" onPress={() => navigate({ name: 'appVersionAdmin' })} /> : null}
-      {admin ? <Row testID="client-errors-open" icon="warning" title="Ошибки приложения" subtitle="Отчёты об ошибках с телефонов сотрудников" onPress={() => navigate({ name: 'clientErrors' })} /> : null}
+      {admin ? <Row testID="client-errors-open" icon="warning" title="Ошибки приложения" subtitle="Отчёты об ошибках с устройств сотрудников" onPress={() => navigate({ name: 'clientErrors' })} /> : null}
     </Section>
 
     <Section title="Федерация">

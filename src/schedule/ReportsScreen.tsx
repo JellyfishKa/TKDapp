@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { foregroundOn, readableAccent } from '../theme';
 import { ScreenHeader, dayShort, time } from '../ui';
 import { Collections, Role } from '../types';
 import { GroupReport, LessonLine, buildMonthReport, monthKey, monthLabel, reportMonths, reportText, shiftMonth } from './reports';
 import { XlsxReport, reportClubs, reportGroups, xlsxProblemText, xlsxReportLabel, xlsxReportPath } from './excelReports';
 import { shareXlsx } from '../reports';
+import { shareText } from '../shareText';
 import { withSession } from '../EventTools';
 import { FEATURE_OFF_TEXT, featureOn } from '../license';
 import { useLicense } from '../licenseContext';
@@ -34,6 +35,7 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
   const [view, setView] = useState<'groups' | 'coaches'>('groups');
   const [openGroup, setOpenGroup] = useState('');
   const [shareError, setShareError] = useState('');
+  const [shareNote, setShareNote] = useState('');
   // «Скачать в Excel»: club / group filters ('' = all) and the report being prepared.
   const [clubId, setClubId] = useState('');
   const [groupId, setGroupId] = useState('');
@@ -50,8 +52,9 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
   const stat = (label: string, value: string | number, warn = false) => <View style={s.stat}><Text style={[s.statValue, warn && s.warn]}>{value}</Text><Text style={s.statLabel}>{label}</Text></View>;
 
   async function share() {
-    setShareError('');
-    try { await Share.share({ message: reportText(report) }); }
+    setShareError(''); setShareNote('');
+    // Web without a share sheet: the text is copied to the clipboard instead.
+    try { if ((await shareText(reportText(report))) === 'copied') setShareNote('Отчёт скопирован. Вставьте его в сообщение или письмо.'); }
     catch { setShareError('Не удалось открыть отправку. Попробуйте ещё раз.'); }
   }
 
@@ -149,6 +152,7 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
     <Pressable accessibilityRole="button" onPress={() => void share()} style={[s.button, { backgroundColor: accent }]}><Text style={[s.buttonText, { color: onAccent }]}>Поделиться отчётом</Text></Pressable>
     <Text style={s.help}>Отчёт отправится текстом — например, в мессенджер или на почту.</Text>
     {shareError ? <Text style={s.error}>{shareError}</Text> : null}
+    {shareNote ? <Text style={s.help}>{shareNote}</Text> : null}
 
     <Text style={s.label}>Скачать в Excel</Text>
     <Text style={s.help}>Таблицу готовит сервер, нужен интернет. Месяц — {monthLabel(month)}{groups.length > 1 ? '; группа учитывается только в посещаемости' : ''}.</Text>
@@ -163,7 +167,7 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
     {excelButton('attendance', `Посещаемость за ${monthLabel(month)}`)}
     {excelButton('payments', `Оплаты и долги за ${monthLabel(month)}`)}
     {excelButton('year', `Сводка за ${month.slice(0, 4)} год`)}
-    {!excelOn ? <Text testID="report-xlsx-license" style={s.help}>{FEATURE_OFF_TEXT}. Отчёт на телефоне выше доступен всегда.</Text> : null}
+    {!excelOn ? <Text testID="report-xlsx-license" style={s.help}>{FEATURE_OFF_TEXT}. Отчёт в приложении выше доступен всегда.</Text> : null}
     {xlsxError ? <Text style={s.error}>{xlsxError}</Text> : null}
   </ScrollView>;
 }

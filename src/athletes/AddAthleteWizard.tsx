@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { BackHandler } from '../backHandler';
 import { Collections, Role, asText, entityName, sameId } from '../types';
 import { live } from '../archive';
 import { FamilyChoice, buildIntakeCommand, emailError, nameError, parseBirthDate, phoneError } from './athleteForm';
@@ -132,7 +133,7 @@ export function AddAthleteWizard({ collections, role, accent, onCommand, onDone,
 
       {step === 'done' ? <><Text style={ui.title}>Спортсмен добавлен</Text>
         <Text style={[ui.text, { color: colors.ok, marginVertical: 8 }]}>{added}{group ? ` — группа «${entityName(group)}»` : point ? ` — зал «${entityName(point)}», без группы` : ''}.</Text>
-        <Text style={ui.help}>Запись сохранена на телефоне и отправится на сервер, когда будет интернет.</Text>
+        <Text style={ui.help}>Запись сохранена на этом устройстве и отправится на сервер, когда будет интернет.</Text>
         <Btn kind="primary" accent={accent} title="Готово" onPress={onDone} />
         <Btn accent={accent} title={group ? 'Добавить ещё в эту же группу' : 'Добавить ещё в этот же зал'} onPress={addAnother} /></> : null}
     </ScrollView></View>;

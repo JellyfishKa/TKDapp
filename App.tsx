@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { acceptInvite, configureRefreshTokenStore, guardianLinkCode, inviteGuardian, login, normalizeServerUrl, refreshToken } from './src/api';
 import { submitInvite, validateInvitePassword } from './src/invitePassword';
 import { cleanupReportCache } from './src/reports';
-import { checkPin, clearAccount, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readProfile, readSavedFederation, savePin, saveProfile, saveRefreshToken, saveSession, sessionEpoch, signOutAccount, UnsentChangesError } from './src/local';
+import { launchServer, onBrowserOnline, PIN_REQUIRED_FOR_SAVED_SESSION, registerOfflineShell, reloadPage, requestPersistentStorage } from './src/launch';
+import { isOtherTabProblem } from './src/dbPlatform';
+import { startPhase } from './src/startPhase';
+import { prepareQrScanner } from './src/qrScanner';
+import { checkPin, clearAccount, forgetSessionWithoutPin, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readProfile, readSavedFederation, savePin, saveProfile, saveRefreshToken, saveSession, sessionEpoch, signOutAccount, UnsentChangesError } from './src/local';
 import { configureErrorReporting, conflictSummary, flushErrors, installGlobalHandlers, recordError } from './src/errorReporting';
 import { ErrorBoundary } from './src/ErrorBoundary';
 import { AboutScreen } from './src/AboutScreen';
@@ -18,7 +22,7 @@ import { createTrailingDebounce } from './src/writeQueue';
 import { foregroundOn } from './src/theme';
 import { NavigationProvider, Route, useNavigationStack } from './src/navigation';
 import { BottomNav, colors, fallbackAccent, fallbackSecondary, id, Notice, NavItem, space, type, UiThemeProvider, validColor } from './src/ui';
-import { AuthScreen, InviteScreen, LoadingScreen } from './src/screens/AuthScreens';
+import { AuthScreen, InviteScreen, LoadingScreen, OtherTabScreen } from './src/screens/AuthScreens';
 import { TodayScreen } from './src/screens/TodayScreen';
 import { AttendanceScreen } from './src/screens/AttendanceScreen';
 import { AthletesFocus, AthletesScreen, athletesFocusFor } from './src/screens/AthletesScreen';
@@ -47,6 +51,9 @@ import { licenseRefusal, newLicenseConflicts } from './src/license';
 import { LicenseContext } from './src/licenseContext';
 import { selectAttendance, unsentCount } from './src/screens/model';
 import type { FormInit, FormKind } from './src/screens/shared';
+import { showAlert } from './src/ui/dialog';
+import { WEB_MAX_WIDTH, webColumn } from './src/ui/webLayout';
+import { TapPrompt } from './src/ui/TapPrompt';
 
 /** Route screens that bring their own ScrollView and header; the overlay must not wrap them in another one. */
 const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'federationApplication', 'entryEditor', 'results']);
@@ -55,7 +62,7 @@ const SILENT_REFRESH_DELAY_MS = 1800;
 /** While the app is open the clock screens (<Ticking>) are redrawn once a minute, so «Сегодня» and «Идёт сейчас» follow the clock. */
 const CLOCK_TICK_MS = 60_000;
 /** Message shown (and thrown to the caller) when a change could not be written to the phone's database. */
-const SAVE_FAILED = 'Изменение не сохранилось на телефоне. Попробуйте нажать ещё раз.';
+const SAVE_FAILED = 'Изменение не сохранилось на этом устройстве. Попробуйте нажать ещё раз.';
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** Sign-in errors: plain text instead of raw exceptions (the raw text goes to the log). */
 function signInError(error: unknown): string {
@@ -64,8 +71,12 @@ function signInError(error: unknown): string {
   return problem.message;
 }
 
+/** Web: the browser line for error reports (Platform.Version is empty on web). */
+function webBrowser(): string {
+  return typeof navigator === 'undefined' ? 'web' : navigator.userAgent.slice(0, 120);
+}
 // 0.8.0 error reports: queued in the encrypted local database, sent after a successful sync (src/errorReporting.ts).
-configureErrorReporting({ storage: { get: getMeta, put: putMeta }, platform: Platform.OS, osVersion: String(Platform.Version) });
+configureErrorReporting({ storage: { get: getMeta, put: putMeta }, platform: Platform.OS, osVersion: Platform.OS === 'web' ? webBrowser() : String(Platform.Version) });
 installGlobalHandlers();
 // 0.8.2: a refresh token rotated by the server is stored by every caller of refreshToken() (sync, exports, guest search).
 configureRefreshTokenStore(saveRefreshToken);
@@ -89,12 +100,14 @@ function Ticking({ render }: { render: () => React.ReactNode }) {
 export default function App() {
   // «Перезапустить» on the error screen remounts the whole interface; the data on the phone stays.
   const [generation, setGeneration] = useState(0);
-  return <SafeAreaProvider><ErrorBoundary onRestart={() => setGeneration(n => n + 1)}><AppContent key={generation} /></ErrorBoundary></SafeAreaProvider>;
+  // Web: «Сохранить файл» / «Открыть письмо» when a download or a letter needs one more tap (src/platform/tapPrompt.ts).
+  return <SafeAreaProvider><ErrorBoundary onRestart={() => setGeneration(n => n + 1)}><AppContent key={generation} /></ErrorBoundary>{Platform.OS === 'web' ? <TapPrompt /> : null}</SafeAreaProvider>;
 }
 
 function AppContent() {
   const insets = useSafeAreaInsets();
-  const [phase, setPhase] = useState<'loading' | 'connect' | 'login' | 'invite' | 'pin' | 'setupPin' | 'ready'>('loading');
+  const windowSize = useWindowDimensions();
+  const [phase, setPhase] = useState<'loading' | 'connect' | 'login' | 'invite' | 'pin' | 'setupPin' | 'ready' | 'otherTab'>('loading');
   const [serverInput, setServerInput] = useState('');
   const [server, setServer] = useState('');
   const [email, setEmail] = useState('');
@@ -107,7 +120,8 @@ function AppContent() {
   function clearInvitePassword() { setInvitePassword(''); setInvitePasswordConfirmation(''); setShowInvitePassword(false); }
   const [pin, setPin] = useState('');
   const [scanner, setScanner] = useState(false);
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  // Web: no permission query on start (Safari rejects it); the browser asks when the scanner opens.
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions({ get: Platform.OS !== 'web' });
   const [data, setData] = useState<AppData | null>(null);
   const [tab, setTab] = useState<Tab>('today');
   /** 0.8.1: «Открыть распределение по группам» from a card opens the athletes tab on that athlete and hall. */
@@ -160,12 +174,17 @@ function AppContent() {
   const collections = data?.collections || {};
 
   useEffect(() => { (async () => {
+    // Web: the server of a ?server= link (only this same site), else this site; the parameter leaves the address bar (native: null).
+    const launch = launchServer();
     try {
       const session = await getSession();
       if (!session) {
         // After «Выйти из аккаунта» the server address and the federation theme stay: go straight to sign-in.
         const savedServer = await getServer();
-        if (!savedServer) { setPhase('connect'); return; }
+        if (!savedServer) {
+          if (launch) { try { setServer(normalizeServerUrl(launch)); setPhase('login'); return; } catch { setServerInput(launch); } }
+          setPhase('connect'); return;
+        }
         setServer(savedServer);
         try { await openLocal(); setSavedTheme(await readSavedFederation()); } catch { /* The theme is optional. */ }
         setPhase('login');
@@ -175,11 +194,22 @@ function AppContent() {
       await openLocal();
       const profile = await readProfile();
       if (!profile) { setPhase('login'); return; }
+      const start = startPhase(await hasPin(), PIN_REQUIRED_FOR_SAVED_SESSION);
+      if (start === 'signedOut') {
+        // Web: never resume a session without a PIN; sign in again (the federation colours stay).
+        await forgetSessionWithoutPin();
+        setSavedTheme(profile.federation); setPhase('login'); return;
+      }
       setData(await loadData(profile.federation, profile.staff));
-      setPhase(await hasPin() ? 'pin' : 'setupPin');
-    } catch (error) { setOnlineError(signInError(error)); setPhase('connect'); }
+      setPhase(start);
+    } catch (error) {
+      console.warn('Opening the app failed:', error);
+      // Web: the database is held by another tab of the browser — its own screen with «Обновить страницу».
+      if (isOtherTabProblem(error)) { setOnlineError(asText((error as Error).message)); setPhase('otherTab'); return; }
+      setOnlineError(signInError(error)); setPhase('connect');
+    }
   })(); }, []);
-  useEffect(() => { void cleanupReportCache().catch(() => {}); }, []);
+  useEffect(() => { void cleanupReportCache().catch(() => {}); requestPersistentStorage(); registerOfflineShell(); }, []);
 
   const refresh = useCallback(async (current: AppData, silent = false) => {
     if (syncLock.current) { if (silent) syncAgain.current = true; return; }
@@ -219,7 +249,7 @@ function AppContent() {
       if (refused.length) void recordError('sync', new Error(conflictSummary(refused)));
       // 0.8.0: a change the server refused because of the tariff is told at once (it also stays in «Требуют решения»).
       const tariff = newLicenseConflicts(current.conflicts, next.conflicts);
-      if (tariff.length) Alert.alert('Лимит тарифа', [...new Set(tariff.map(c => c.result.error || 'Сервер не принял изменение из-за ограничений тарифа.'))].join('\n\n'));
+      if (tariff.length) showAlert('Лимит тарифа', [...new Set(tariff.map(c => c.result.error || 'Сервер не принял изменение из-за ограничений тарифа.'))].join('\n\n'));
       void flushErrors(session.base, token);
     };
     try { synced(await synchronize(session.base, session.token, current, { manual: !silent }), session.token); }
@@ -251,7 +281,12 @@ function AppContent() {
       } else if (next === 'background') { stopClock(); retry.current?.stop(); }
       last = next;
     });
-    return () => { subscription.remove(); stopClock(); retry.current?.stop(); };
+    // Web: the browser reports that the connection is back.
+    const offOnline = onBrowserOnline(() => {
+      const current = dataRef.current;
+      if (current && phaseRef.current === 'ready') void refreshRef.current(current, true);
+    });
+    return () => { subscription.remove(); offOnline(); stopClock(); retry.current?.stop(); };
   }, []);
   useEffect(() => {
     if (!selectedLesson.startsWith('local:') || (data?.collections.lessons || []).some(lesson => sameId(lesson.id, selectedLesson))) return;
@@ -268,7 +303,10 @@ function AppContent() {
       setData(await acceptBootstrap(snapshot));
       await saveSession(server, auth.token, auth.refreshToken);
       setPassword(''); setPhase('setupPin');
-    } catch (error) { setOnlineError(signInError(error)); }
+    } catch (error) {
+      if (isOtherTabProblem(error)) { setOnlineError(asText((error as Error).message)); setPhase('otherTab'); return; }
+      setOnlineError(signInError(error));
+    }
     finally { setBusy(false); }
   }
   async function activateInvite() {
@@ -276,7 +314,7 @@ function AppContent() {
     try {
       await submitInvite(acceptInvite, server, inviteCode, invitePassword, invitePasswordConfirmation);
       setInviteCode(''); clearInvitePassword(); setPhase('login');
-      Alert.alert('Учётная запись создана', 'Войдите с почтой из приглашения и новым паролем.');
+      showAlert('Учётная запись создана', 'Войдите с почтой из приглашения и новым паролем.');
     } catch (error) { setOnlineError(signInError(error)); }
     finally { setBusy(false); }
   }
@@ -303,7 +341,7 @@ function AppContent() {
     if (!data) return;
     // 0.8.0 offline pre-check against the cached tariff (the server stays authoritative and checks again).
     const refusal = licenseRefusal(data.license, type, payload, data.collections, data.outbox);
-    if (refusal) { Alert.alert('Лимит тарифа', refusal); throw new Error(refusal); }
+    if (refusal) { showAlert('Лимит тарифа', refusal); throw new Error(refusal); }
     const command = newCommand(type, payload, entity?.id, entity?.version);
     // Show the change at once (e.g. the attendance tick) while the phone writes it; undone below if the write fails.
     setData(current => current ? { ...current, outbox: [...current.outbox, command] } : current);
@@ -312,7 +350,7 @@ function AppContent() {
       console.warn('Saving a change on the phone failed:', error);
       setData(current => current ? { ...current, outbox: current.outbox.filter(item => item.id !== command.id) } : current);
       // Many callers fire and forget, so the person is told here; the error still reaches callers with their own message.
-      Alert.alert('Не сохранилось', SAVE_FAILED);
+      showAlert('Не сохранилось', SAVE_FAILED);
       throw new Error(SAVE_FAILED);
     }
     onQueued?.(command.id);
@@ -324,7 +362,7 @@ function AppContent() {
   const attendanceView = selectAttendance(collections, data?.outbox || [], data?.idMappings, selectedGroup, selectedLesson);
   const selectedPoint = (collections.points || []).find(p => sameId(p.id, attendanceView.selectedGroupEntity?.pointId));
   const selectedClubId = selectedPoint?.clubId || collections.clubs?.[0]?.id;
-  function startScanner() { setScanner(true); if (!cameraPermission?.granted) void requestCameraPermission(); }
+  function startScanner() { prepareQrScanner(); setScanner(true); if (!cameraPermission?.granted) void requestCameraPermission(); }
   /** Stops the post-tap sync and waits for a running one, so nothing writes this account's data back afterwards. */
   async function settleSync() {
     silentRefresh.current?.cancel(); retry.current?.stop();
@@ -352,8 +390,8 @@ function AppContent() {
     catch (error) {
       if (error instanceof UnsentChangesError) {
         if (data) void loadData(data.federation, data.staff).then(setData).catch(() => {});
-        Alert.alert('Есть неотправленные изменения', `Ещё не отправлено: ${error.count}. Отправьте их, затем выйдите.`);
-      } else Alert.alert('Не удалось выйти', describeProblem(error).message);
+        showAlert('Есть неотправленные изменения', `Ещё не отправлено: ${error.count}. Отправьте их, затем выйдите.`);
+      } else showAlert('Не удалось выйти', describeProblem(error).message);
       return;
     }
     setSavedTheme(federation);
@@ -365,20 +403,20 @@ function AppContent() {
     await settleSync();
     await refresh(dataRef.current || data);
     const left = await readUnsent().catch(() => data.outbox);
-    if (left.length) { Alert.alert('Не всё отправлено', `Ждут отправки: ${left.length}. Проверьте интернет и попробуйте ещё раз.`); return; }
+    if (left.length) { showAlert('Не всё отправлено', `Ждут отправки: ${left.length}. Проверьте интернет и попробуйте ещё раз.`); return; }
     await signOutOfAccount();
   }
   async function showLinkCode(familyId: string | number) {
     const session = await getSession();
     if (!session) return;
-    try { const result = await guardianLinkCode(session.base, session.token, familyId); Alert.alert('Код для родителя', `Попросите родителя написать в сообщения сообщества VK: КОД ${result.code}\nКод действует 15 минут.`); }
-    catch (error) { Alert.alert('Не удалось получить код', describeProblem(error, 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.').message); }
+    try { const result = await guardianLinkCode(session.base, session.token, familyId); showAlert('Код для родителя', `Попросите родителя написать в сообщения сообщества VK: КОД ${result.code}\nКод действует 15 минут.`); }
+    catch (error) { showAlert('Не удалось получить код', describeProblem(error, 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.').message); }
   }
   async function invite(entry: Entity) {
     const session = await getSession();
     if (!session) return;
-    try { const results = await inviteGuardian(session.base, session.token, entry.id); Alert.alert(results.every(r => r.status === 'sent') ? 'Приглашение отправлено' : 'Проверьте доставку', results.map(r => r.error || r.status).join('\n')); }
-    catch (error) { Alert.alert('Не удалось отправить приглашение', asText((error as Error).message)); }
+    try { const results = await inviteGuardian(session.base, session.token, entry.id); showAlert(results.every(r => r.status === 'sent') ? 'Приглашение отправлено' : 'Проверьте доставку', results.map(r => r.error || r.status).join('\n')); }
+    catch (error) { showAlert('Не удалось отправить приглашение', asText((error as Error).message)); }
   }
   function openForm(kind: FormKind, init: FormInit = {}) { setFormInit(init); setForm(kind); setFormOpenCount(n => n + 1); }
   function selectGroup(groupId: string) { setSelectedGroup(groupId); setSelectedLesson(''); }
@@ -389,6 +427,7 @@ function AppContent() {
   }
 
   if (phase === 'loading') return <LoadingScreen />;
+  if (phase === 'otherTab') return <OtherTabScreen message={onlineError} onReload={reloadPage} />;
   // Sign-in screens keep the federation colours after «Выйти из аккаунта» (or use the ones of the loaded data).
   const authTheme = data?.federation || savedTheme;
   const authAccent = validColor(authTheme?.primaryColor, fallbackAccent);
@@ -421,8 +460,8 @@ function AppContent() {
         onSelectGroup={selectGroup} onSelectLesson={setSelectedLesson} add={add} openForm={openForm} onBack={nav.back} />} />;
       // «Отправить ещё раз» puts the change back into the queue and sends it (before, it waited for a manual sync).
       case 'sync': return <SyncScreen data={data} syncing={syncing} onSync={() => void refresh(data)} onBack={nav.back}
-        onRetry={c => void retryConflict(c).then(reload).then(() => silentRefresh.current?.schedule()).catch(error => Alert.alert('Не получилось', describeProblem(error).message))}
-        onDiscard={c => void discardConflict(c.id).then(reload).catch(error => Alert.alert('Не получилось', describeProblem(error).message))} />;
+        onRetry={c => void retryConflict(c).then(reload).then(() => silentRefresh.current?.schedule()).catch(error => showAlert('Не получилось', describeProblem(error).message))}
+        onDiscard={c => void discardConflict(c.id).then(reload).catch(error => showAlert('Не получилось', describeProblem(error).message))} />;
       case 'setup': return <SetupScreen data={data} server={server} onChanged={async () => { await refresh(data); }} onBack={nav.back} />;
       case 'theme': return <ThemeScreen data={data} onBack={nav.back} onChanged={async theme => { setData(current => current ? { ...current, federation: theme } : current); await saveProfile(theme, data.staff, data.cursor); while (syncLock.current) await new Promise(resolve => setTimeout(resolve, 100)); await refresh({ ...data, federation: theme }); }} />;
       case 'reports': return <ReportsScreen collections={data.collections} role={data.staff.role} staffId={data.staff.id} accent={accent} onBack={nav.back} />;
@@ -464,7 +503,7 @@ function AppContent() {
   const status = syncing ? { text: 'Отправляем…', dot: colors.info } : data.conflicts.length ? { text: `Требуют решения: ${data.conflicts.length}`, dot: colors.danger } : unsent ? { text: `Не отправлено: ${unsent}`, dot: '#C98A12' } : { text: 'Всё отправлено', dot: colors.success };
 
   return <UiThemeProvider accent={accent} secondary={secondary}><NavigationProvider value={nav}><LicenseContext.Provider value={{ license: data.license || null, outbox: data.outbox }}>
-    <View style={s.app}>
+    <View style={[s.app, webColumn, webColumn && windowSize.width > WEB_MAX_WIDTH && s.webColumnFramed]}>
       <ExpoStatusBar style="dark" />
       <View style={{ flex: 1 }} importantForAccessibility={nav.current ? 'no-hide-descendants' : 'auto'}>
         <View style={[s.topBar, { paddingTop: insets.top + 8, paddingLeft: insets.left + 16, paddingRight: insets.right + 12 }]}>
@@ -477,7 +516,7 @@ function AppContent() {
         </View>
         {syncProblem ? <View style={{ paddingHorizontal: 12 }}>
           <Notice tone="warning" title={syncProblem.offline ? 'Нет связи с сервером' : 'Не удалось обновить данные'}
-            detail={`${syncProblem.offline ? 'Изменения сохранены на телефоне и отправятся позже.' : `${syncProblem.message} Изменения сохранены на телефоне.`} Нажмите, чтобы попробовать снова.`}
+            detail={`${syncProblem.offline ? 'Изменения сохранены на этом устройстве и отправятся позже.' : `${syncProblem.message} Изменения сохранены на этом устройстве.`} Нажмите, чтобы попробовать снова.`}
             onPress={() => void refresh(data)} />
           {syncProblem.technical ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: problemDetail }} onPress={() => setProblemDetail(value => !value)} style={s.detailToggle}>
             <Text style={s.detailToggleText}>{problemDetail ? 'Скрыть подробности' : 'Подробнее'}</Text>
@@ -485,7 +524,8 @@ function AppContent() {
           {problemDetail ? <Text selectable style={s.detailText}>{syncProblem.technical}</Text> : null}
         </View> : null}
         {/* Update check: offline or unreachable means «no update», so it never blocks offline work. */}
-        <View style={{ paddingHorizontal: 12 }}><AppUpdateBanner base={server || null} refreshKey={updateCheckKey} /></View>
+        {/* Web: always the version on the server, there is no APK to update. */}
+        {Platform.OS === 'web' ? null : <View style={{ paddingHorizontal: 12 }}><AppUpdateBanner base={server || null} refreshKey={updateCheckKey} /></View>}
         <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={[s.page, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]} refreshControl={<RefreshControl refreshing={syncing} onRefresh={() => void refresh(data)} tintColor={accent} colors={[accent]} />} keyboardShouldPersistTaps="handled">
           {tab === 'today' ? <Ticking render={() => <TodayScreen data={data}
             onMarkAttendance={card => { setSelectedGroup(asText(card.lesson.groupId)); setSelectedLesson(id(card.lesson)); nav.navigate({ name: 'attendance' }); }}
@@ -531,5 +571,6 @@ const s = StyleSheet.create({
   detailToggle: { alignSelf: 'flex-start', minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },
   detailToggleText: { color: colors.muted, fontSize: 14, fontWeight: '700', textDecorationLine: 'underline' },
   detailText: { color: colors.muted, fontSize: 13, lineHeight: 18, paddingHorizontal: 4, paddingBottom: 6 },
+  webColumnFramed: { borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.line },
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.page, zIndex: 10, elevation: 20 },
 });

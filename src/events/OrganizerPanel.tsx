@@ -1,19 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system/legacy';
-import * as MailComposer from 'expo-mail-composer';
 import { deleteDrawSheetTemplate, uploadDrawSheetTemplate } from '../api';
 import { describeProblem } from '../errors';
+import { composeMail, MAIL_ASK_PREFIX, MAIL_ATTACHES_FILE, mailAvailable } from '../mail';
+import { readPickedFileBase64 } from '../fileRead';
 import { withSession } from '../EventTools';
 import { downloadXlsx, shareXlsx } from '../reports';
 import { Collections, Entity, Role, Staff, asText, entityName, sameId } from '../types';
 import { canManageEvent, ownClubIds, sendClubChoice } from './federationEvents';
 import { ProtocolPanel } from './ProtocolPanel';
 import { Button, Chips, Notice, Section, colors, confirmAction, date, dateTime, space, type } from '../ui';
+import { showAlert } from '../ui/dialog';
 import {
   MappingReport, TEMPLATE_MAX_BYTES, athletesWord, TEMPLATE_MIME_TYPES, applicationClubs, applicationSentCommand, base64Bytes, buildApplicationMail, clubApplication,
-  eventSends, formatMappingReport, mailOutcome, normalizeMappingReport, sendHistoryLine, splitEmails, templateFileProblem, templateInfo, templateNote,
+  eventSends, formatMappingReport, normalizeMappingReport, sendHistoryLine, splitEmails, templateFileProblem, templateInfo, templateNote,
 } from './sendRules';
 
 type Props = {
@@ -81,27 +82,25 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
     const club = choice.clubId;
     start('send');
     try {
-      if (!(await MailComposer.isAvailableAsync())) {
+      if (!(await mailAvailable())) {
         setBusy('');
-        Alert.alert('Почтовое приложение не найдено',
+        showAlert('Почтовое приложение не найдено',
           'На телефоне нет почтового приложения с подключённой почтой. Можно отправить файл через мессенджер или другое приложение и написать организатору самостоятельно.',
           [{ text: 'Закрыть', style: 'cancel' }, { text: 'Поделиться файлом', onPress: () => void shareInstead(sheetClub) }]);
         return;
       }
-      const uri = await withSession((base, token) => downloadXlsx(base, token, sheetPath(sheetClub), `draw-sheet-${asText(event.id)}`));
       const mail = buildApplicationMail({
         eventTitle: entityName(event), eventDate: event.startsOn ? date(event.startsOn) : undefined,
         clubName: chosenClub?.name || '', coaches: scope.coaches, athletesCount: scope.count,
         sender: { name: staff?.fullName || '', phone: asText(staff?.phone), email: asText(staff?.email) },
         organizerEmail, organizerEmailCc,
       });
-      const result = await MailComposer.composeAsync({ ...mail, attachments: [uri] });
-      const outcome = mailOutcome(result.status, Platform.OS);
+      const outcome = await composeMail(mail, () => withSession((base, token) => downloadXlsx(base, token, sheetPath(sheetClub), `draw-sheet-${asText(event.id)}`)));
       setBusy('');
       if (outcome === 'sent') await record(club);
       else if (outcome === 'saved') setNotice('Письмо сохранено в черновиках и ещё не отправлено.');
       else if (outcome === 'cancelled') setNotice('Отправку отменили, письмо не ушло.');
-      else Alert.alert('Письмо отправлено?', `Если вы нажали «Отправить» в почтовом приложении, отметим, что заявка ушла на ${organizerEmail}.`, [
+      else showAlert('Письмо отправлено?', `${MAIL_ASK_PREFIX}Если вы нажали «Отправить» в почтовом приложении, отметим, что заявка ушла на ${organizerEmail}.`, [
         { text: 'Нет', style: 'cancel', onPress: () => setNotice('Не отмечаем отправку. Когда отправите письмо, нажмите кнопку ещё раз.') },
         { text: 'Да, отправлено', onPress: () => void record(club) },
       ]);
@@ -119,7 +118,7 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
       const asset = picked.assets[0];
       const problem = templateFileProblem({ name: asset.name, size: asset.size ?? null, mimeType: asset.mimeType ?? null });
       if (problem) { setError(problem); return; }
-      const base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.Base64 });
+      const base64 = await readPickedFileBase64(asset);
       if (base64Bytes(base64) > TEMPLATE_MAX_BYTES) { setError(templateFileProblem({ name: asset.name, size: base64Bytes(base64) }) || 'Файл больше 5 МБ.'); return; }
       const answer = await withSession((base, token) => uploadDrawSheetTemplate(base, token, event.id, { filename: asset.name, base64 }));
       setReport({ filename: asset.name, mapping: normalizeMappingReport(answer) });
@@ -149,7 +148,7 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
   const formatted = shownReport ? formatMappingReport(shownReport.mapping) : null;
   const ccList = splitEmails(organizerEmailCc);
   return <>
-    <Section title="Отправить организатору" hint="Лист жеребьёвки уходит письмом из почтового приложения на этом телефоне.">
+    <Section title="Отправить организатору" hint={MAIL_ATTACHES_FILE ? 'Лист жеребьёвки уходит письмом из почтового приложения на этом телефоне.' : 'Лист жеребьёвки уходит письмом из почтовой программы этого устройства.'}>
       {choice.options.length ? <Chips<string> label="Чью заявку отправляем" value={choice.clubId || ''} onChange={setClubId}
         items={choice.options.map(club => ({ value: club.id, label: club.name, testID: `application-send-club-${club.id}` }))} /> : null}
       <Text style={s.help}>{organizerEmail ? `Получатель: ${organizerEmail}${ccList.length ? `, копия: ${ccList.join(', ')}` : ''}` : 'Почта организатора не указана: добавьте её в сведениях о турнире.'}</Text>
@@ -157,7 +156,7 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
       {choice.needsChoice ? <Text style={s.help}>Выберите клуб: в турнире федерации письмо уходит от имени одного клуба.</Text> : null}
       <Button testID="application-send" title={busy === 'send' ? 'Готовим письмо…' : 'Отправить организатору'} icon="send" accent={accent}
         disabled={!!busy || notSynced || !scope.count} onPress={() => void send()} accessibilityHint="Скачивает лист жеребьёвки и открывает почтовое приложение. Нужен интернет." />
-      <Text style={s.help}>Письмо уйдёт с почты, подключённой в приложении «Почта» на этом телефоне (например, Gmail или Яндекс Почта). Нужен интернет.</Text>
+      <Text style={s.help}>{MAIL_ATTACHES_FILE ? 'Письмо уйдёт с почты, подключённой в приложении «Почта» на этом телефоне (например, Gmail или Яндекс Почта). Нужен интернет.' : 'Скачаем лист жеребьёвки и откроем письмо в почтовой программе этого устройства: приложите к нему скачанный файл и отправьте. Нужен интернет.'}</Text>
       {sends.length ? <View testID="application-send-history" style={s.history}>
         {sends.slice(0, 10).map(row => <Text key={asText(row.id)} style={s.historyLine}>{sendHistoryLine(row, clubs.length > 1 ? clubName(row.clubId) : undefined)}</Text>)}
       </View> : <Text style={s.help}>Заявку ещё не отправляли.</Text>}

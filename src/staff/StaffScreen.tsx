@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { getSession as getStoredSession } from '../local';
 import { foregroundOn, readableAccent } from '../theme';
 import { Collections, Command, Entity, Role, asText, entityName, sameId } from '../types';
@@ -8,6 +8,8 @@ import { StaffMember, createInvite, fetchStaff, grantClub, grantStaffGroup, gran
 import { EMAIL_PATTERN, canCoach, canReceiveGrants, groupCoaches, inviteShareMessage, leaderClubNames, memberGroupIds, roleLabel, staffHalls } from './staffLogic';
 import { CoachTarget, CommandDraft, clubCoachState, coachClubCommand, coachGroupCommand, isGroupCoach, leaderClubRemoval, pendingLeaderRemoval } from './coachAssignment';
 import { ScreenHeader } from '../ui';
+import { shareText } from '../shareText';
+import { showAlert } from '../ui/dialog';
 
 type Session = { base: string; token: string };
 export type StaffScreenProps = {
@@ -44,7 +46,7 @@ function toast(message: string) {
 }
 
 function confirm(title: string, message: string, action: string): Promise<boolean> {
-  return new Promise(resolve => Alert.alert(title, message, [
+  return new Promise(resolve => showAlert(title, message, [
     { text: 'Отмена', style: 'cancel', onPress: () => resolve(false) },
     { text: action, style: 'destructive', onPress: () => resolve(true) },
   ], { cancelable: true, onDismiss: () => resolve(false) }));
@@ -148,7 +150,7 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
       const result = await createInvite(current.base, current.token, fullName, email, chosenRole);
       const message = inviteShareMessage({ base: current.base, fullName, email, code: result.token, expiresInHours: result.expiresInHours, role: chosenRole });
       setInviteMessage(message); setInviteName(''); setInviteEmail('');
-      try { await Share.share({ message }); } catch { /* The message stays on screen to copy. */ }
+      try { await shareText(message); } catch { /* The message stays on screen to copy. */ }
       return 'Приглашение создано. Отправьте сообщение сотруднику.';
     });
   }
@@ -305,7 +307,7 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
         {inviteMessage ? <View style={s.message}>
           <Text style={s.label}>Сообщение для сотрудника</Text>
           <Text selectable style={s.body}>{inviteMessage}</Text>
-          {button('Отправить ещё раз', () => void Share.share({ message: inviteMessage }).catch(() => undefined), { kind: 'outline' })}
+          {button('Отправить ещё раз', () => void shareText(inviteMessage).catch(() => undefined), { kind: 'outline' })}
           <Text style={s.help}>Когда сотрудник примет приглашение, нажмите «Обновить список» и выдайте ему зал или группу.</Text>
         </View> : null}
       </View> : null}

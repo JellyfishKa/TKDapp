@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as Crypto from 'expo-crypto';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { createEventCharge, remindEventCharge } from './api';
 import { CHARGE_PAID_TEXT, buildChargeCancel, chargeCancelBlock, dueDateEndIso, parseAmountKopecks } from './billingRules';
 import { deleteMeta, getMeta, getSession, putMeta } from './local';
 import { Collections, Entity, Role, asText, entityName, sameId } from './types';
 import { Button, Card, Chips, Empty, Field, Notice, Section, UiThemeProvider, blockStyles, colors, confirmAction, date, dateInputError, dateInputToIso, fallbackSecondary, maskDateInput, moneyKopecks, serviceLabel, type } from './ui';
+import { showAlert } from './ui/dialog';
 
 type Kind = 'event' | 'camp' | 'travel' | 'lodging';
 type PendingCharge = { entryId: number; kind: Kind; amountKopecks: number; dueAt?: string; requestKey: string };
@@ -64,14 +65,14 @@ export function EventBilling({ collections, accent, onChanged, role, onCommand }
       setCreated(true);
       await deleteMeta(PENDING_KEY); setPending(null);
       try { await onChanged(); } catch { /* Server accepted the charge; a later sync can refresh the list. */ }
-      Alert.alert('Счёт выставлен', 'Сервер сохранил счёт. Если его пока нет в списке, обновите данные чуть позже.');
+      showAlert('Счёт выставлен', 'Сервер сохранил счёт. Если его пока нет в списке, обновите данные чуть позже.');
     } catch (e) {
       const status = (e as Error & { status?: number }).status;
       if (!persisted) setError(asText((e as Error).message));
       else if (status && status >= 400 && status < 500 && status !== 401 && status !== 429) {
         try { await deleteMeta(PENDING_KEY); setPending(null); setError(asText((e as Error).message)); }
         catch { setError('Не удалось сохранить результат проверки. Нажмите «Отправить ещё раз».'); }
-      } else setError('Не удалось узнать, принял ли сервер счёт. Когда появится интернет, нажмите «Отправить ещё раз». Сумма сохранена на телефоне, второй счёт не создастся.');
+      } else setError('Не удалось узнать, принял ли сервер счёт. Когда появится интернет, нажмите «Отправить ещё раз». Сумма сохранена на этом устройстве, второй счёт не создастся.');
     }
     finally { busyLock.current = false; setBusy(false); }
   }
@@ -83,7 +84,7 @@ export function EventBilling({ collections, accent, onChanged, role, onCommand }
       if (!session) throw new Error('Войдите в приложение снова');
       const result = (await remindEventCharge(session.base, session.token, Number(charge.id))).data;
       const sent = result.recipients?.filter(person => person.status === 'sent').length || 0;
-      Alert.alert('Напоминание', result.balanceKopecks === 0 ? 'Счёт уже оплачен.' : sent ? `Напоминание отправлено родителям: ${sent}.` : 'Не удалось отправить сообщение.');
+      showAlert('Напоминание', result.balanceKopecks === 0 ? 'Счёт уже оплачен.' : sent ? `Напоминание отправлено родителям: ${sent}.` : 'Не удалось отправить сообщение.');
     } catch (e) { setError(asText((e as Error).message)); }
     finally { busyLock.current = false; setBusy(false); }
   }
