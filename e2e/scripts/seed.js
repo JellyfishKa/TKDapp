@@ -16,6 +16,21 @@ async function api(p, { method = 'GET', token, body } = {}) {
   return data;
 }
 const post = (p, token, body) => api(p, { method: 'POST', token, body });
+/**
+ * 0.8.7 sign-in from a device: a new device gets a challenge (202); the e2e backend keeps the «sent» email codes in
+ * memory (E2E_MAIL_OUTBOX=true, NODE_ENV=test), so the code is read from GET /api/mobile/__test/mail and the device
+ * becomes trusted. Returns the session ({ token, refreshToken, staff, device }).
+ */
+async function signInTrusted(email, password, deviceId = randomBytes(32).toString('hex')) {
+  const device = { deviceId, platform: 'android', deviceName: 'e2e seed' };
+  const answer = await post('/api/mobile/login', null, { email, password, ...device });
+  if (!answer.challengeId) return answer;
+  const mails = await api(`/api/mobile/__test/mail?to=${encodeURIComponent(email)}`);
+  // Newest first; security notices (no code) may come in between.
+  const code = (mails.mails.find(mail => mail.code) || {}).code;
+  if (!code) throw new Error(`no sign-in code for ${email} in the e2e mail outbox`);
+  return post('/api/mobile/login/verify', null, { challengeId: answer.challengeId, deviceId, method: 'email', code });
+}
 async function cmd(token, type, payload, baseVersion) {
   const res = await post('/api/mobile/commands', token, { commands: [{ id: randomUUID(), type, payload, ...(baseVersion === undefined ? {} : { baseVersion }) }] });
   const r = res.results[0];
@@ -48,7 +63,7 @@ async function main() {
       [a.email, a.name, await bcrypt.hash(a.password, 6), a.role])).rows[0].id;
   }
   await db.query('UPDATE federation_settings SET site_prices_authoritative=true');
-  const token = (await post('/api/mobile/login', null, { email: accounts.admin.email, password: accounts.admin.password })).token;
+  const token = (await signInTrusted(accounts.admin.email, accounts.admin.password)).token;
 
   const club = await post('/api/mobile/clubs', token, { name: 'Клуб Сокол' });
   const hall1 = await post('/api/mobile/points', token, { clubId: club.id, name: 'Зал Центральный', address: 'ул. Ленина, 1' });

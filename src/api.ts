@@ -1,4 +1,7 @@
 import { Bootstrap, Command, Collections, Entity, Federation, Staff, SyncResponse } from './types';
+import type { DeviceIdentity } from './security/deviceInfo';
+import { DEVICE_DISABLED_MESSAGE, LoginChallenge, LoginMethod, readChallenge } from './security/deviceLogin';
+import { LoginRequest, readLoginRequests } from './security/loginRequests';
 
 export function normalizeServerUrl(input: string): string {
   const trimmed = input.trim();
@@ -43,7 +46,12 @@ async function request<T>(base: string, path: string, token?: string, body?: unk
   }, timeoutMs);
   const parsed = await response.json().then(value => ({ value }), () => null);
   const json = parsed?.value ?? {};
-  if (!response.ok) { const error = new Error(json.error || json.message || `Ошибка сервера (${response.status})`) as Error & { status?: number; body?: unknown }; error.status = response.status; error.body = json; throw error; }
+  if (!response.ok) {
+    const error = new Error(json.error || json.message || `Ошибка сервера (${response.status})`) as Error & { status?: number; body?: unknown }; error.status = response.status; error.body = json;
+    // 0.8.7: this device was switched off (from another device, by the administrator, or a copied session): sign out here.
+    if (response.status === 401 && json.error === DEVICE_DISABLED_MESSAGE) deviceDisabled?.(DEVICE_DISABLED_MESSAGE);
+    throw error;
+  }
   // A 2xx page that is not JSON (a Wi-Fi login page, a proxy) must not pass for an empty answer: the sync would read
   // `undefined` collections / results and fail with a misleading «no connection».
   if (!parsed && response.status !== 204) { const error = new Error(UNEXPECTED_ANSWER_MESSAGE) as Error & { status?: number }; error.status = response.status; throw error; }
@@ -54,8 +62,76 @@ export async function updateFederationTheme(base: string, token: string, name: s
   return { name: result.name, logoUrl: result.logo_url, primaryColor: result.primary_color, secondaryColor: result.secondary_color };
 }
 
-export async function login(base: string, email: string, password: string): Promise<{ token: string; refreshToken: string; staff: Staff }> {
-  return request(base, '/api/mobile/login', undefined, { email, password });
+/** 0.8.7: called on every «Устройство отключено» answer (App signs out on this device with that message). */
+let deviceDisabled: ((message: string) => void) | null = null;
+export function configureDeviceDisabled(handler: ((message: string) => void) | null): void { deviceDisabled = handler; }
+/** 0.8.7: this install's deviceId / platform / name, sent with every refresh (App sets it). */
+let deviceIdentity: (() => Promise<DeviceIdentity | null>) | null = null;
+export function configureDeviceIdentity(provider: (() => Promise<DeviceIdentity | null>) | null): void { deviceIdentity = provider; }
+async function identity(): Promise<Partial<DeviceIdentity>> {
+  try { return (await deviceIdentity?.()) || {}; } catch (error) { console.warn('Reading the device id failed:', error); return {}; }
+}
+
+export type SignedIn = { token: string; refreshToken: string; staff: Staff; device?: { id: string; platform: string; name: string } };
+/** 0.8.7: a trusted device gets the session at once; a new one gets a challenge (202) for the second factor. */
+export type LoginAnswer = { kind: 'session'; session: SignedIn } | { kind: 'challenge'; challenge: LoginChallenge };
+export async function login(base: string, email: string, password: string, device: DeviceIdentity): Promise<LoginAnswer> {
+  const answer = await request<unknown>(base, '/api/mobile/login', undefined, { email, password, ...device });
+  const challenge = readChallenge(answer);
+  return challenge ? { kind: 'challenge', challenge } : { kind: 'session', session: answer as SignedIn };
+}
+/** The second factor: the email or authenticator code. 400 {attemptsLeft}, 410 expired, 403 denied. */
+export async function verifyLogin(base: string, challengeId: string, deviceId: string, method: Exclude<LoginMethod, 'app'>, code: string): Promise<SignedIn> {
+  return request(base, '/api/mobile/login/verify', undefined, { challengeId, deviceId, method, code });
+}
+/** Polled every 3 s while the other device decides: {status} or {status: 'approved', ...session}. */
+export async function loginStatus(base: string, challengeId: string, deviceId: string): Promise<{ status: string } & Partial<SignedIn>> {
+  return request(base, '/api/mobile/login/status', undefined, { challengeId, deviceId });
+}
+export async function resendLoginCode(base: string, challengeId: string, deviceId: string): Promise<{ emailSent?: boolean; resendInSeconds?: number; resendsLeft?: number }> {
+  return request(base, '/api/mobile/login/resend', undefined, { challengeId, deviceId });
+}
+/** «Выйти из аккаунта»: ends this device's session on the server too (best effort: the caller ignores failures). */
+export async function logout(base: string, refresh: string): Promise<void> {
+  await request(base, '/api/mobile/logout', undefined, { refreshToken: refresh });
+}
+
+export type DeviceRow = { id: string; name: string; platform: string; createdAt: string; lastSeenAt: string; trusted: boolean; current: boolean; revoked: boolean };
+export async function listDevices(base: string, token: string): Promise<DeviceRow[]> {
+  return request(base, '/api/mobile/devices', token);
+}
+export async function revokeDevice(base: string, token: string, id: string): Promise<{ revoked: boolean; current: boolean }> {
+  return request(base, `/api/mobile/devices/${encodeURIComponent(id)}/revoke`, token, {});
+}
+export async function revokeOtherDevices(base: string, token: string): Promise<{ revoked: number }> {
+  return request(base, '/api/mobile/devices/revoke-others', token, {});
+}
+export async function listLoginRequests(base: string, token: string): Promise<LoginRequest[]> {
+  return readLoginRequests(await request<unknown>(base, '/api/mobile/login-requests', token));
+}
+/** Approval carries the number picked from the three (the one shown on the new device); a wrong one denies (400). */
+export async function decideLoginRequest(base: string, token: string, id: string, decision: 'approve' | 'deny', matchNumber?: number): Promise<{ status: string }> {
+  return request(base, `/api/mobile/login-requests/${encodeURIComponent(id)}`, token, { decision, ...(matchNumber === undefined ? {} : { matchNumber }) });
+}
+/** «Сменить пароль»: the other devices are signed out; 400 «Неверный текущий пароль», 429 after 5 wrong ones. */
+export async function changePassword(base: string, token: string, current: string, next: string): Promise<{ changed: boolean; revoked: number }> {
+  return request(base, '/api/mobile/password', token, { current, next });
+}
+export async function totpStatus(base: string, token: string): Promise<{ enabled: boolean; enabledAt: string | null }> {
+  return request(base, '/api/mobile/totp', token);
+}
+export async function totpSetup(base: string, token: string): Promise<{ secret: string; otpauthUrl: string }> {
+  return request(base, '/api/mobile/totp/setup', token, {});
+}
+/** The current password is required too (a borrowed unlocked phone cannot bind someone else's authenticator). */
+export async function totpEnable(base: string, token: string, code: string, password: string): Promise<{ enabled: boolean }> {
+  return request(base, '/api/mobile/totp/enable', token, { code, password });
+}
+export async function totpDisableEmailCode(base: string, token: string): Promise<{ emailSent?: boolean; emailHint?: string }> {
+  return request(base, '/api/mobile/totp/disable/email-code', token, {});
+}
+export async function totpDisable(base: string, token: string, code: string, method: 'totp' | 'email'): Promise<{ enabled: boolean }> {
+  return request(base, '/api/mobile/totp/disable', token, { code, method });
 }
 export async function acceptInvite(base: string, token: string, password: string): Promise<{ staffId: number }> {
   return request(base, '/api/mobile/invites/accept', undefined, { token, password });
@@ -160,7 +236,8 @@ export function refreshToken(base: string, refresh: string, epoch?: number): Pro
   return call;
 }
 async function renewToken(base: string, refresh: string, epoch?: number): Promise<{ token: string; refreshToken?: string }> {
-  const answer = await request<{ token: string; refreshToken?: unknown }>(base, '/api/mobile/refresh', undefined, { refreshToken: refresh });
+  // 0.8.7: the device id turns a session from before 0.8.7 into a trusted device of this install.
+  const answer = await request<{ token: string; refreshToken?: unknown }>(base, '/api/mobile/refresh', undefined, { refreshToken: refresh, ...(await identity()) });
   const rotated = typeof answer.refreshToken === 'string' && answer.refreshToken ? answer.refreshToken : undefined;
   if (rotated && keepRefreshToken) {
     // The renewed access token still works for this call; the failure is only logged.

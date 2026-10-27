@@ -8,8 +8,10 @@ import { Entity, Role, asText, entityName, sameId } from '../types';
 import { Button, Chips, Empty, Field, Notice, ScreenHeader, Section, colors, confirmAction, date, radius, space, touch, type } from '../ui';
 import {
   DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode, EntryCollections, EntryForm, buildDisciplinesSet, buildEntryWithdraw, canEditApplication, deadlinePassed,
-  athleteClubIds, disciplinesBlockReason, entryFormOf, entryProblems, isLocalId, suggestForAthlete, weightOptions,
+  athleteClubIds, disciplinesBlockReason, entryDisciplines, entryFormOf, entryProblems, isLocalId, suggestForAthlete, weightOptions,
 } from './entryRules';
+import { categoryFits } from './categoryRules';
+import { sparringRefusal } from './sparringRules';
 
 export type EntryEditorProps = {
   entryId: string | number; collections: EntryCollections; role: Role; accent: string;
@@ -26,7 +28,8 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   const [form, setForm] = useState<EntryForm>(() => entry ? entryFormOf(collections, entry) : { disciplines: [], weightCategory: '', judge: false });
   const [notice, setNotice] = useState('');
   const { busy, error, setError, run } = useCommandRunner(onCommand);
-  const options = useMemo(() => weightOptions(collections, event?.id), [collections, event?.id]);
+  // Migration 040: the tournament's categories for this athlete's sex and age (categories for everyone included).
+  const options = useMemo(() => weightOptions(collections, event?.id, category => categoryFits(category, athlete, event)), [collections, event, athlete]);
 
   if (!entry) return <ScrollView style={s.screen} contentContainerStyle={s.content}>
     <ScreenHeader title="Заявка" onBack={onBack} />
@@ -36,7 +39,10 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   const grade = athlete ? currentGrade(collections, athlete.id) : '';
   const check = athlete ? completeness(athlete, grade) : null;
   const sparring = form.disciplines.includes('sparring');
-  const problems = entryProblems(athlete, grade, form.disciplines.map(discipline => ({ discipline, weightCategory: discipline === 'sparring' ? form.weightCategory : '', categoryId: null })), undefined, athlete ? athleteClubIds(collections, athlete.id).length > 0 : undefined);
+  const eventStart = asText(event?.startsOn ?? event?.starts_on).slice(0, 10);
+  const current = entryDisciplines(collections, entry.id).map(item => item.discipline as string);
+  const sparringBlocked = athlete && eventStart && !current.includes('sparring') ? sparringRefusal(athlete.birthDate ?? athlete.birth_date, grade, eventStart) : null;
+  const problems = entryProblems(athlete, grade, form.disciplines.map(discipline => ({ discipline, weightCategory: discipline === 'sparring' ? form.weightCategory : '', categoryId: null })), undefined, athlete ? athleteClubIds(collections, athlete.id).length > 0 : undefined, eventStart || undefined);
   const suggestion = suggestForAthlete(athlete, options);
   const weight = athlete ? weightOf(athlete) : null;
   // 0.8.5: an archived tournament is read-only.
@@ -49,7 +55,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   const change = (next: Partial<EntryForm>) => { setNotice(''); setError(''); setForm(prev => ({ ...prev, ...next })); };
   const toggle = (code: DisciplineCode) => change({ disciplines: form.disciplines.includes(code) ? form.disciplines.filter(item => item !== code) : [...form.disciplines, code] });
   async function save() {
-    if (await run([buildDisciplinesSet(entry!, form, { role, event, options, athlete })])) setNotice('Сохранено на этом устройстве. Отправится на сервер, когда будет интернет.');
+    if (await run([buildDisciplinesSet(entry!, form, { role, event, options, athlete, grade, current })])) setNotice('Сохранено на этом устройстве. Отправится на сервер, когда будет интернет.');
   }
   const withdrawn = asText(entry.status) === 'withdrawn';
   const withdraw = buildEntryWithdraw(collections, entry, { role, event });
@@ -79,12 +85,16 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
       <View style={s.wrap}>
         {DISCIPLINES.map(code => {
           const chosen = form.disciplines.includes(code);
-          return <Pressable key={code} testID={`entry-discipline-${code}`} accessibilityRole="checkbox" accessibilityState={{ checked: chosen, disabled: !editable }} disabled={!editable}
-            onPress={() => toggle(code)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }, !editable && s.disabled]}>
+          // 0.8.x ITF admission: масоги is not offered to an athlete who is not admitted (an entry that has it keeps it).
+          const locked = code === 'sparring' && !!sparringBlocked && !chosen;
+          return <Pressable key={code} testID={`entry-discipline-${code}`} accessibilityRole="checkbox" accessibilityState={{ checked: chosen, disabled: !editable || locked }} disabled={!editable || locked}
+            accessibilityHint={locked ? sparringBlocked! : undefined}
+            onPress={() => toggle(code)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }, (!editable || locked) && s.disabled]}>
             <Text style={[s.chipText, chosen && { color: foregroundOn(accent) }]}>{chosen ? '✓ ' : ''}{DISCIPLINE_LABELS[code]}</Text>
           </Pressable>;
         })}
       </View>
+      {sparringBlocked && !form.disciplines.includes('sparring') ? <Text testID="entry-sparring-blocked" style={s.help}>{sparringBlocked}</Text> : null}
     </Section>
 
     {sparring ? <Section title="Весовая категория для масоги" hint={weight !== null ? `Последний вес спортсмена: ${String(weight).replace('.', ',')} кг.` : 'Вес спортсмена не записан. Его можно указать в профиле.'}>

@@ -8,13 +8,16 @@ import { FEATURE_OFF_TEXT, featureOn } from '../license';
 import { useLicense } from '../licenseContext';
 import { foregroundOn } from '../theme';
 import { Role, Staff, asText, entityName, sameId } from '../types';
-import { Button, Chips, CounterTile, Empty, Notice, ScreenHeader, Section, colors, date, radius, space, touch, type } from '../ui';
+import { Button, Chips, CounterTile, Empty, Notice, ScreenHeader, Section, colors, confirmAction, date, radius, space, touch, type } from '../ui';
+import { asCorrection, canStartCorrection, participantsCount, resultsMode, summaryLines } from './resultsSummary';
 import { EntryCollections, isLocalId } from './entryRules';
 import { categoryLine, venueLine } from './protocolRules';
 import {
-  MAIN_STAGES, MEDAL_ICONS, MEDAL_OUTCOMES, Outcome, ResultLine, ResultRow, ResultsScope, buildResultCommand, clubMedalTable, markingProgress, medalLine,
-  myAthleteIds, outcomeLabel, resultRows, resultsOpen, resultsPath, scopeRows, sortForMarking, totalMedals,
+  FESTIVAL_PLACES, FestivalPlace, MAIN_STAGES, MEDAL_ICONS, MEDAL_OUTCOMES, Outcome, ResultLine, ResultRow, ResultsScope, buildFestivalCommand, buildResultCommand,
+  clubMedalTable, countFestivalMedals, festivalMedalLine, festivalTotal, markingProgress, medalLine, myAthleteIds, outcomeLabel, resultRows, resultsOpen, resultsPath,
+  scopeRows, sortForMarking, totalMedals,
 } from './resultRules';
+import { eventLevelLabel, festivalDisciplinesOf } from './eventLevel';
 
 export type ResultsScreenProps = {
   eventId: string | number; collections: EntryCollections; role: Role; accent: string;
@@ -57,16 +60,27 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
   for (const row of scoped) { const key = asText(row.entry.id); if (!firstSeenDone.current.has(key)) firstSeenDone.current.set(key, row.done); }
   const ordered = sortForMarking(scoped, row => firstSeenDone.current.get(asText(row.entry.id)) ?? row.done);
   const medals = totalMedals(scoped);
+  // Migration 040: festival medals are counted apart from the championship ones.
+  const festivalMedals = countFestivalMedals(scoped.flatMap(row => row.results));
+  const showFestival = festivalDisciplinesOf(event).length > 0 || festivalTotal(festivalMedals) > 0;
+  const [straight, setStraight] = useState<ReadonlySet<string>>(new Set());
   const progress = markingProgress(scoped);
   const clubs = role === 'federation_admin' ? clubMedalTable(collections, rows) : [];
   // 0.8.5: an archived tournament opens read-only.
   const archived = isEventArchived(event);
-  const open = resultsOpen(event) && !archived;
+  // 0.8.x: after the tournament the screen is a read-only summary; «Режим исправления» brings the picker back.
+  const [correcting, setCorrecting] = useState(false);
+  const mode = resultsMode(event, correcting);
+  const open = resultsOpen(event) && !archived && mode !== 'summary';
   const q = query.trim().toLocaleLowerCase('ru');
   const visible = q ? ordered.filter(row => row.name.toLocaleLowerCase('ru').includes(q)) : ordered;
   const shown = visible.slice(0, limit);
+  // 0.8.x summary after the tournament: one line per athlete and discipline, best result first.
+  const summary = summaryLines(scoped);
+  const summaryVisible = q ? summary.filter(line => line.name.toLocaleLowerCase('ru').includes(q)) : summary;
+  const summaryShown = summaryVisible.slice(0, limit * 2);
 
-  async function pick(row: ResultRow, discipline: string, outcome: Outcome) {
+  async function pick(row: ResultRow, discipline: string, outcome: Outcome | { festival: FestivalPlace }) {
     // A fast double tap must not set a result and then clear it: one command per entry+discipline at a time.
     const key = `${asText(row.entry.id)}:${discipline}`;
     if (picking.current.has(key)) return;
@@ -74,11 +88,14 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
     try { await pickOnce(row, key, discipline, outcome); } finally { setTimeout(() => picking.current.delete(key), 400); }
   }
 
-  async function pickOnce(row: ResultRow, key: string, discipline: string, outcome: Outcome) {
+  async function pickOnce(row: ResultRow, key: string, discipline: string, outcome: Outcome | { festival: FestivalPlace }) {
     setLineError(null);
-    const draft = buildResultCommand(collections, row.entry, discipline, outcome, { role, event });
+    const draft = typeof outcome === 'object' ? buildFestivalCommand(collections, row.entry, discipline, outcome.festival, { role, event })
+      : buildResultCommand(collections, row.entry, discipline, outcome, { role, event });
     if (!draft.ok) { setLineError({ key, text: draft.error }); return; }
-    try { await onCommand?.(draft.type, draft.payload); } catch { /* add() already told the person that saving failed. */ }
+    const sent = mode === 'correcting' ? asCorrection(draft) : draft;
+    if (!sent.ok) return;
+    try { await onCommand?.(sent.type, sent.payload); } catch { /* add() already told the person that saving failed. */ }
   }
 
   async function download() {
@@ -116,17 +133,43 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
         <Text maxFontSizeMultiplier={1.3} style={[s.optionText, chosen && { color: foregroundOn(accent) }]}>{label}</Text>
       </Pressable>;
     };
+    // Migration 040: «Фестиваль (четвёрка)» first; the main part only for the festival winner (or straight to it, without a festival).
+    const festivalPlace = line.festivalPlace ?? null;
+    const showMain = !line.festival || festivalPlace === 1 || (festivalPlace === null && (line.outcome !== null || straight.has(key)));
+    const mainText = line.outcome ? `${line.outcome in MEDAL_ICONS ? `${MEDAL_ICONS[line.outcome as '1' | '2' | '3']} ` : ''}${outcomeLabel(line.outcome, row.sex)}` : '';
+    const outcomeText = festivalPlace !== null
+      ? `Фестиваль: ${festivalPlace} место${festivalPlace === 1 ? ` · ${mainText ? `основная часть: ${mainText}` : 'основная часть не отмечена'}` : ''}`
+      : mainText || 'Итог не отмечен';
+    const festivalOption = (place: FestivalPlace) => {
+      const chosen = festivalPlace === place;
+      return <Pressable key={place} testID={`result-festival-${entryId}-${line.discipline}-${place}`} accessibilityRole="radio"
+        accessibilityState={{ checked: chosen, disabled: !canPick }} accessibilityLabel={`${line.label}: фестиваль, ${place} место`}
+        accessibilityHint={chosen ? 'Нажмите ещё раз, чтобы отменить' : undefined}
+        disabled={!canPick} onPress={() => void pick(row, line.discipline, { festival: place })}
+        style={({ pressed }) => [s.option, s.medal, chosen && { backgroundColor: accent, borderColor: accent }, pressed && { opacity: .8 }]}>
+        <Text maxFontSizeMultiplier={1.3} style={[s.optionText, chosen && { color: foregroundOn(accent) }]}>{`${MEDAL_ICONS[String(place) as '1' | '2' | '3']} ${place}`}</Text>
+      </Pressable>;
+    };
     return <View key={line.discipline} style={s.line} testID={`results-line-${key}`}>
       <View style={s.lineHead}>
         <Text style={s.discipline}>{line.label}</Text>
-        <Text testID={`result-outcome-${key}`} style={[s.outcome, line.outcome ? s.outcomeSet : s.outcomeEmpty]}>
-          {line.outcome ? `${line.outcome in MEDAL_ICONS ? `${MEDAL_ICONS[line.outcome as '1' | '2' | '3']} ` : ''}${outcomeLabel(line.outcome, row.sex)}` : 'Итог не отмечен'}
+        <Text testID={`result-outcome-${key}`} style={[s.outcome, line.done || festivalPlace !== null ? s.outcomeSet : s.outcomeEmpty]}>
+          {outcomeText}
           {line.result?.pendingSync === true ? ' · ждёт отправки' : ''}
         </Text>
       </View>
       {category ? <Text testID={`result-category-${key}`} style={s.category}>{category}</Text> : null}
       {venue ? <Text style={s.venue}>{venue}</Text> : null}
-      {canPick ? <View accessibilityRole="radiogroup" accessibilityLabel={`${row.name}, ${line.label}`} style={s.picker}>
+      {canPick && line.festival ? <View accessibilityRole="radiogroup" accessibilityLabel={`${row.name}, ${line.label}, фестиваль`} style={s.picker}>
+        <Text style={s.stageLabel}>Фестиваль (четвёрка)</Text>
+        <View style={s.optionRow}>{FESTIVAL_PLACES.map(festivalOption)}</View>
+        <Text style={s.help}>{festivalPlace === null ? 'Медаль фестиваля получает каждый. В основную часть выходит только 1 место.'
+          : festivalPlace === 1 ? 'Отметьте итог основной части ниже.' : 'В основную часть выходит только 1 место. Нажмите выбранное место ещё раз, чтобы отменить.'}</Text>
+        {festivalPlace === null && !showMain ? <Pressable testID={`result-straight-${key}`} accessibilityRole="button" onPress={() => setStraight(current => new Set(current).add(key))}
+          style={({ pressed }) => [s.option, s.moreOption, pressed && { opacity: .8 }]}><Text style={s.moreText}>Без фестиваля — сразу основная часть</Text></Pressable> : null}
+        {showMain ? <Text style={[s.stageLabel, { marginTop: space.s }]}>Основная часть</Text> : null}
+      </View> : null}
+      {canPick && showMain ? <View accessibilityRole="radiogroup" accessibilityLabel={`${row.name}, ${line.label}`} style={s.picker}>
         <View style={s.optionRow}>{MEDAL_OUTCOMES.map(outcome => option(outcome, `${MEDAL_ICONS[outcome]} ${outcome}`, s.medal))}</View>
         <Text style={s.stageLabel}>{row.sex === 'f' ? 'Выбыла в:' : 'Выбыл в:'}</Text>
         <View style={s.optionRow}>
@@ -147,15 +190,21 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
   }
 
   return <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-    <ScreenHeader title="Результаты" purpose={[entityName(event), dates].filter(Boolean).join(', ')} onBack={onBack} />
+    <ScreenHeader title="Результаты" purpose={[entityName(event), eventLevelLabel(event), dates].filter(Boolean).join(', ')} onBack={onBack} />
     {archived ? <Notice tone="info" title="Турнир в архиве" detail={EVENT_ARCHIVED_TEXT} />
-      : !open ? <Notice tone="warning" title={startsOn ? `Отмечать можно с ${date(startsOn)}` : 'Турнир ещё не начался'}
-      detail="До начала турнира здесь только список спортсменов и их категории. Кнопки с местами появятся в первый день турнира." /> : null}
+      : mode === 'waiting' ? <Notice tone="warning" title={startsOn ? `Отмечать можно с ${date(startsOn)}` : 'Турнир ещё не начался'}
+      detail="До начала турнира здесь только список спортсменов и их категории. Кнопки с местами появятся в первый день турнира." />
+      : mode === 'summary' ? <Notice tone="info" title="Турнир завершён" detail="Итоги ниже. Исправить результат можно кнопкой «Изменить результаты» внизу." />
+      : mode === 'correcting' ? <View testID="results-correcting" style={s.correcting}>
+        <Text style={s.correctingTitle}>Режим исправления</Text>
+        <Text style={s.help}>Турнир завершён. Каждое изменение сохранится как исправление: кто и когда его сделал.</Text>
+        <Button testID="results-correcting-done" title="Готово" accent={accent} onPress={() => setCorrecting(false)} />
+      </View> : null}
 
     {role === 'coach' ? <Chips<ResultsScope> value={scope} onChange={value => { setScopeChoice(value); setLimit(PAGE); }}
       items={[{ value: 'mine', label: `Мои спортсмены (${mineCount})`, testID: 'results-scope-mine' }, { value: 'all', label: `Все (${rows.length})`, testID: 'results-scope-all' }]} /> : null}
 
-    {progress.total ? <View testID="results-progress" style={s.progress} accessibilityLabel={progress.text}>
+    {progress.total && mode !== 'summary' ? <View testID="results-progress" style={s.progress} accessibilityLabel={progress.text}>
       <Text style={s.progressText}>{progress.text}</Text>
       <View style={s.bar}><View style={[s.barFill, { backgroundColor: accent, width: `${Math.round(progress.marked / progress.total * 100)}%` }]} /></View>
     </View> : null}
@@ -166,9 +215,28 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
       <CounterTile testID="results-bronze" label="Бронза" value={medals.bronze} hint="3 место" />
       <CounterTile testID="results-participation" label="Участие" value={medals.participation} hint="без медали" />
     </View>
+    {showFestival ? <View testID="results-festival-medals" style={s.tiles}>
+      <CounterTile testID="results-festival-gold" label="Фестиваль: золото" value={festivalMedals.gold} hint="1 место в четвёрке" />
+      <CounterTile testID="results-festival-silver" label="Фестиваль: серебро" value={festivalMedals.silver} hint="2 место" />
+      <CounterTile testID="results-festival-bronze" label="Фестиваль: бронза" value={festivalMedals.bronze} hint="3 место" />
+    </View> : null}
 
-    <Section title={scope === 'mine' ? 'Мои спортсмены' : 'Спортсмены'} count={scoped.length}
-      hint={scoped.length && open ? 'Сначала те, у кого итог ещё не отмечен. Отметьте итог в каждой дисциплине — можно без интернета.' : undefined}>
+    {mode === 'summary' ? <Section title="Итоги" count={summary.length} hint={`Участников: ${participantsCount(scoped)}. Сначала лучшие результаты.`}>
+      {scoped.length > 8 ? <TextInput accessibilityLabel="Поиск спортсмена" placeholder="Начните вводить фамилию" placeholderTextColor={colors.faint} value={query} onChangeText={text => { setQuery(text); setLimit(PAGE * 2); }} style={s.search} /> : null}
+      {!summary.length ? <Empty title="Результатов нет" detail="В заявке нет спортсменов с дисциплинами." /> : <View testID="results-summary" style={s.table}>
+        {summaryShown.map(line => <View key={line.key} testID={`results-summary-${line.key}`} style={s.tableRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.tableName}>{line.name}</Text>
+            <Text style={s.help}>{[line.label, line.category, line.venue].filter(Boolean).join(' · ')}</Text>
+          </View>
+          <Text style={[s.tableResult, line.rank < 400 && s.tableMedal]}>{line.outcome && line.outcome in MEDAL_ICONS ? `${MEDAL_ICONS[line.outcome as '1' | '2' | '3']} ` : ''}{line.text}{line.pending ? ' · ждёт отправки' : ''}</Text>
+        </View>)}
+      </View>}
+      {summaryVisible.length > summaryShown.length ? <Button testID="results-more" title={`Показать ещё (${summaryVisible.length - summaryShown.length})`} kind="outline" accent={accent} onPress={() => setLimit(value => value + PAGE * 2)} /> : null}
+      {canStartCorrection(event) ? <Button testID="results-correct" title="Изменить результаты" kind="outline" accent={accent}
+        onPress={() => confirmAction('Турнир завершён', 'Включить режим исправления? Изменения сохранятся как исправления: кто и когда их сделал.', 'Включить', () => setCorrecting(true), false)} /> : null}
+    </Section> : <Section title={scope === 'mine' ? 'Мои спортсмены' : 'Спортсмены'} count={scoped.length}
+      hint={scoped.length && open ?'Сначала те, у кого итог ещё не отмечен. Отметьте итог в каждой дисциплине — можно без интернета.' : undefined}>
       {scoped.length > 8 ? <TextInput accessibilityLabel="Поиск спортсмена" placeholder="Начните вводить фамилию" placeholderTextColor={colors.faint} value={query} onChangeText={text => { setQuery(text); setLimit(PAGE); }} style={s.search} /> : null}
       {!scoped.length ? <Empty title="В заявке нет спортсменов" detail="Спортсмены появятся здесь, когда их добавят в заявку на турнир." />
         : shown.map(row => <View key={asText(row.entry.id)} testID={`results-entry-${asText(row.entry.id)}`} style={[s.card, row.done && s.cardDone]}>
@@ -182,12 +250,13 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
         </View>)}
       {visible.length > shown.length ? <Button testID="results-more" title={`Показать ещё (${visible.length - shown.length})`} kind="outline" accent={accent} onPress={() => setLimit(value => value + PAGE)} /> : null}
       {q && !visible.length ? <Text style={s.help}>Никого не нашли. Измените поиск.</Text> : null}
-    </Section>
+    </Section>}
 
     {role === 'federation_admin' ? <Section title="Медали по клубам" count={clubs.length} hint={clubs.length ? 'Золото / Серебро / Бронза / Участие' : undefined}>
       {clubs.length ? clubs.map(club => <View key={club.clubId} testID={`results-club-${club.clubId}`} style={s.clubRow}>
         <Text style={s.name}>{club.name}</Text>
         <Text style={s.help}>{medalLine(club)}</Text>
+        {showFestival ? <Text testID={`results-club-festival-${club.clubId}`} style={s.help}>{festivalMedalLine(club.festival)}</Text> : null}
       </View>) : <Text style={s.help}>Результатов пока нет.</Text>}
     </Section> : null}
 
@@ -231,6 +300,13 @@ const s = StyleSheet.create({
   moreText: { color: colors.muted, fontSize: type.body, fontWeight: '700' },
   stageLabel: { color: colors.muted, fontSize: type.small, fontWeight: '700', marginTop: 2 },
   lineError: { color: colors.danger, backgroundColor: colors.dangerBg, fontSize: type.small, lineHeight: 20, padding: space.s, borderRadius: radius.s, marginTop: 6 },
+  correcting: { borderWidth: 2, borderColor: colors.warning, backgroundColor: colors.warningBg, borderRadius: radius.m, padding: space.m, gap: 4 },
+  correctingTitle: { color: colors.warning, fontSize: type.lead, fontWeight: '800' },
+  table: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, backgroundColor: colors.card, overflow: 'hidden' },
+  tableRow: { flexDirection: 'row', alignItems: 'center', gap: space.s, paddingHorizontal: space.m, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.line },
+  tableName: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
+  tableResult: { color: colors.muted, fontSize: type.body, fontWeight: '700', textAlign: 'right', maxWidth: '45%' },
+  tableMedal: { color: colors.ink },
   clubRow: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, padding: space.m, marginVertical: 4, backgroundColor: colors.card },
   search: { borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.s, minHeight: touch + 4, paddingHorizontal: 14, fontSize: type.body, color: colors.ink, backgroundColor: colors.card, marginBottom: space.s },
 });

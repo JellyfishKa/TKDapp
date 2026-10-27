@@ -28,6 +28,22 @@ appId: ru.tkdapp.staff
       - assertVisible: ${EMAIL}
 - tapOn:
     id: login-submit
+# 0.8.7: a fresh install is a new device: «Подтвердите вход» with the code from the e2e mail outbox (scripts/maestro/mail_code.js).
+- extendedWaitUntil:
+    visible: "Подтвердите вход|Придумайте PIN"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Подтвердите вход"
+    commands:
+      - runScript: ../../scripts/maestro/mail_code.js
+      - tapOn:
+          id: verify-code
+          waitToSettleTimeoutMs: 300
+      - inputText: ${output.mailCode}
+      - hideKeyboard
+      - tapOn:
+          id: verify-submit
 - extendedWaitUntil:
     visible: "Придумайте PIN"
     timeout: 30000

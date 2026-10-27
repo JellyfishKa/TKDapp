@@ -4,6 +4,7 @@ import * as SQLite from 'expo-sqlite';
 import { COLLECTION_NAMES, CollectionName, Collections, Command, Conflict, Entity, Federation, Staff } from './types';
 import { createSerialQueue } from './writeQueue';
 import { afterAccountWipe, connectionPragmas, encrypted, openProblem, openWithRetry, separateWriteConnection } from './dbPlatform';
+import { newDeviceId, validDeviceId } from './security/deviceInfo';
 
 const KEY = 'tkdapp.sqlcipher.key';
 const TOKEN = 'tkdapp.session.token';
@@ -13,6 +14,8 @@ const PIN_SALT = 'tkdapp.pin.salt';
 const PIN_HASH = 'tkdapp.pin.hash';
 const PIN_FAIL = 'tkdapp.pin.failures';
 const PIN_LOCK = 'tkdapp.pin.lockUntil';
+/** 0.8.7: this install's device id. Never deleted by «Выйти из аккаунта» or «Сменить федерацию» (see deviceId()). */
+const DEVICE_ID = 'tkdapp.device.id';
 /** How long a connection waits for another connection's lock before failing with «database is locked». */
 export const BUSY_TIMEOUT_MS = 5000;
 let database: SQLite.SQLiteDatabase | null = null;
@@ -56,6 +59,25 @@ export async function saveSession(base: string, token: string, refreshToken?: st
 /** 0.8.2: keeps the refresh token a rotating server sent with a renewed access token (the old one stops working). */
 export async function saveRefreshToken(refreshToken: string, since?: number): Promise<void> {
   if (!stale(since)) await SecureStore.setItemAsync(REFRESH, refreshToken);
+}
+/**
+ * 0.8.7: the id the server knows this phone / browser by (only its sha256 is stored there). Created on first use
+ * (32 random bytes, hex) and kept on sign-out and «Сменить федерацию», so the device stays trusted; a new one appears
+ * only when the app data is deleted. Concurrent first calls share one creation.
+ */
+let deviceIdLoading: Promise<string> | null = null;
+export function deviceId(): Promise<string> {
+  if (!deviceIdLoading) {
+    deviceIdLoading = (async () => {
+      const stored = await SecureStore.getItemAsync(DEVICE_ID);
+      if (validDeviceId(stored)) return stored;
+      const created = newDeviceId(Crypto.getRandomBytes);
+      await SecureStore.setItemAsync(DEVICE_ID, created);
+      return created;
+    })();
+    deviceIdLoading.catch(() => { deviceIdLoading = null; });
+  }
+  return deviceIdLoading;
 }
 export async function hasPin(): Promise<boolean> { return !!(await SecureStore.getItemAsync(PIN_HASH)); }
 async function pinDigest(pin: string, salt: string): Promise<string> { return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `${salt}:${pin}`); }

@@ -30,13 +30,13 @@ export function categoryLine(placement: Entity | undefined): string {
   return [number ? `№${number}` : '', title].filter(Boolean).join(' · ');
 }
 
-/** «Площадка 2 · 25.10.2026» (or «День 1»); '' while the protocol has no mats / days. */
+/** «Доянг 2 · 25.10.2026» (or «День 1»; ITF wording, as organizers print it); '' while the protocol has no mats / days. */
 export function venueLine(placement: Entity | undefined): string {
   if (!placement) return '';
   const mat = asText(placement.mat).trim();
   const day = asText(placement.day).trim();
   const dayText = !day ? '' : /^\d{4}-\d{2}-\d{2}/.test(day) ? date(day) : `День ${day}`;
-  return [mat ? `Площадка ${mat}` : '', dayText].filter(Boolean).join(' · ');
+  return [mat ? `Доянг ${mat}` : '', dayText].filter(Boolean).join(' · ');
 }
 
 export type PickedProtocol = { name?: string | null; size?: number | null };

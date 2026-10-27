@@ -74,6 +74,13 @@ run.ps1
   Checks: `attendance` (present rows, no extra rows, no duplicate commands), `conducted`, `athleteCreated`,
   `assigned`, `deactivated`, `grants`, `monthlyPaid`, `equipmentSale` (athletes by full name). Results are logged to `services.log`.
 
+### New-device sign-in (0.8.7)
+
+A fresh install (and every `launchApp: clearState`) is a new device, so the server asks to confirm the sign-in. The
+backend runs with `E2E_MAIL_OUTBOX=true` (and `NODE_ENV=test`): sign-in codes are not mailed but kept in memory and
+read from `GET http://localhost:3919/api/mobile/__test/mail?to=<email>`. `subflows/sign_in.yaml` types the newest code
+(`scripts/maestro/mail_code.js`) when «Подтвердите вход» appears; `seed.js` signs in the same way (`signInTrusted`).
+
 ### Seed (`scripts/seed.js`)
 
 Admin, club leader, coach A (group «Младшие»), coach B (group «Старшие»); one club, two halls, three groups.

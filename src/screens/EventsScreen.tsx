@@ -5,6 +5,9 @@ import { EventTools } from '../EventTools';
 import { canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { buildEventArchive, isEventArchived, visibleEvents } from '../events/eventArchive';
 import { resultsOpen } from '../events/resultRules';
+import { eventLevelLabel, festivalDisciplinesOf } from '../events/eventLevel';
+import { DISCIPLINE_LABELS } from '../events/entryRules';
+import { WeightCategoriesPanel } from '../events/WeightCategoriesPanel';
 import { useNavigation } from '../navigation';
 import { ApplicationSize } from './LicenseScreen';
 import type { AppData } from '../sync';
@@ -72,14 +75,19 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
 
     <Section title="Турниры" count={competitions.length || undefined} hint={competitions.length > 1 ? 'Нажмите на турнир, чтобы открыть его заявки.' : undefined}
       action={archivedCount ? showArchive ? 'Скрыть архив' : `Показать архив (${archivedCount})` : undefined} onAction={archivedCount ? () => setShowArchive(value => !value) : undefined}>
-      {competitions.length ? competitions.map(c => <Row key={id(c)} title={entityName(c)} subtitle={[isEventArchived(c) ? 'в архиве' : '', isFederationEvent(c) ? FEDERATION_EVENT_LABEL : '', date(c.startsOn), asText(c.location)].filter(Boolean).join(', ')} selected={sameId(selectedEventEntity?.id, c.id)} onPress={() => onSelectCompetition(id(c))} />)
+      {competitions.length ? competitions.map(c => <Row key={id(c)} title={entityName(c)} subtitle={[isEventArchived(c) ? 'в архиве' : '', isFederationEvent(c) ? FEDERATION_EVENT_LABEL : '', eventLevelLabel(c), date(c.startsOn), asText(c.location)].filter(Boolean).join(', ')} selected={sameId(selectedEventEntity?.id, c.id)} onPress={() => onSelectCompetition(id(c))} />)
         : archivedCount ? <Empty title="Действующих турниров нет" detail={`В архиве: ${archivedCount}. Нажмите «Показать архив», чтобы посмотреть их.`} />
         : <Empty title="Турниров пока нет" detail="Создайте турнир кнопкой «Новый турнир». Без интернета он сохранится на этом устройстве и отправится позже." />}
     </Section>
 
     {selectedEventEntity ? <Card style={s.eventCard}>
       <Text accessibilityRole="header" style={s.eventTitle}>{entityName(selectedEventEntity)}</Text>
-      {eventOwnerLine(collections, selectedEventEntity) ? <Text testID="event-owner" style={blockStyles.help}>{eventOwnerLine(collections, selectedEventEntity)}</Text> : null}
+      {/* Migration 040: level of the tournament and its festival disciplines. */}
+      {eventLevelLabel(selectedEventEntity) || festivalDisciplinesOf(selectedEventEntity).length ? <Text testID="event-level" style={blockStyles.help}>
+        {[eventLevelLabel(selectedEventEntity) ? `Уровень: ${eventLevelLabel(selectedEventEntity)}` : '',
+          festivalDisciplinesOf(selectedEventEntity).length ? `Фестиваль: ${festivalDisciplinesOf(selectedEventEntity).map(code => DISCIPLINE_LABELS[code]).join(', ')}` : ''].filter(Boolean).join(' · ')}
+      </Text> : null}
+      {eventOwnerLine(collections, selectedEventEntity) ?<Text testID="event-owner" style={blockStyles.help}>{eventOwnerLine(collections, selectedEventEntity)}</Text> : null}
       <ApplicationSize eventId={selectedEventEntity.id} />
       {/* 0.8.5: an archived tournament opens read-only; whoever can edit it may bring it back. */}
       {archived ? <View testID="event-archived">
@@ -116,6 +124,7 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
       </Section>
 
       <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} canEditOrganizerEmail={data.staff.role !== 'coach' && canManage && !archived} canEdit={canManage && !archived} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
+      <WeightCategoriesPanel event={selectedEventEntity} collections={collections} role={data.staff.role} accent={accent} onCommand={(type, payload, entity) => add(type, payload, entity)} />
 
       {archived ? null : <AddAthletes title="Добавить спортсмена в заявку" candidates={entryCandidates(collections, data.staff, selectedEventEntity)} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />}
 

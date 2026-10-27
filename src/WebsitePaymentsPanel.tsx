@@ -2,11 +2,16 @@ import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Collections, Entity, Role, asText, entityName, sameId } from './types';
 import { formatReceiptAmount, localPaymentMonth, receiptAmount, receiptPeriod, reviewReceipts, shiftPaymentMonth, sumReceiptAmounts, websitePaymentRows } from './websitePayments';
-import { Button, Card, Empty, Notice, Row, Section, UiThemeProvider, chargeLabel, colors, date, fallbackSecondary, periodLabel, radius, serviceLabel, touch, type } from './ui';
+import { Button, Card, Empty, Notice, Row, Section, UiThemeProvider, chargeLabel, colors, confirmAction, date, dateTime, fallbackSecondary, periodLabel, radius, serviceLabel, touch, type } from './ui';
+import { ReceiptAssignForm } from './ReceiptAssignForm';
+import { buildReceiptUnassign, canAssignReceipt, canUnassignReceipt } from './receiptAssign';
 
-type Props = { collections: Collections; role: Role; accent: string };
+type Props = { collections: Collections; role: Role; accent: string;
+  /** 0.8.x «Записать как…» / «Отменить запись»: queues receipt.assign / receipt.unassign (without it the panel is read-only). */
+  onCommand?: (type: string, payload: Record<string, unknown>) => Promise<void> };
 
-export function WebsitePayments({ collections, role, accent }: Props) {
+export function WebsitePayments({ collections, role, accent, onCommand }: Props) {
+  const [assigning, setAssigning] = useState(''); const [actionError, setActionError] = useState<{ id: string; text: string } | null>(null);
   const [month, setMonth] = useState(() => localPaymentMonth()); const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string[]>([]); const admin = role === 'federation_admin';
   const receipts = collections.paymentReceipts || []; const athletes = collections.athletes || [];
@@ -24,6 +29,18 @@ export function WebsitePayments({ collections, role, accent }: Props) {
       <Text style={s.name}>{amount === null ? 'Сумма не определена, нужна проверка' : formatReceiptAmount(amount)} · {asText(receipt.serviceCode) ? serviceLabel(receipt.serviceCode) : 'Услуга не указана'}</Text>
       <Text style={s.help}>Оплата за период: {period ? periodLabel(period) : 'не указан'}. Деньги поступили: {date(receipt.paidAt) || 'не указана'}.</Text>
       <Text style={s.help}>{receipt.chargeId != null ? (linked ? `Счёт: ${chargeLabel(linked, receipt.serviceCode, period)}` : 'Связано со счётом') : 'Не привязан к конкретному счёту'}{receipt.reconciliationRequired ? ' · нужно проверить' : ''}{receipt.source === 'legacy' ? ' · старый платёж с сайта' : ''}</Text>
+      {receipt.assignmentId != null && receipt.assignmentId !== '' ? <Text testID={`receipt-assigned-${asText(receipt.id)}`} style={s.help}>
+        {receipt.pendingSync === true ? (receipt.unassignPending === true ? 'Запись отменяется · ждёт отправки' : 'Записано в приложении · ждёт отправки')
+          : `Записано в приложении${asText(receipt.assignedByName) ? `: ${asText(receipt.assignedByName)}` : ''}${receipt.assignedAt ? `, ${dateTime(receipt.assignedAt)}` : ''}`}</Text> : null}
+      {onCommand && assigning === asText(receipt.id) ? <ReceiptAssignForm receipt={receipt} collections={collections} role={role} accent={accent} onCommand={onCommand} onDone={() => setAssigning('')} />
+        : onCommand && canAssignReceipt(role, receipt) ? <Button testID={`receipt-assign-${asText(receipt.id)}`} title="Записать как…" kind="quiet" accent={accent} onPress={() => { setActionError(null); setAssigning(asText(receipt.id)); }} /> : null}
+      {onCommand && canUnassignReceipt(role, receipt) ? <Button testID={`receipt-unassign-${asText(receipt.id)}`} title="Отменить запись" kind="quiet" accent={accent}
+        onPress={() => confirmAction('Отменить запись платежа?', 'Платёж вернётся к тому виду, как пришёл с сайта. Все строки этой записи пропадут.', 'Отменить запись', () => {
+          const draft = buildReceiptUnassign(receipt, role);
+          if (!draft.ok) { setActionError({ id: asText(receipt.id), text: draft.error }); return; }
+          void onCommand(draft.type, draft.payload).catch(e => setActionError({ id: asText(receipt.id), text: asText((e as Error).message) }));
+        })} /> : null}
+      {actionError?.id === asText(receipt.id) ? <Notice tone="error" title={actionError.text} /> : null}
     </Card>;
   }
   return <UiThemeProvider accent={accent} secondary={fallbackSecondary}><Section title="Оплаты с сайта" hint="Платежи, которые родители внесли на сайте федерации. Месяц определяется по тому, за какой период оплачена услуга, а не по дате платежа.">

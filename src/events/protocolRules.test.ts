@@ -17,7 +17,7 @@ describe('protocol categories', () => {
   });
   it('mat and day only when the protocol has them', () => {
     expect(venueLine(placement)).toBe('');
-    expect(venueLine({ ...placement, mat: 2, day: '2026-10-25' })).toBe('Площадка 2 · 25.10.2026');
+    expect(venueLine({ ...placement, mat: 2, day: '2026-10-25' })).toBe('Доянг 2 · 25.10.2026');
     expect(venueLine({ ...placement, mat: null, day: 1 })).toBe('День 1');
   });
 });

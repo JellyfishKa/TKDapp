@@ -7,7 +7,8 @@ import { eligibleIndividualAthlete } from '../training';
 import { Collections, Entity, Role, entityName, sameId } from '../types';
 import { buildEventCreate, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { live } from '../archive';
-import { blockStyles, Button, Chips, chargeLabel, colors, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputOf, dateTimeInputToDate, disciplineLabel, Field, id, maskDateInput, maskDateTimeInput, ScreenHeader, space } from '../ui';
+import { blockStyles, Button, Chips, chargeLabel, colors, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputOf, dateTimeInputToDate, disciplineLabel, Field, id, isoToDateInput, maskDateInput, ScreenHeader, space, TimePicker } from '../ui';
+import { localClockOf, localDayOf } from '../ui/timePick';
 import { webForm } from '../ui/webLayout';
 import type { AddCommand, FormInit, FormKind } from './shared';
 
@@ -49,6 +50,15 @@ const purposes: Record<FormKind, string> = {
 
 const disciplines = (['tul', 'sparring', 'power', 'special_technique', 'traditional_sparring', 'power_breaking'] as const).map(value => [value, disciplineLabel(value)] as const);
 
+/** «Сегодня», «Завтра» and the next days as «ДД.ММ.ГГГГ» values for the manual lesson form. */
+function dayChoices(now = new Date()): Array<{ key: string; value: string; label: string }> {
+  return [0, 1, 2].map(offset => {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    const value = isoToDateInput(localDayOf(day));
+    return { key: String(offset), value, label: offset === 0 ? 'Сегодня' : offset === 1 ? 'Завтра' : value.slice(0, 5) };
+  });
+}
+
 /** add() already tells the person when saving failed; the form has closed by then, so there is nothing more to do. */
 const noop = () => {};
 
@@ -56,7 +66,9 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   const insets = useSafeAreaInsets();
   const groups = live(collections.groups);
   const [error, setError] = useState('');
-  const [lessonStart, setLessonStart] = useState('');
+  /** 0.8.x: the day is typed (or «Сегодня» / «Завтра»), the time is picked from chips. */
+  const [lessonDay, setLessonDay] = useState('');
+  const [lessonClock, setLessonClock] = useState('');
   /** 0.8.5: the end is the start plus a chosen length (the group's usual one by default) instead of a second typed date. */
   const [lessonMinutes, setLessonMinutes] = useState(60);
   const [individualAthlete, setIndividualAthlete] = useState('');
@@ -84,7 +96,7 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
     setError('');
     if (form === 'individualLesson') setIndividualAthlete('');
     // 0.8.5: a manual lesson starts prefilled (today, next full hour, the group's usual length) on every opening.
-    if (form === 'lesson' || form === 'individualLesson') { setLessonStart(dateTimeInputOf(nextFullHour())); setLessonMinutes(usualLessonMinutes(collections, selectedGroupEntity?.id)); }
+    if (form === 'lesson' || form === 'individualLesson') { const start = nextFullHour(); setLessonDay(isoToDateInput(localDayOf(start))); setLessonClock(localClockOf(start)); setLessonMinutes(usualLessonMinutes(collections, selectedGroupEntity?.id)); }
     if (form === 'performance') { setPerformanceEntry(init.performanceEntry || ''); setCategory(''); setDojang(''); }
     // A new competition / camp starts empty: the previous event's name and dates must not be saved a second time.
     if (form === 'competition' || form === 'camp') { setEventScope(''); setEventName(''); setEventStart(''); setEventEnd(''); setEventPlace(''); setEventCapacity(''); }
@@ -93,7 +105,7 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   }, [openCount]);
 
   const groupChips = <Chips label="Группа" items={groups.map(g => ({ value: id(g), label: entityName(g) }))} value={selectedGroupEntity ? id(selectedGroupEntity) : ''} onChange={value => { onSelectGroup(value); setIndividualAthlete(''); setLessonMinutes(usualLessonMinutes(collections, value)); }} />;
-  const lessonStartDate = dateTimeInputToDate(lessonStart);
+  const lessonStartDate = dateTimeInputToDate(`${lessonDay} ${lessonClock}`);
   const lessonEndDate = lessonStartDate ? new Date(lessonStartDate.getTime() + lessonMinutes * 60000) : null;
   const durations = [...new Set([usualLessonMinutes(collections, selectedGroupEntity?.id), 45, 60, 90, 120, lessonMinutes])].sort((a, b) => a - b);
 
@@ -142,7 +154,11 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
           {form === 'individualLesson' ? (groupRoster.length
             ? <Chips label="Спортсмен" items={groupRoster.map(a => ({ value: id(a), label: entityName(a) }))} value={individualAthlete} onChange={setIndividualAthlete} />
             : <Text style={blockStyles.help}>В этой группе нет спортсменов. Выберите другую группу.</Text>) : null}
-          <Field label="Начало" value={lessonStart} onChangeText={text => setLessonStart(maskDateTimeInput(text))} keyboardType="numeric" maxLength={16} placeholder="19.10.2026 18:00" hint="Дата и время: ДД.ММ.ГГГГ ЧЧ:ММ" />
+          <Chips<string> label="День" items={dayChoices().map(choice => ({ value: choice.value, label: choice.label, testID: `lesson-day-${choice.key}` }))}
+            value={dayChoices().some(choice => choice.value === lessonDay) ? lessonDay : ''} onChange={setLessonDay} />
+          <Field testID="lesson-day-input" label="Дата" value={lessonDay} onChangeText={text => setLessonDay(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="19.10.2026"
+            error={lessonDay.trim() && !dateInputToIso(lessonDay) ? dateInputError : undefined} hint="Выберите выше или впишите: ДД.ММ.ГГГГ" />
+          <TimePicker testID="lesson-time" label="Начало" value={lessonClock} onChange={setLessonClock} />
           <Chips<string> label="Длительность" items={durations.map(minutes => ({ value: String(minutes), label: `${minutes} мин`, testID: `lesson-duration-${minutes}` }))} value={String(lessonMinutes)} onChange={value => setLessonMinutes(Number(value))} />
           <Text style={blockStyles.help}>{lessonEndDate ? `Конец: ${dateTimeInputOf(lessonEndDate)}` : 'Конец посчитается, когда начало будет указано полностью.'}</Text>
         </> : null}

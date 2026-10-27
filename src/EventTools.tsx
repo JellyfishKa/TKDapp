@@ -8,6 +8,8 @@ import { Entity, asText } from './types';
 import { foregroundOn } from './theme';
 import { EVENT_DESCRIPTION_MAX, EVENT_LOCATION_MAX, EVENT_ORGANIZER_MAX, eventDatesUpdate } from './events/federationEvents';
 import { checkOrganizerEmails } from './events/sendRules';
+import { EVENT_LEVELS, EVENT_LEVEL_LABELS, EventLevel, eventLevelOf, festivalDisciplinesOf } from './events/eventLevel';
+import { DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode } from './events/entryRules';
 import { FEATURE_OFF_TEXT, featureOn } from './license';
 import { useLicense } from './licenseContext';
 import { Button, Chips, Field, Notice, Section, UiThemeProvider, colors, dateInputError, dateInputToIso, fallbackSecondary, isoToDateInput, maskDateInput, radius, touch, type } from './ui';
@@ -18,7 +20,9 @@ type EventUpdate = { eventId: string | number; title: string; location: string; 
   /** «Отправить организатору» (0.5.0); sent by club leaders and federation administrators. */
   organizerEmail?: string | null; organizerEmailCc?: string | null;
   /** 0.8.4: tournament dates (YYYY-MM-DD), sent only when changed. */
-  startsOn?: string; endsOn?: string };
+  startsOn?: string; endsOn?: string;
+  /** Migration 040: tournament level (null = not set) and the disciplines with a festival stage. */
+  level?: EventLevel | null; festivalDisciplines?: DisciplineCode[] };
 
 /** Runs a REST call with the saved session; on 401 renews the token once and repeats it. */
 export async function withSession<T>(call: (base: string, token: string) => Promise<T>): Promise<T> {
@@ -55,9 +59,12 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   const [drawSheetTitle, setDrawSheetTitle] = useState('');
   const [organizerEmail, setOrganizerEmail] = useState('');
   const [organizerEmailCc, setOrganizerEmailCc] = useState('');
+  const [level, setLevel] = useState<EventLevel | ''>('');
+  const [festival, setFestival] = useState<DisciplineCode[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
+    setLevel(eventLevelOf(event) ?? ''); setFestival(festivalDisciplinesOf(event));
     setRegion(asText(event.region)); setDepartment(asText(event.department)); setDrawSheetTitle(asText(event.drawSheetTitle));
     setTitle(asText(event.title)); setLocation(asText(event.location)); setOrganizer(asText(event.organizer));
     setDescription(asText(event.description));
@@ -79,7 +86,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
     setBusy(true); setError('');
     try {
       await onUpdate({ eventId: event.id, title: title.trim(), location: location.trim(), organizer: organizer.trim(), description: description.trim(), registrationDeadline: deadlineDay || null, paymentRequired,
-        ...dates.changes,
+        ...dates.changes, level: level || null, festivalDisciplines: festival,
         ...(isAdmin ? { region: region.trim() || null, department: department.trim() || null, drawSheetTitle: drawSheetTitle.trim() || null } : {}),
         ...(canEditOrganizerEmail && emails.ok ? { organizerEmail: emails.organizerEmail, organizerEmailCc: emails.organizerEmailCc } : {}) });
       setEditing(false);
@@ -107,6 +114,20 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
         error={startsOn.trim() && !dateInputToIso(startsOn) ? dateInputError : undefined} hint="Результаты на турнире можно отмечать с этого дня." />
       <Field testID="event-ends-on" label="Дата окончания" value={endsOn} onChangeText={text => setEndsOn(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="26.10.2026"
         error={endsOn.trim() && dateInputToIso(endsOn) === null ? dateInputError : undefined} hint="Если турнир идёт один день, оставьте пустым." />
+      <Chips<EventLevel | 'none'> label="Уровень турнира" value={level || 'none'} onChange={value => setLevel(value === 'none' ? '' : value)}
+        items={[{ value: 'none', label: 'Не указан', testID: 'event-level-none' }, ...EVENT_LEVELS.map(value => ({ value, label: EVENT_LEVEL_LABELS[value], testID: `event-level-${value}` }))]} />
+      <Text style={s.label}>Фестиваль (четвёрки) в дисциплинах</Text>
+      <Text style={s.help}>Сначала спортсмены выступают четвёрками: медаль фестиваля получает каждый, в основную часть выходит только 1 место. Обычно это туль.</Text>
+      <View style={s.wrap}>
+        {DISCIPLINES.map(code => {
+          const chosen = festival.includes(code);
+          return <Pressable key={code} testID={`event-festival-${code}`} accessibilityRole="checkbox" accessibilityState={{ checked: chosen }}
+            onPress={() => setFestival(current => chosen ? current.filter(item => item !== code) : DISCIPLINES.filter(item => item === code || current.includes(item)))}
+            style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}>
+            <Text style={[s.chipText, chosen && { color: foregroundOn(accent) }]}>{chosen ? '✓ ' : ''}{DISCIPLINE_LABELS[code]}</Text>
+          </Pressable>;
+        })}
+      </View>
       <Field label="Место проведения" value={location} onChangeText={setLocation} maxLength={EVENT_LOCATION_MAX} />
       <Field label="Организатор" value={organizer} onChangeText={setOrganizer} maxLength={EVENT_ORGANIZER_MAX} />
       <Field label="Принимаем заявки до" value={deadline} onChangeText={text => setDeadline(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="15.11.2026" error={deadline.trim() && dateInputToIso(deadline) === null ? dateInputError : undefined} hint="День.месяц.год, например 15.11.2026. Если срока нет, оставьте пустым." />
@@ -165,6 +186,10 @@ export function PeriodReports({ accent }: { accent: string }) {
 
 const s = StyleSheet.create({
   help: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: 8 },
+  label: { color: colors.ink, fontSize: type.small, fontWeight: '700', marginTop: 12 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, marginBottom: 4 },
+  chip: { minHeight: touch, justifyContent: 'center', borderWidth: 1.5, borderColor: colors.lineStrong, backgroundColor: colors.card, borderRadius: radius.pill, paddingHorizontal: 14 },
+  chipText: { color: colors.ink, fontSize: type.body, fontWeight: '600' },
   checkbox: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: touch, paddingVertical: 8 },
   box: { width: 28, height: 28, borderRadius: radius.s, borderWidth: 2, borderColor: colors.lineStrong, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
   tick: { color: '#fff', fontWeight: '800', fontSize: type.body },

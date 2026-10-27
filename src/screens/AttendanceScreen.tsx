@@ -8,6 +8,7 @@ import { getSession, saveSession, sessionEpoch } from '../local';
 import { fetchStaff } from '../staff/staffApi';
 import { TrainerMark } from '../TrainingManagement';
 import { LessonCancelPanel } from '../schedule/LessonCancel';
+import { LessonEditPanel } from '../schedule/LessonEditPanel';
 import { isCancelled } from '../lessonRules';
 import { canAddGuests, GuestCandidate, guestPayload, GuestRow } from '../guestVisits';
 import { GuestPicker } from './GuestPicker';
@@ -134,6 +135,7 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
           </View>
         </Section>
 
+        {activeLesson ? <LessonEditPanel key={`edit:${id(activeLesson)}`} lesson={activeLesson} attendance={data.collections.attendance || []} collections={data.collections} staff={data.staff} onCommand={add} /> : null}
         {activeLesson ? <LessonCancelPanel key={`cancel:${id(activeLesson)}`} lesson={activeLesson} attendance={data.collections.attendance || []} onCommand={add} /> : null}
         {/* 0.7.0: a cancelled lesson takes no trainer mark and no attendance. */}
         {activeLesson && !isCancelled(activeLesson) ? <>

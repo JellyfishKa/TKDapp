@@ -1,6 +1,6 @@
 {
   "name": "tkdapp",
-  "version": "0.8.5",
+  "version": "0.8.7",
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
@@ -27,6 +27,7 @@
     "expo-sharing": "~57.0.22",
     "expo-sqlite": "~57.0.3",
     "expo-status-bar": "~57.0.1",
+    "qrcode-generator": "2.0.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",

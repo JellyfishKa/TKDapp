@@ -59,6 +59,8 @@ type AuthProps = {
   onSignIn: () => void; onInvite: () => void; onOtherServer: () => void;
   onPin: () => void; onReset: () => void;
   scanner: boolean; cameraGranted: boolean; onScanned: (value: string) => void; onCloseScanner: () => void;
+  /** 0.8.7: the server refused this old version (426): «Скачать новую версию» / «Обновить страницу». */
+  updateAction?: { title: string; onPress: () => void };
 };
 
 const titles = { connect: 'Подключение к федерации', login: 'Вход', pin: 'Введите PIN', setupPin: 'Придумайте PIN' };
@@ -89,7 +91,8 @@ export function AuthScreen(p: AuthProps) {
       <Button testID="pin-submit" title={p.phase === 'pin' ? 'Открыть' : 'Сохранить PIN'} large onPress={p.onPin} />
       <Button title="Сменить федерацию и удалить данные с этого устройства" kind="quiet" onPress={() => confirmAction('Удалить данные с этого устройства?', 'Изменения, которые ещё не отправлены на сервер, будут потеряны.', 'Удалить', p.onReset)} />
     </>}
-    {p.error ? <Text accessibilityLiveRegion="assertive" style={blockStyles.error}>{p.error}</Text> : null}
+    {p.error ? <Text testID="auth-error" accessibilityLiveRegion="assertive" style={blockStyles.error}>{p.error}</Text> : null}
+    {p.updateAction ? <Button testID="auth-update" title={p.updateAction.title} large onPress={p.updateAction.onPress} /> : null}
     <Modal visible={p.scanner} animationType="slide" onRequestClose={p.onCloseScanner}>
       <View style={{ flex: 1, backgroundColor: colors.ink }}>
         <View style={{ padding: 24, paddingTop: insets.top + 24 }}>

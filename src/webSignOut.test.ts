@@ -74,12 +74,33 @@ describe('web sign-out', () => {
     warn.mockRestore();
   });
 
+  it('0.8.7: the device id survives the web wipe (a session without a PIN, «Сменить федерацию»)', async () => {
+    const local = await signedIn();
+    const id = await local.deviceId();
+    await local.forgetSessionWithoutPin();
+    await local.clearAccount();
+    expect(h.secure.get('tkdapp.device.id')).toBe(id);
+  });
+
   it('unsent changes still refuse the sign-out before anything is deleted', async () => {
     const local = await signedIn();
     await local.enqueue({ id: 'c1', type: 'attendance.mark', payload: {}, createdAt: new Date().toISOString() } as never);
     await expect(local.signOutAccount()).rejects.toBeInstanceOf(local.UnsentChangesError);
     expect(h.wipe).not.toHaveBeenCalled();
     expect(await local.getSession()).not.toBeNull();
+  });
+
+  it('0.8.7 «Устройство отключено»: the session and PIN go, unsent changes and the data stay (no silent wipe)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const local = await signedIn();
+    await local.enqueue({ id: 'c1', type: 'attendance.mark', payload: {}, createdAt: new Date().toISOString() } as never);
+    await local.forgetSessionWithoutPin();
+    expect(await local.getSession()).toBeNull();
+    expect(await local.hasPin()).toBe(false);
+    expect(h.fake.outboxIds()).toEqual(['c1']);
+    expect(h.fake.records('athletes')).toHaveLength(1);
+    expect(h.wipe).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 

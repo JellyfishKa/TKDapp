@@ -2,6 +2,7 @@ import type { CommandDraft } from '../athletes/athleteForm';
 import { Collections, Entity, Role, asText, sameId } from '../types';
 import { athleteGroups } from '../athletes/athleteStats';
 import { EVENT_ARCHIVED_TEXT, isEventArchived } from '../archive';
+import { sparringRefusal } from './sparringRules';
 import { DRAW_SHEET_GRADES, MIN_BIRTH_DATE, RegisterCollections, SEX_LABELS, SPORT_RANKS, currentGrade, drawSheetSex, field, fioOf, sexOf, weightOf } from '../register/profileRules';
 
 // Tournament application (0.4.0): disciplines of one entry and the same checks as the official draw sheet
@@ -67,7 +68,8 @@ const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
  * An empty sport rank is not a problem: the sheet gets «НЕТ».
  */
 export function entryProblems(athlete: Entity | undefined, grade: string, disciplines: readonly EntryDiscipline[], today: Date = new Date(),
-  /** false = the athlete has no club (no active group, no home hall): the sheet's club column stays empty. */ clubKnown?: boolean): string[] {
+  /** false = the athlete has no club (no active group, no home hall): the sheet's club column stays empty. */ clubKnown?: boolean,
+  /** 0.8.x the tournament's first day ('YYYY-MM-DD'): the ITF admission to масоги (sparringRules) is checked against it. */ eventStart?: string): string[] {
   if (!athlete) return ['Спортсмена нет в данных этого устройства: обновите данные'];
   const problems: string[] = [];
   const name = fioOf(athlete);
@@ -91,6 +93,8 @@ export function entryProblems(athlete: Entity | undefined, grade: string, discip
   else if (!DRAW_SHEET_GRADES.includes(grade)) problems.push(`Техническая квалификация «${grade}» не входит в список листа`);
   if (!disciplines.length) problems.push('Не выбрана ни одна дисциплина');
   if (disciplines.some(d => d.discipline === 'sparring' && !d.weightCategory.trim())) problems.push('Масоги: не указана весовая категория');
+  const sparring = disciplines.some(d => d.discipline === 'sparring') && eventStart ? sparringRefusal(field(athlete, 'birthDate'), grade, eventStart) : null;
+  if (sparring) problems.push(sparring);
   if (clubKnown === false) problems.push(NO_ATHLETE_CLUB);
   return problems;
 }
@@ -116,7 +120,9 @@ export function athleteClubIds(collections: Collections, athleteId: unknown): st
 export function entryRowProblems(collections: EntryCollections, entry: Entity, today: Date = new Date()): string[] {
   const athleteId = entry.athleteId ?? entry.athlete_id;
   const athlete = (collections.athletes || []).find(row => sameId(row.id, athleteId));
-  return entryProblems(athlete, athlete ? currentGrade(collections, athlete.id) : '', entryDisciplines(collections, entry.id), today, athlete ? athleteClubIds(collections, athleteId).length > 0 : undefined);
+  const event = (collections.events || []).find(row => sameId(row.id, entry.eventId ?? entry.event_id));
+  return entryProblems(athlete, athlete ? currentGrade(collections, athlete.id) : '', entryDisciplines(collections, entry.id), today, athlete ? athleteClubIds(collections, athleteId).length > 0 : undefined,
+    asText(event?.startsOn ?? event?.starts_on).slice(0, 10) || undefined);
 }
 
 // ---- weight categories ----
@@ -128,12 +134,16 @@ export function parseWeightCategory(value: string): { limit: number | null; over
   const limit = match ? Number(match[1].replace(',', '.')) : null;
   return { limit, over: /^\+|свыше|св\.|более|больше/.test(text) };
 }
-/** Distinct sparring weight categories of the event (tkd_event_categories.weight_category), lightest first. */
-export function weightOptions(collections: Collections, eventId: unknown): WeightOption[] {
+/**
+ * Distinct sparring weight categories of the event (tkd_event_categories.weight_category), lightest first.
+ * `fits` (migration 040): only the categories for this athlete's sex and age (categoryRules.categoryFits).
+ */
+export function weightOptions(collections: Collections, eventId: unknown, fits?: (category: Entity) => boolean): WeightOption[] {
   const seen = new Set<string>();
   const options: WeightOption[] = [];
   for (const row of collections.eventCategories || []) {
     if (!sameId(row.eventId ?? row.event_id, eventId) || asText(row.discipline) !== 'sparring') continue;
+    if (fits && !fits(row)) continue;
     const value = field(row, 'weightCategory');
     if (!value || seen.has(value)) continue;
     seen.add(value);
@@ -182,7 +192,8 @@ export function entryFormOf(collections: EntryCollections, entry: Entity): Entry
   return { disciplines: rows.map(r => r.discipline), weightCategory: rows.find(r => r.discipline === 'sparring')?.weightCategory || '', judge: entry.judge === true };
 }
 /** `event.entry.disciplines.set` for the outbox (entity = the entry, so its version travels as baseVersion). */
-export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { role: Role | string; event?: Entity; options?: readonly WeightOption[]; now?: Date; athlete?: Entity }): CommandDraft {
+export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { role: Role | string; event?: Entity; options?: readonly WeightOption[]; now?: Date; athlete?: Entity;
+  /** 0.8.x the athlete's current grade and the disciplines the entry has on the server (масоги admission). */ grade?: string; current?: readonly string[] }): CommandDraft {
   if (isLocalId(entry.id)) return { ok: false, error: 'Заявка ещё не отправлена на сервер. Обновите данные и попробуйте снова.' };
   if (isEventArchived(context.event)) return { ok: false, error: EVENT_ARCHIVED_TEXT };
   const blocked = disciplinesBlockReason(context.athlete, context.event, context.now);
@@ -193,6 +204,12 @@ export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { r
   if (sparring && !weight) return { ok: false, error: 'Для масоги укажите весовую категорию.' };
   // 0.8.2: the server refuses more than 32 characters (TKDsite services/events.js), so the outbox must not take them.
   if (weight.length > 32) return { ok: false, error: 'Весовая категория слишком длинная.' };
+  // 0.8.x ITF admission to масоги, checked when it is added (as the server does); an entry that has it keeps it.
+  const start = asText(context.event?.startsOn ?? context.event?.starts_on).slice(0, 10);
+  if (sparring && start && context.athlete && !(context.current || []).includes('sparring')) {
+    const refusal = sparringRefusal(field(context.athlete, 'birthDate'), context.grade ?? '', start);
+    if (refusal) return { ok: false, error: `${refusal}.` };
+  }
   const category = (context.options || []).find(o => o.value === weight);
   const disciplines = DISCIPLINES.filter(code => form.disciplines.includes(code)).map(discipline => discipline === 'sparring'
     ? { discipline, weightCategory: weight, ...(category?.categoryId != null && !isLocalId(category.categoryId) ? { categoryId: category.categoryId } : {}) }

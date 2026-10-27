@@ -7,7 +7,7 @@ import { isLicenseConflict } from '../license';
 import { plural } from '../orgRules';
 import type { AppData } from '../sync';
 import { Conflict, Federation } from '../types';
-import { blockStyles, Button, Card, colors, confirmAction, Empty, Notice, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
+import { blockStyles, Button, Card, colors, confirmAction, Empty, Notice, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
 import { canRetryConflict, commandLabel, conflictSubject, roleLabel, unsentCount } from './model';
 
 /** «Отправка данных»: what is still on the phone and what the server refused. */
@@ -75,10 +75,12 @@ type AccountProps = {
   onLogout?: () => void;
   /** Sends the waiting changes, then signs out if nothing is left. */
   onSendAndLogout?: () => void;
+  /** 0.8.7 «Безопасность»: devices and the authenticator app. */
+  onOpenSecurity?: () => void;
   onBack: () => void;
 };
 
-export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogout, onSendAndLogout, onBack }: AccountProps) {
+export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogout, onSendAndLogout, onOpenSecurity, onBack }: AccountProps) {
   const waiting = unsentCount(data);
   const refused = data.conflicts.length;
   return <View>
@@ -90,6 +92,7 @@ export function AccountScreen({ data, server, syncing, onSync, onSignOut, onLogo
       {server ? <Text selectable style={s.conflictReason}>Сервер: {server}</Text> : null}
     </Card>
     <Button title={syncing ? 'Обновляем…' : 'Обновить данные'} kind="outline" icon="refresh" onPress={onSync} disabled={syncing} />
+    {onOpenSecurity ? <Row testID="account-security" icon="settings" title="Безопасность" subtitle="Устройства с доступом к аккаунту и приложение-аутентификатор" onPress={onOpenSecurity} /> : null}
     {onLogout ? <Section title="Выйти из аккаунта" hint="Например, чтобы на этом устройстве вошёл другой сотрудник. Адрес сервера и оформление федерации останутся, данные вашего аккаунта будут удалены с этого устройства.">
       {waiting ? <>
         <Notice tone="warning" title={`Не отправлено изменений: ${waiting}`} detail="Сначала отправьте их на сервер, иначе они пропадут. Нужен интернет." />

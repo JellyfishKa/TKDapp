@@ -67,7 +67,9 @@ export type Route =
   | { name: 'sync' }
   | { name: 'setup' }
   | { name: 'theme' }
-  | { name: 'account' };
+  | { name: 'account' }
+  /** «Безопасность» (0.8.7): devices with access to the account, authenticator app. */
+  | { name: 'security' };
 
 export type Navigation = {
   navigate: (route: Route) => void;

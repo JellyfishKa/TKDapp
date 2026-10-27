@@ -92,3 +92,29 @@ export function inviteShareMessage(input: { base: string; fullName: string; emai
 }
 
 export const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/**
+ * 0.8.x who may change what of a staff member (server rule of PATCH /staff/:id): the administrator — full name and
+ * e-mail of anyone; a club leader — the full name of a coach (the server checks it is one of his) and his own.
+ */
+export function staffEditRights(viewer: { role: Role | ''; id?: string | number }, member: Pick<StaffMember, 'id' | 'role'>): { name: boolean; email: boolean } {
+  if (viewer.role === 'federation_admin') return { name: true, email: true };
+  const self = viewer.id !== undefined && sameId(viewer.id, member.id);
+  return { name: viewer.role === 'club_leader' && (self || member.role === 'coach'), email: false };
+}
+/** Changed fields to send, or the reason the form cannot be saved. */
+export function staffEditDraft(member: Pick<StaffMember, 'fullName' | 'email'>, form: { fullName: string; email: string }, rights: { name: boolean; email: boolean }):
+  { ok: true; changes: { fullName?: string; email?: string } } | { ok: false; error: string } {
+  const fullName = form.fullName.trim().replace(/\s+/g, ' ');
+  const email = form.email.trim().toLowerCase();
+  const changes: { fullName?: string; email?: string } = {};
+  if (rights.name && fullName !== member.fullName) {
+    if (fullName.length < 2 || fullName.length > 255) return { ok: false, error: 'Укажите ФИО: от 2 до 255 символов.' };
+    changes.fullName = fullName;
+  }
+  if (rights.email && email !== member.email.toLowerCase()) {
+    if (!EMAIL_PATTERN.test(email) || email.length > 254) return { ok: false, error: 'Проверьте электронную почту.' };
+    changes.email = email;
+  }
+  return Object.keys(changes).length ? { ok: true, changes } : { ok: false, error: 'Ничего не изменилось.' };
+}

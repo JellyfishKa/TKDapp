@@ -1,16 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AppState, Image, KeyboardAvoidingView, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useCameraPermissions } from 'expo-camera';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { acceptInvite, configureRefreshTokenStore, guardianLinkCode, inviteGuardian, login, normalizeServerUrl, refreshToken } from './src/api';
+import { acceptInvite, configureDeviceDisabled, configureDeviceIdentity, configureRefreshTokenStore, guardianLinkCode, inviteGuardian, login, logout, normalizeServerUrl, refreshToken, SignedIn } from './src/api';
+import { DeviceIdentity, deviceName, devicePlatform } from './src/security/deviceInfo';
+import { disabledDeviceText, LoginChallenge } from './src/security/deviceLogin';
+import { LoginRequestPrompt } from './src/security/LoginRequestPrompt';
+import { DeviceVerification } from './src/screens/DeviceVerification';
+import { SecurityScreen } from './src/screens/SecurityScreen';
+import { fetchAppVersion } from './src/appUpdate';
 import { submitInvite, validateInvitePassword } from './src/invitePassword';
 import { cleanupReportCache } from './src/reports';
 import { launchServer, onBrowserOnline, PIN_REQUIRED_FOR_SAVED_SESSION, registerOfflineShell, reloadPage, requestPersistentStorage } from './src/launch';
 import { isOtherTabProblem } from './src/dbPlatform';
 import { startPhase } from './src/startPhase';
 import { prepareQrScanner } from './src/qrScanner';
-import { checkPin, clearAccount, forgetSessionWithoutPin, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readProfile, readSavedFederation, savePin, saveProfile, saveRefreshToken, saveSession, sessionEpoch, signOutAccount, UnsentChangesError } from './src/local';
+import { checkPin, clearAccount, deviceId, forgetSessionWithoutPin, getMeta, getServer, getSession, hasPin, openLocal, putMeta, readProfile, readSavedFederation, savePin, saveProfile, saveRefreshToken, saveSession, sessionEpoch, signOutAccount, UnsentChangesError } from './src/local';
 import { configureErrorReporting, conflictSummary, flushErrors, installGlobalHandlers, recordError } from './src/errorReporting';
 import { ErrorBoundary } from './src/ErrorBoundary';
 import { AboutScreen } from './src/AboutScreen';
@@ -80,6 +86,14 @@ configureErrorReporting({ storage: { get: getMeta, put: putMeta }, platform: Pla
 installGlobalHandlers();
 // 0.8.2: a refresh token rotated by the server is stored by every caller of refreshToken() (sync, exports, guest search).
 configureRefreshTokenStore(saveRefreshToken);
+/** 0.8.7: how this install introduces itself at sign-in and on every refresh (the id stays after sign-out). */
+async function deviceIdentity(): Promise<DeviceIdentity> {
+  const release = (Platform.constants as { Release?: string } | undefined)?.Release;
+  const isPad = Platform.OS === 'ios' && !!(Platform as { isPad?: boolean }).isPad;
+  return { deviceId: await deviceId(), platform: devicePlatform(Platform.OS),
+    deviceName: deviceName({ os: Platform.OS, release, isPad, userAgent: typeof navigator === 'undefined' ? '' : navigator.userAgent }) };
+}
+configureDeviceIdentity(deviceIdentity);
 
 /**
  * 0.8.3: the minute tick (and the return to the app) redraws only the screens that read the clock («Сегодня», the
@@ -144,6 +158,12 @@ function AppContent() {
   const [selectedCamp, setSelectedCamp] = useState('');
   /** Bumped on every manual refresh: the update banner asks the server for a new version again. */
   const [updateCheckKey, setUpdateCheckKey] = useState(0);
+  /** 0.8.7: sign-in from a new device waits for the second factor («Подтвердите вход»). */
+  const [challenge, setChallenge] = useState<{ challenge: LoginChallenge; deviceId: string } | null>(null);
+  /** 0.8.7: the server refused this old version at sign-in (426). */
+  const [updateRequired, setUpdateRequired] = useState(false);
+  /** 0.8.7: bumped on start, return to the app and after each sync: ask for sign-ins waiting for approval here. */
+  const [loginCheckKey, setLoginCheckKey] = useState(0);
   const syncLock = useRef(false);
   /** A silent sync was requested while another sync was running: run one more afterwards. */
   const syncAgain = useRef(false);
@@ -251,6 +271,7 @@ function AppContent() {
       const tariff = newLicenseConflicts(current.conflicts, next.conflicts);
       if (tariff.length) showAlert('Лимит тарифа', [...new Set(tariff.map(c => c.result.error || 'Сервер не принял изменение из-за ограничений тарифа.'))].join('\n\n'));
       void flushErrors(session.base, token);
+      setLoginCheckKey(n => n + 1);
     };
     try { synced(await synchronize(session.base, session.token, current, { manual: !silent }), session.token); }
     catch (error) {
@@ -295,19 +316,72 @@ function AppContent() {
 
   async function connect() { try { setServer(normalizeServerUrl(serverInput)); setOnlineError(''); setPhase('login'); } catch (error) { setOnlineError(asText((error as Error).message)); } }
   async function signIn() {
-    setBusy(true); setOnlineError('');
+    setBusy(true); setOnlineError(''); setUpdateRequired(false);
     try {
-      const auth = await login(server, email.trim(), password);
-      await openLocal();
-      const snapshot = await bootstrap(server, auth.token);
-      setData(await acceptBootstrap(snapshot));
-      await saveSession(server, auth.token, auth.refreshToken);
-      setPassword(''); setPhase('setupPin');
-    } catch (error) {
-      if (isOtherTabProblem(error)) { setOnlineError(asText((error as Error).message)); setPhase('otherTab'); return; }
-      setOnlineError(signInError(error));
-    }
+      const device = await deviceIdentity();
+      const answer = await login(server, email.trim(), password, device);
+      // 0.8.7: a new device confirms the sign-in first («Подтвердите вход»).
+      if (answer.kind === 'challenge') { setChallenge({ challenge: answer.challenge, deviceId: device.deviceId }); return; }
+      await completeSignIn(answer.session);
+    } catch (error) { signInFailed(error); }
     finally { setBusy(false); }
+  }
+  /** The session of a trusted device (at once, or after the second factor): load the data, then «Придумайте PIN». */
+  async function completeSignIn(auth: SignedIn) {
+    await openLocal();
+    const snapshot = await bootstrap(server, auth.token);
+    setData(await acceptBootstrap(snapshot));
+    await saveSession(server, auth.token, auth.refreshToken);
+    setPassword(''); setChallenge(null); setPhase('setupPin');
+  }
+  function signInFailed(error: unknown) {
+    setChallenge(null);
+    if (isOtherTabProblem(error)) { setOnlineError(asText((error as Error).message)); setPhase('otherTab'); return; }
+    if ((error as { status?: number } | null)?.status === 426) {
+      setUpdateRequired(true);
+      setOnlineError(Platform.OS === 'web' ? 'Открыта старая версия приложения. Обновите страницу, чтобы войти.' : 'Обновите приложение, чтобы войти.');
+      return;
+    }
+    setOnlineError(signInError(error));
+  }
+  /** 426 at sign-in: Android opens the published APK link, the browser reloads the page (the new version). */
+  function updateApp() {
+    if (Platform.OS === 'web') { reloadPage(); return; }
+    void fetchAppVersion(server).then(info => info ? Linking.openURL(info.downloadUrl) : Promise.reject(new Error('no release')))
+      .catch(() => showAlert('Обновите приложение', 'Ссылку на новую версию TKDapp можно получить у руководителя или администратора федерации.'));
+  }
+  /**
+   * 0.8.7: the server answered «Устройство отключено» (signed out from another device, by the administrator, or a copy
+   * of the session was used): sign out here at once. Web: the data are deleted from the browser too.
+   */
+  const deviceDisabledRef = useRef(false);
+  async function signOutDisabledDevice(message: string) {
+    const federation = dataRef.current?.federation || null;
+    await settleSync();
+    // The session and the PIN always go. The account's data are deleted only when nothing waits to be sent (web too):
+    // unsent changes stay on this device until the same account signs in again and sends them.
+    try { await forgetSessionWithoutPin(); }
+    catch (error) { console.warn('Signing out a disabled device failed:', error); }
+    const left = await readUnsent().catch(() => []);
+    setSavedTheme(federation);
+    leaveToSignIn('login');
+    setOnlineError(disabledDeviceText(message, left.length));
+  }
+  const signOutDisabledRef = useRef(signOutDisabledDevice);
+  signOutDisabledRef.current = signOutDisabledDevice;
+  useEffect(() => {
+    configureDeviceDisabled(message => {
+      if (deviceDisabledRef.current || !['ready', 'pin', 'setupPin'].includes(phaseRef.current)) return;
+      deviceDisabledRef.current = true;
+      // After the request that reported it: the sync running now has to finish first (settleSync waits for it).
+      setTimeout(() => { void signOutDisabledRef.current(message).finally(() => { deviceDisabledRef.current = false; }); }, 0);
+    });
+    return () => configureDeviceDisabled(null);
+  }, []);
+  /** Best effort: ends this device's session on the server too; offline it simply expires there. */
+  async function endServerSession(): Promise<() => void> {
+    const session = await getSession().catch(() => null);
+    return () => { if (session?.refreshToken) void logout(session.base, session.refreshToken).catch(() => undefined); };
   }
   async function activateInvite() {
     setBusy(true); setOnlineError('');
@@ -378,7 +452,9 @@ function AppContent() {
   /** «Сменить федерацию»: deletes everything, including the server address and the theme. */
   async function changeFederation() {
     await settleSync();
+    const endSession = await endServerSession();
     await clearAccount();
+    endSession();
     setServer(''); setServerInput(''); setSavedTheme(null);
     leaveToSignIn('connect');
   }
@@ -386,7 +462,8 @@ function AppContent() {
   async function signOutOfAccount() {
     const federation = data?.federation || null;
     await settleSync();
-    try { await signOutAccount(); }
+    const endSession = await endServerSession();
+    try { await signOutAccount(); endSession(); }
     catch (error) {
       if (error instanceof UnsentChangesError) {
         if (data) void loadData(data.federation, data.staff).then(setData).catch(() => {});
@@ -437,7 +514,11 @@ function AppContent() {
     confirmation={invitePasswordConfirmation} setConfirmation={setInvitePasswordConfirmation}
     showPassword={showInvitePassword} toggleShowPassword={() => setShowInvitePassword(value => !value)} passwordError={invitePasswordError}
     onSubmit={() => void activateInvite()} onBack={() => { clearInvitePassword(); setOnlineError(''); setPhase('login'); }} /></UiThemeProvider>;
+  if (phase === 'login' && challenge) return <UiThemeProvider accent={authAccent} secondary={authSecondary}><DeviceVerification key={challenge.challenge.challengeId} server={server}
+    challenge={challenge.challenge} deviceId={challenge.deviceId} onStartOver={() => { setChallenge(null); setOnlineError(''); }}
+    onSignedIn={async session => { try { await completeSignIn(session); } catch (error) { signInFailed(error); } }} /></UiThemeProvider>;
   if (phase !== 'ready' || !data) return <UiThemeProvider accent={authAccent} secondary={authSecondary}><AuthScreen phase={phase === 'ready' ? 'pin' : phase} server={server} busy={busy} error={onlineError}
+    updateAction={updateRequired && phase === 'login' ? { title: Platform.OS === 'web' ? 'Обновить страницу' : 'Скачать новую версию', onPress: updateApp } : undefined}
     serverInput={serverInput} setServerInput={setServerInput} email={email} setEmail={setEmail} password={password} setPassword={setPassword} pin={pin} setPin={setPin}
     onConnect={() => void connect()} onScan={startScanner} onSignIn={() => void signIn()} onInvite={() => { setOnlineError(''); setPhase('invite'); }} onOtherServer={() => setPhase('connect')}
     onPin={() => void (phase === 'setupPin' ? configurePin() : unlock())} onReset={() => void changeFederation()}
@@ -467,7 +548,8 @@ function AppContent() {
       case 'reports': return <ReportsScreen collections={data.collections} role={data.staff.role} staffId={data.staff.id} accent={accent} onBack={nav.back} />;
       case 'federationReports': return <FederationReportsScreen onBack={nav.back} />;
       case 'account': return <AccountScreen data={data} server={server} syncing={syncing} onSync={() => void refresh(data)} onSignOut={() => void changeFederation()}
-        onLogout={() => void signOutOfAccount()} onSendAndLogout={() => void sendThenSignOut()} onBack={nav.back} />;
+        onLogout={() => void signOutOfAccount()} onSendAndLogout={() => void sendThenSignOut()} onOpenSecurity={() => nav.navigate({ name: 'security' })} onBack={nav.back} />;
+      case 'security': return <SecurityScreen onBack={nav.back} />;
       case 'staff': return <StaffScreen base={server} role={data.staff.role} collections={data.collections} accent={accent} staffId={data.staff.id} staffName={data.staff.fullName} onCommand={(type, payload) => add(type, payload)} onChanged={async () => { await refresh(data); }} onBack={nav.back}
         pending={data.outbox.filter(command => !data.applied?.includes(command.id))} />;
       case 'athlete': return <AthleteCard key={String(route.athleteId)} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
@@ -555,6 +637,8 @@ function AppContent() {
       <EntryForms form={form} openCount={formOpenCount} init={formInit} onClose={() => setForm(null)} collections={collections}
         selectedGroupEntity={attendanceView.selectedGroupEntity} groupRoster={attendanceView.groupRoster} selectedClubId={selectedClubId} role={data.staff.role}
         onSelectGroup={selectGroup} add={add} onLessonQueued={setSelectedLesson} />
+      {/* 0.8.7: «Вход в ваш аккаунт с нового устройства… Это вы?» */}
+      <LoginRequestPrompt checkKey={loginCheckKey} />
     </View>
   </LicenseContext.Provider></NavigationProvider></UiThemeProvider>;
 }

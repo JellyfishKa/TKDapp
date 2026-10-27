@@ -13,3 +13,4 @@ export { UiThemeProvider, useUiTheme } from './UiTheme';
 export { confirmAction } from './confirm';
 export { colors, space, radius, type, touch, tint, validColor, fallbackAccent, fallbackSecondary } from './tokens';
 export { money, moneyKopecks, kopecksToInput, date, time, dateTime, dayShort, longDay, id, periodLabel, serviceLabel, serviceLabels, chargeTitle, chargeLabel, chargeDiscount, chargeAmountText,disciplineLabel, maskDateInput, maskDateTimeInput, dateInputToIso, isoToDateInput, dateTimeInputToDate, dateInputError, dateTimeInputError, dateTimeInputOf } from './format';
+export { TimePicker } from './TimePicker';

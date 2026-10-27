@@ -4,6 +4,9 @@ import { projectResult } from './events/resultRules';
 import { projectConsentCommand } from './consents/consentRules';
 import { projectCoachCommand } from './staff/coachAssignment';
 import { projectEventArchive } from './events/eventArchive';
+import { projectCategoryCommand } from './events/categoryRules';
+import { projectLessonUpdate } from './schedule/lessonEdit';
+import { projectReceiptCommand } from './receiptAssign';
 import { sameId, type Collections, type Command, type Entity, type Staff } from './types';
 
 export function localIdFor(commandId: string): string { return `local:${commandId}`; }
@@ -107,6 +110,21 @@ export function projectPending(collections: Collections, commands: Command[], lo
       const lessonId = canonicalLessonId(command.payload.lessonId, lookup);
       projected.lessons = setCancelled(projected.lessons || [], lesson => sameId(canonicalLessonId(lesson.id, lookup), lessonId),
         command.type === 'lesson.cancel' ? String(command.payload.reason ?? '') : null, actor);
+    } else if (command.type === 'receipt.assign' || command.type === 'receipt.unassign') {
+      // 0.8.x a website receipt recorded from the app counts at once for its months (Абонементы, athlete card).
+      Object.assign(projected, projectReceiptCommand(projected, command, localIdFor(command.id), actor));
+    } else if (command.type === 'lesson.update') {
+      // Migration 040: a lesson added by hand shows its new time, coach and note at once.
+      const lessonId = canonicalLessonId(command.payload.lessonId, lookup);
+      projected.lessons = projectLessonUpdate(projected.lessons || [], command, lesson => sameId(canonicalLessonId(lesson.id, lookup), lessonId), projected, actor);
+    } else if (command.type === 'event.category.create' || command.type === 'event.category.update' || command.type === 'event.category.delete') {
+      // Migration 040: the tournament's weight categories change at once (entries pick from them offline too).
+      projected.eventCategories = projectCategoryCommand(projected, command, localIdFor(command.id));
+    } else if (command.type === 'event.update') {
+      // Migration 040: level and festival disciplines show at once (the festival picker of «Результаты» needs them offline).
+      const eventId = command.payload.eventId ?? command.entityId;
+      const changes = Object.fromEntries((['level', 'festivalDisciplines'] as const).filter(key => key in command.payload).map(key => [key, command.payload[key] ?? null]));
+      if (Object.keys(changes).length) projected.events = (projected.events || []).map(event => sameId(event.id, eventId) ? { ...event, ...changes } : event);
     } else if (command.type === 'dayoff.create' || command.type === 'dayoff.update' || command.type === 'dayoff.archive') {
       Object.assign(projected, projectDayOff(projected, command, localIdFor(command.id), actor));
     } else if (command.type === 'athlete.update' || command.type === 'athlete.assignPoint') {

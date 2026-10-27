@@ -4,8 +4,8 @@ import { getSession as getStoredSession } from '../local';
 import { foregroundOn, readableAccent } from '../theme';
 import { Collections, Command, Entity, Role, asText, entityName, sameId } from '../types';
 import { live } from '../archive';
-import { StaffMember, createInvite, fetchStaff, grantClub, grantStaffGroup, grantStaffPoint, revokeStaffGroup, setStaffActive } from './staffApi';
-import { EMAIL_PATTERN, canCoach, canReceiveGrants, groupCoaches, inviteShareMessage, leaderClubNames, memberGroupIds, roleLabel, staffHalls } from './staffLogic';
+import { StaffMember, createInvite, fetchStaff, grantClub, grantStaffGroup, grantStaffPoint, revokeStaffGroup, setStaffActive, updateStaff } from './staffApi';
+import { EMAIL_PATTERN, canCoach, canReceiveGrants, groupCoaches, inviteShareMessage, leaderClubNames, memberGroupIds, roleLabel, staffEditDraft, staffEditRights, staffHalls } from './staffLogic';
 import { CoachTarget, CommandDraft, clubCoachState, coachClubCommand, coachGroupCommand, isGroupCoach, leaderClubRemoval, pendingLeaderRemoval } from './coachAssignment';
 import { ScreenHeader } from '../ui';
 import { shareText } from '../shareText';
@@ -81,6 +81,10 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  /** 0.8.x «Изменить ФИО и почту»: the staff member being edited and the form. */
+  const [editId, setEditId] = useState<number | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
   /** Staff member whose card the last action came from: its result is shown inside that card, not at the top of the page. */
   const [scope, setScope] = useState<number | null>(null);
   const link = readableAccent(accent);
@@ -197,6 +201,27 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
     });
   }
 
+  /** 0.8.x full name (administrator; a club leader for his coaches and himself) and e-mail (administrator), online. */
+  function profileEditor(member: StaffMember) {
+    const rights = staffEditRights({ role, id: staffId }, member);
+    if (!rights.name && !rights.email) return null;
+    if (editId !== member.id) return button(rights.email ? 'Изменить ФИО и почту' : 'Изменить ФИО', () => { setEditId(member.id); setEditName(member.fullName); setEditEmail(member.email); setError(''); setNotice(''); setScope(member.id); },
+      { kind: 'outline', testID: `staff-edit-${member.id}` });
+    const draft = staffEditDraft(member, { fullName: editName, email: editEmail }, rights);
+    return <View style={s.panel}>
+      {input('ФИО', editName, setEditName)}
+      {rights.email ? <>
+        {input('Электронная почта', editEmail, setEditEmail, { email: true })}
+        <Text style={s.help}>Почта — это вход в приложение: на неё приходят коды подтверждения. Сообщите сотруднику новую почту.</Text>
+      </> : <Text style={s.help}>Почту сотрудника меняет администратор федерации.</Text>}
+      {button(busy ? 'Сохраняем…' : 'Сохранить', () => {
+        if (!draft.ok) { setError(draft.error); setScope(member.id); return; }
+        void run(async current => { await updateStaff(current.base, current.token, member.id, draft.changes); setEditId(null); return 'Данные сотрудника сохранены.'; }, true, member.id);
+      }, { disabled: !draft.ok, testID: `staff-edit-save-${member.id}` })}
+      {button('Отмена', () => setEditId(null), { kind: 'outline' })}
+    </View>;
+  }
+
   function details(member: StaffMember) {
     const selectedPoint = points.some(p => sameId(p.id, pointId)) ? pointId : asText(points[0]?.id);
     const hallGroups = groups.filter(g => sameId(g.pointId, selectedPoint));
@@ -206,6 +231,7 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
     const allGranted = hallGroups.length > 0 && hallGroups.every(granted);
     const self = staffId !== undefined && sameId(staffId, member.id);
     return <View style={s.details}>
+      {profileEditor(member)}
       {(onCommand ? canCoach(member) : canReceiveGrants(member)) ? <>
         {onCommand && clubs.length ? <>
           <Text style={s.label}>Тренер клуба</Text>

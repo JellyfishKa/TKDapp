@@ -109,6 +109,21 @@ describe('leaving the account', () => {
     expect(await local.getSession()).toBeNull();
   });
 
+  it('0.8.7: the device id is created once and kept by «Выйти из аккаунта» and «Сменить федерацию»', async () => {
+    const local = await signedIn();
+    const [first, again] = await Promise.all([local.deviceId(), local.deviceId()]);
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    expect(again).toBe(first);
+    expect(h.secure.get('tkdapp.device.id')).toBe(first);
+    await local.signOutAccount();
+    await local.clearAccount();
+    expect(h.secure.get('tkdapp.device.id')).toBe(first);
+    // After a restart the stored id is read, not replaced; an invalid stored value is replaced.
+    expect(await (await startApp()).deviceId()).toBe(first);
+    h.secure.set('tkdapp.device.id', 'bad');
+    expect(await (await startApp()).deviceId()).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it('a refresh token rotated by the server replaces the stored one (0.8.2)', async () => {
     const local = await signedIn();
     await local.saveRefreshToken('refresh-2');

@@ -49,3 +49,10 @@ export async function grantStaffPoint(base: string, token: string, staffId: numb
 export async function setStaffActive(base: string, token: string, staffId: number, active: boolean): Promise<void> {
   await request(base, `/api/mobile/staff/${staffId}/active`, token, 'PATCH', { active });
 }
+/**
+ * 0.8.x full name / e-mail of a staff member (PATCH /api/mobile/staff/:id, online): the administrator changes both,
+ * a club leader the full name of his coaches and his own. Absent keys stay as they are.
+ */
+export async function updateStaff(base: string, token: string, staffId: number, changes: { fullName?: string; email?: string }): Promise<StaffMember> {
+  return toStaffMember(await request<RawStaff>(base, `/api/mobile/staff/${staffId}`, token, 'PATCH', changes));
+}

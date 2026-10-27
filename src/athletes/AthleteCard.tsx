@@ -267,7 +267,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
 
       <View testID="athlete-results"><Section title="Результаты турниров">
         {results.length ? results.map(r => <View key={r.key} style={ui.row}><Text style={ui.text}>{r.discipline} — {r.place}</Text>
-          <Text style={ui.help}>{[r.eventTitle, formatRuDate(r.startsOn), r.note, r.pending ? 'ждёт отправки' : ''].filter(Boolean).join(' · ')}</Text></View>)
+          <Text style={ui.help}>{[r.eventTitle, r.level, formatRuDate(r.startsOn), r.note, r.pending ? 'ждёт отправки' : ''].filter(Boolean).join(' · ')}</Text></View>)
           : <Text style={ui.help}>Результатов турниров пока нет.</Text>}
       </Section></View>
 

@@ -4,7 +4,7 @@ import { OrgKind, STALE_VERSION_MESSAGE, archiveEntity, createClub, createGroup,
 import { withSession } from './EventTools';
 import { OrgNode, WEEKDAYS, canManage, cascadeQuestion, hallsForMove, nameError, orgTree, plural, scheduleError, scheduleTitle } from './orgRules';
 import { Collections, Entity, Role, asText, entityName, sameId } from './types';
-import { Button, Chips, Empty, Field, Notice, Section, UiThemeProvider, blockStyles, colors, confirmAction, fallbackSecondary, radius, type } from './ui';
+import { Button, Chips, Empty, Field, Notice, Section, TimePicker, UiThemeProvider, blockStyles, colors, confirmAction, fallbackSecondary, radius, type } from './ui';
 
 // `base` is still passed by the caller; staff management (invites, access grants) moved to src/staff/StaffScreen.tsx.
 type Props = { base: string; role: Role; collections: Collections; accent: string; onChanged: () => Promise<void> };
@@ -15,6 +15,7 @@ const kindWord: Record<OrgKind, string> = { club: 'клуб', point: 'зал', g
 const childKind: Partial<Record<OrgKind, OrgKind>> = { club: 'point', point: 'group', group: 'schedule' };
 const addTitle: Record<OrgKind, string> = { club: '+ Клуб', point: '+ Зал', group: '+ Группа', schedule: '+ Время в расписании' };
 const weekdayItems = WEEKDAYS.map((name, index) => ({ value: String(index), label: name }));
+const DURATIONS = [45, 60, 90, 120];
 const nodeKey = (kind: OrgKind, id: unknown) => `${kind}-${asText(id)}`;
 const titleOf = (node: OrgNode) => node.kind === 'schedule' ? scheduleTitle(node.row) : entityName(node.row);
 
@@ -115,8 +116,11 @@ export function OrganizationSetup({ role, collections, accent, onChanged }: Prop
   function fields(kind: OrgKind, group?: Entity) {
     if (kind === 'schedule') return <>
       <Chips label="День недели" items={weekdayItems} value={String(form.weekday)} onChange={value => patch({ weekday: Number(value) })} />
-      <Field testID="org-field-time" label="Начало занятия" value={form.startsTime} onChangeText={startsTime => patch({ startsTime })} placeholder="18:00" hint="Часы и минуты через двоеточие, например 18:00." />
-      <Field testID="org-field-duration" label="Сколько минут длится занятие" value={form.duration} onChangeText={duration => patch({ duration })} keyboardType="numeric" hint="От 1 до 480 минут." />
+      {/* 0.8.x: the start is picked from hour and minute chips instead of typed as text. */}
+      <TimePicker testID="org-time" label="Начало занятия" value={form.startsTime} onChange={startsTime => patch({ startsTime })} hint="Выберите час, затем минуты." />
+      <Chips<string> label="Длительность" items={DURATIONS.map(minutes => ({ value: String(minutes), label: `${minutes} мин`, testID: `org-duration-${minutes}` }))}
+        value={DURATIONS.includes(Number(form.duration)) ? form.duration.trim() : ''} onChange={duration => patch({ duration })} />
+      <Field testID="org-field-duration" label="Сколько минут длится занятие" value={form.duration} onChangeText={duration => patch({ duration })} keyboardType="numeric" hint="От 1 до 480 минут. Выберите выше или впишите своё." />
     </>;
     const halls = group ? hallsForMove(collections, group) : [];
     return <>

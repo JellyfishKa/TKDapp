@@ -76,7 +76,7 @@ export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppDa
 
     <View style={s.block}><EventBilling collections={collections} accent={accent} onChanged={onChanged} role={data.staff.role} onCommand={add} /></View></> : null}
     {/* 0.8.0: website payments and their reconciliation are a feature of the individual tariff. */}
-    {shown === 'site' ? <View style={s.block}><WebsitePayments collections={collections} role={data.staff.role} accent={accent} /></View> : null}
+    {shown === 'site' ? <View style={s.block}><WebsitePayments collections={collections} role={data.staff.role} accent={accent} onCommand={add ? (type, payload) => add(type, payload) : undefined} /></View> : null}
   </View>;
 }
 
