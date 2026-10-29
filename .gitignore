@@ -6,3 +6,8 @@ ios/
 dist/
 .expo-export-check/
 .expo-check/
+/.dist
+/.omc
+/.metrics
+/.playwright-mcp
+/e2e
