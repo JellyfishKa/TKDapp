@@ -12,6 +12,7 @@ import { FederationApplicationScreen } from '../events/FederationApplicationScre
 import { ResultsScreen } from '../events/ResultsScreen';
 import { saveProfile } from '../local';
 import type { Navigation, Route } from '../navigation';
+import { PriceListScreen } from '../prices/PriceListScreen';
 import { AthleteProfileForm } from '../register/AthleteProfileForm';
 import { RegisterScreen } from '../register/RegisterScreen';
 import { DaysOffScreen } from '../schedule/DaysOffScreen';
@@ -103,6 +104,7 @@ const screens: RouteScreens = {
   results: (route, { data, accent, add, nav }) => <ResultsScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} role={data.staff.role} staff={data.staff} accent={accent} onCommand={add} onBack={nav.back} />,
   appVersionAdmin: (_route, { server, nav }) => <AppVersionAdmin base={server} onBack={nav.back} />,
   daysOff: (_route, { data, add, nav }) => <DaysOffScreen collections={data.collections} role={data.staff.role} onCommand={add} onBack={nav.back} />,
+  priceList: (_route, { data, accent, add, nav }) => <PriceListScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back} />,
   license: (_route, { data, nav }) => <LicenseScreen license={data.license || null} onBack={nav.back} />,
   about: (_route, { data, server, syncing, nav }) => <AboutScreen data={data} server={server} syncing={syncing} onBack={nav.back} />,
   clientErrors: (_route, { server, nav }) => <ClientErrorsScreen base={server} onBack={nav.back} />,

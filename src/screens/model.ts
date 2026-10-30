@@ -78,6 +78,13 @@ export function commandLabel(type: string, payload?: Record<string, unknown>): s
     'event.archive': 'Турнир в архив',
     'event.restore': 'Возврат турнира из архива',
     'charge.cancel': 'Отмена счёта',
+    // 0.8.11
+    'priceItem.create': 'Новая позиция прайса',
+    'priceItem.update': 'Изменение позиции прайса',
+    'priceItem.delete': 'Удаление позиции прайса',
+    'priceItem.reorder': 'Порядок прайса',
+    'clubPrice.set': 'Цена клуба',
+    'clubPrice.clear': 'Цена клуба как у федерации',
   };
   return labels[type] || type;
 }

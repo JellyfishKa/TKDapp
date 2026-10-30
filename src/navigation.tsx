@@ -20,6 +20,7 @@ import { BackHandler } from './backHandler';
  *   navigate({ name: 'results', eventId: 7 });      // «Результаты» of a tournament (0.7.0)
  *   navigate({ name: 'appVersionAdmin' });         // «Обновление приложения» (admin)
  *   navigate({ name: 'daysOff' });                 // «Выходные и праздники» (club leader / admin)
+ *   navigate({ name: 'priceList' });               // «Прайс» of the club (every role)
  *   back();                                         // pop; no-op on an empty stack
  *   reset();                                        // drop every pushed screen (e.g. on sign-out)
  *
@@ -54,6 +55,8 @@ export type Route =
   | { name: 'appVersionAdmin' }
   /** «Выходные и праздники» (0.7.0, club leaders and the federation administrator). */
   | { name: 'daysOff' }
+  /** «Прайс» (0.8.11, every role): the club's prices for parents; the administrator and club leaders edit it. */
+  | { name: 'priceList' }
   /** «Тариф» (0.8.0): plan, usage against the limits, features. */
   | { name: 'license' }
   | { name: 'staff' }
