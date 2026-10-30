@@ -3,9 +3,9 @@
  * src/writeQueue.ts over a stateful SQLCipher fake (src/testing/sqliteFake.ts) and a backend model with command-id
  * idempotency (src/testing/fakeServer.ts). No timers, no device: every interleaving is forced by hooks.
  *
- * `appModel` mirrors App.tsx add() (optimistic outbox → queueCommand → loadData → debounced silent sync) and
- * refresh() (one sync at a time; a silent sync asked for meanwhile runs once more afterwards), because App.tsx
- * itself cannot be rendered under vitest. Keep it in step with App.tsx when that logic changes.
+ * `appModel` mirrors src/shell/actions.ts queueChange() (optimistic outbox → queueCommand → loadData → debounced
+ * silent sync) and src/shell/useSync.ts runSync() (one sync at a time; a silent sync asked for meanwhile runs once
+ * more afterwards), because the app shell cannot be rendered under vitest. Keep it in step with those when they change.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppData } from './sync';

@@ -54,6 +54,7 @@ export function useSync(dataRef: MutableRefObject<AppData | null>, phaseRef: Mut
   /** 0.8.2: after a failed sync with changes still on the phone, one more silent sync after 30 s, 1, 2, then every 5 min. */
   const retry = useRef<ReturnType<typeof createSyncRetry> | null>(null);
   if (!retry.current) retry.current = createSyncRetry(syncIfReady);
+  // `refresh` keeps the deps of the first render: SyncDeps may hold only refs and stable state setters.
   const deps: SyncDeps = { syncLock, syncAgain, silentRefresh, retry, setData, setSyncing, setSyncProblem, setProblemDetail, setUpdateCheckKey, setLoginCheckKey };
   const refresh = useCallback((current: AppData, silent = false) => runSync(deps, current, silent), []);
   refreshRef.current = refresh;

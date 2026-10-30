@@ -25,11 +25,11 @@ import { BackHandler } from './backHandler';
  *
  * The Android hardware back button pops the stack first; when the stack is empty
  * it calls `onRootBack` (App switches to the «Сегодня» tab, then lets Android
- * close the app). App.tsx owns the stack (useNavigationStack) and maps each
- * route to a screen in its `renderRoute`; routes without a screen yet show a
- * placeholder. To add a screen: extend `Route` below, then add a `case` in
- * App.tsx `renderRoute`. Screens that scroll on their own (athlete card, wizard,
- * staff, reports…) are listed in App.tsx `selfScrollingRoutes`.
+ * close the app). App.tsx owns the stack (useNavigationStack); each route maps
+ * to a screen in the `screens` table of src/shell/routes.tsx. To add a screen:
+ * extend `Route` below, then add it to that table (its `RouteScreens` type makes
+ * tsc ask for every route). Screens that scroll on their own (athlete card,
+ * wizard, staff, reports…) are listed in `selfScrollingRoutes` there.
  */
 export type Route =
   | { name: 'athlete'; athleteId: string | number }

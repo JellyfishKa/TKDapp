@@ -64,7 +64,7 @@ export function confirmAction(title: string, message: string, confirmText: strin
 
 export const useUi = makeStyles(({ colors }) => ({
   screen: { flex: 1, backgroundColor: colors.card },
-  // The overlay in App.tsx already pads the top safe-area inset of these self-scrolling screens; 8 matches other stack screens.
+  // The route overlay (src/shell/routes.tsx routeOverlay) already pads the top safe-area inset of these self-scrolling screens; 8 matches other stack screens.
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 40 },
   title: { fontSize: 24, fontWeight: '800', color: colors.ink },
   text: { fontSize: 16, lineHeight: 22, color: colors.ink },
