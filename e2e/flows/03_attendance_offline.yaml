@@ -1,0 +1,62 @@
+# 3. Offline attendance: airplane mode on, mark 3 athletes of «Старшие», the app keeps them («Не отправлено: 3»),
+#    nothing reaches the server; airplane mode off, «Отправить сейчас» → DB has exactly 3 rows and 3 commands (no duplicates).
+appId: ru.tkdapp.staff
+name: attendance_offline
+tags: [attendance, offline]
+env:
+  EMAIL: ${E2E_ADMIN_EMAIL}
+  PASSWORD: ${E2E_ADMIN_PASSWORD}
+onFlowComplete:
+  - setAirplaneMode: disabled   # never leave the emulator offline, even when the flow fails
+---
+- setAirplaneMode: disabled
+- runFlow: subflows/login.yaml
+- runFlow:
+    file: subflows/open_current_lesson.yaml
+    env:
+      CARD: "1"
+- setAirplaneMode: enabled
+- runFlow:
+    file: subflows/dismiss_logbox.yaml
+    env:
+      WAIT_MS: "15000"
+- runFlow:
+    file: subflows/tap_athletes.yaml
+    env:
+      IDS: ${E2E_OFFLINE_IDS}   # Кузнецов Иван, Кузнецова Алиса, Попов Егор
+- runFlow:
+    file: subflows/assert_marked.yaml
+    env:
+      COUNTER: "3 из 3"
+- tapOn: "Назад"
+# The silent post-tap sync (1.8 s after the last tap) fails offline; the three marks stay queued on the phone.
+- extendedWaitUntil:
+    visible: "Не отправлено: 3"
+    timeout: 15000
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: attendance
+      QUERY: wait=0&lesson=g2&present=0
+- setAirplaneMode: disabled
+- tapOn: "Не отправлено: 3"
+- extendedWaitUntil:
+    visible: "Отправить сейчас"
+    timeout: 10000
+# Wi-Fi needs a moment after airplane mode; retry the manual send until the queue is empty.
+- repeat:
+    times: 6
+    while:
+      notVisible: "Всё отправлено на сервер"
+    commands:
+      - tapOn: "Отправить сейчас"
+      - extendedWaitUntil:
+          visible: "Всё отправлено на сервер"
+          timeout: 5000
+          optional: true
+- assertVisible: "Всё отправлено на сервер"
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: attendance
+      QUERY: lesson=g2&present=3

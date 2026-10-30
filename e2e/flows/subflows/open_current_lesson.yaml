@@ -1,0 +1,16 @@
+# From «Сегодня»: open the attendance screen from a lesson card. CARD = 0 → «Младшие» (default), 1 → «Старшие».
+# The button is addressed by testID lesson-card-<groupId>-mark (E2E_G1 / E2E_G2 from e2e/.env.e2e).
+appId: ru.tkdapp.staff
+---
+- evalScript: "${output.card = (typeof CARD === 'undefined') ? 0 : Number(CARD); output.group = ['Младшие', 'Старшие'][output.card]; output.groupId = [E2E_G1, E2E_G2][output.card]}"
+- extendedWaitUntil:
+    visible: "Идёт сейчас"
+    timeout: 15000
+- tapOn:
+    id: lesson-card-${output.groupId}-mark
+- extendedWaitUntil:
+    visible: "Выберите группу и занятие.*"
+    timeout: 10000
+- assertVisible:
+    text: ${output.group}
+    checked: true

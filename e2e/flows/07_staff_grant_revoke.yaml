@@ -1,0 +1,91 @@
+# 7. Admin, «Ещё → Тренеры и доступ»: grant coach B the whole «Зал Северный» (its group «Начинающие»),
+#    then revoke «Старшие» (with confirmation). DB: coach B has g3, no longer g2.
+#    The result of each action («Добавлено групп: 1.», «Доступ к группе … убран.») is shown inside coach B's card.
+#    Everything is addressed by testID: staff-member-<id>, staff-hall-<id>, staff-grant-hall, staff-revoke-group-<id>,
+#    staff-grant-group-<id> (ids from e2e/.env.e2e).
+appId: ru.tkdapp.staff
+name: staff_grant_revoke
+tags: [staff]
+env:
+  EMAIL: ${E2E_ADMIN_EMAIL}
+  PASSWORD: ${E2E_ADMIN_PASSWORD}
+---
+- runFlow: subflows/login.yaml
+- tapOn:
+    id: nav-more
+- extendedWaitUntil:
+    visible:
+      id: more-staff
+    timeout: 10000
+- tapOn:
+    id: more-staff
+- extendedWaitUntil:
+    visible:
+      id: staff-member-${E2E_COACH_B_ID}
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: staff-member-${E2E_COACH_B_ID}
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: staff-member-${E2E_COACH_B_ID}
+- extendedWaitUntil:
+    visible:
+      id: staff-grant-hall
+    timeout: 10000
+
+# Grant the whole hall «Зал Северный».
+- tapOn:
+    id: staff-hall-${E2E_HALL2}
+- scrollUntilVisible:
+    element:
+      id: staff-grant-hall
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: staff-grant-hall
+# The result is printed right below the button, in coach B's card (not at the top of the page).
+- extendedWaitUntil:
+    visible: 'Добавлено групп: 1\.'
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Весь зал уже доступен"
+    timeout: 15000
+- assertVisible: "Зал Северный: все группы"
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: grants
+      QUERY: staff=coachB&has=g2,g3
+
+# Revoke group «Старшие» in «Зал Центральный».
+- scrollUntilVisible:
+    element:
+      id: staff-hall-${E2E_HALL1}
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: staff-hall-${E2E_HALL1}
+- scrollUntilVisible:
+    element:
+      id: staff-revoke-group-${E2E_G2}
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: staff-revoke-group-${E2E_G2}
+- extendedWaitUntil:
+    visible: 'Убрать доступ\?'
+    timeout: 5000
+- tapOn: "(?i)Убрать"
+- extendedWaitUntil:
+    visible:
+      id: staff-grant-group-${E2E_G2}
+    timeout: 15000
+- assertVisible: 'Доступ к группе «Старшие» убран\.'
+- assertNotVisible: "Зал Центральный: Старшие"
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: grants
+      QUERY: staff=coachB&has=g3&not=g2

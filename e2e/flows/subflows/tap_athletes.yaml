@@ -1,0 +1,20 @@
+# Taps every athlete in IDS ("12,13,14", athlete ids from e2e/.env.e2e) on the attendance screen as fast as Maestro can
+# (no settle wait after a tap). Rows are addressed by testID attendance-athlete-<id>.
+appId: ru.tkdapp.staff
+---
+- evalScript: ${output.ids = IDS.split(','); output.i = 0}
+- repeat:
+    while:
+      true: ${output.i < output.ids.length}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: attendance-athlete-${output.ids[output.i]}
+          direction: DOWN
+          timeout: 10000
+          speed: 60
+      - tapOn:
+          id: attendance-athlete-${output.ids[output.i]}
+          waitToSettleTimeoutMs: 1
+          retryTapIfNoChange: false
+      - evalScript: ${output.i = output.i + 1}

@@ -1,0 +1,165 @@
+# 5. Admin: add an athlete with the «Новый спортсмен» wizard (Cyrillic input works with Maestro 2.11),
+#    assign an unassigned athlete to hall + group, deactivate another one with a reason. DB checked after each step.
+#    Buttons and chips are addressed by testID (wizard-hall-<id>, wizard-group-<id>, wizard-submit, today-unassigned,
+#    unassigned-assign-<id>, assign-hall-<id>, assign-group-<id>, assign-save, unassigned-open-<id>,
+#    athlete-details-edit, athlete-status-inactive, athlete-inactive-reason, athlete-details-save); ids come from e2e/.env.e2e.
+appId: ru.tkdapp.staff
+name: athlete_wizard_and_assign
+tags: [athletes]
+env:
+  EMAIL: ${E2E_ADMIN_EMAIL}
+  PASSWORD: ${E2E_ADMIN_PASSWORD}
+---
+- runFlow: subflows/login.yaml
+# Everything is opened from «Сегодня»: the tab screen stays in the view hierarchy under the overlay screens, so ids
+# (not texts) are used for everything the overlays share with the tabs.
+- scrollUntilVisible:
+    element:
+      id: today-add-athlete
+    direction: DOWN
+    timeout: 10000
+
+# --- wizard: hall «Зал Северный» → group «Начинающие» → athlete → new family
+- tapOn:
+    id: today-add-athlete
+- extendedWaitUntil:
+    visible: "Шаг 1 из .*"
+    timeout: 10000
+- tapOn:
+    id: wizard-hall-${E2E_HALL2}
+- extendedWaitUntil:
+    visible: "Выберите группу"
+    timeout: 5000
+- tapOn:
+    id: wizard-group-${E2E_G3}
+- extendedWaitUntil:
+    visible: "Данные спортсмена"
+    timeout: 5000
+- tapOn:
+    text: "Фамилия и имя"
+    index: 1
+- inputText: "Тестов Тимофей"
+- tapOn:
+    text: 'Дата рождения \(ДД\.ММ\.ГГГГ\)'
+    index: 1
+- inputText: "01.02.2016"
+- hideKeyboard
+- tapOn: "Далее"
+- extendedWaitUntil:
+    visible: "Новая семья"
+    timeout: 5000
+- tapOn: "Новая семья"
+- tapOn:
+    text: "Родитель или представитель"
+    index: 1
+- inputText: "Тестова Анна"
+- tapOn:
+    text: "Телефон"
+    index: 1
+- inputText: "+79001234567"
+- hideKeyboard
+- tapOn:
+    id: wizard-submit
+- extendedWaitUntil:
+    visible: "Спортсмен добавлен"
+    timeout: 10000
+- assertVisible: 'Тестов Тимофей — группа «Начинающие»\.'
+- tapOn: "Готово"
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: athleteCreated
+      QUERY: name=Тестов Тимофей&group=g3
+
+# --- assign «Волков Никита» (no hall, no group) to «Зал Северный» / «Начинающие»
+# The «Без группы» tile on «Сегодня» counts the two seeded unassigned athletes + the former member of «Младшие» (no active group either).
+- scrollUntilVisible:
+    element:
+      id: today-unassigned
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: today-unassigned
+- extendedWaitUntil:
+    visible:
+      id: unassigned-assign-${E2E_VOLKOV_ID}
+    timeout: 10000
+- tapOn:
+    id: unassigned-assign-${E2E_VOLKOV_ID}
+- extendedWaitUntil:
+    visible: '1\. Зал'
+    timeout: 5000
+- tapOn:
+    id: assign-hall-${E2E_HALL2}
+- extendedWaitUntil:
+    visible: '2\. Группа.*'
+    timeout: 5000
+- tapOn:
+    id: assign-group-${E2E_G3}
+- tapOn:
+    id: assign-save
+- extendedWaitUntil:
+    visible: "Волков Никита: группа «Начинающие».*"
+    timeout: 10000
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: assigned
+      QUERY: athlete=0&hall=hall2&group=g3
+
+# --- deactivate «Волкова Полина» with a reason
+- tapOn:
+    id: unassigned-open-${E2E_VOLKOVA_ID}
+- extendedWaitUntil:
+    visible: "Карточка спортсмена"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: athlete-details-edit
+    direction: DOWN
+    timeout: 15000
+- extendedWaitUntil:   # the card is locked while an earlier change of this athlete waits to be sent
+    visible:
+      id: athlete-details-edit
+      enabled: true
+    timeout: 20000
+- tapOn:
+    id: athlete-details-edit
+- scrollUntilVisible:
+    element:
+      id: athlete-status-inactive
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: athlete-status-inactive
+# The reason input appears after the status chip is chosen; centred, because it sits right above the keyboard area otherwise.
+- scrollUntilVisible:
+    element:
+      id: athlete-inactive-reason
+    direction: DOWN
+    timeout: 10000
+    centerElement: true
+- tapOn:
+    id: athlete-inactive-reason
+- inputText: "Переезд в другой город"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: athlete-details-save
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: athlete-details-save
+- extendedWaitUntil:
+    visible: 'Отметить, что не занимается\?'
+    timeout: 5000
+- tapOn: "(?i)Да, не занимается"
+- scrollUntilVisible:
+    element: "Не занимается с .*"
+    direction: UP
+    timeout: 15000
+- runScript:
+    file: ../scripts/maestro/check.js
+    env:
+      CHECK: deactivated
+      QUERY: name=Волкова Полина&reason=Переезд в другой город

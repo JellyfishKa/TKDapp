@@ -1,0 +1,30 @@
+# «Ещё» → account → «Выйти из аккаунта» (confirm). Ends on «Вход» with the server address kept.
+# testIDs: nav-more, more-account, account-logout.
+appId: ru.tkdapp.staff
+---
+- tapOn:
+    id: nav-more
+- extendedWaitUntil:
+    visible: "Отчёты, настройки и ваш аккаунт."
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: more-account
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: more-account
+- scrollUntilVisible:
+    element:
+      id: account-logout
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: account-logout
+- extendedWaitUntil:
+    visible: 'Выйти из аккаунта\?'
+    timeout: 5000
+- tapOn: "(?i)Выйти"
+- extendedWaitUntil:
+    visible: "Вход"
+    timeout: 15000

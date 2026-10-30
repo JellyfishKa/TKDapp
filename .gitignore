@@ -4,6 +4,7 @@ android/
 ios/
 *.log
 dist/
+.dist/
 .expo-export-check/
 .expo-check/
 /.dist
@@ -11,3 +12,9 @@ dist/
 /.metrics
 /.playwright-mcp
 /e2e
+.omc/
+e2e/.env.e2e
+e2e/.state.json
+e2e/artifacts/
+.playwright-mcp/
+.metrics/

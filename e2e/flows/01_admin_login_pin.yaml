@@ -1,0 +1,73 @@
+# 1. Connect to the server, sign in as the federation admin, create a PIN (digits must never be drawn),
+#    land on «Сегодня» with the lesson in progress; relaunch and unlock with the same PIN.
+appId: ru.tkdapp.staff
+name: admin_login_pin
+tags: [smoke]
+env:
+  EMAIL: ${E2E_ADMIN_EMAIL}
+  PASSWORD: ${E2E_ADMIN_PASSWORD}
+---
+- runScript: ../scripts/maestro/reset.js
+- launchApp:
+    clearState: true
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Подключение к федерации"
+    timeout: 90000
+- tapOn:
+    id: server-url-input
+- inputText: ${E2E_SERVER_URL}
+- tapOn:
+    id: server-url-continue
+- extendedWaitUntil:
+    visible: "Федерация: .*"
+    timeout: 15000
+- tapOn:
+    id: login-email
+- inputText: ${EMAIL}
+- tapOn:
+    id: login-password
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: login-submit
+- extendedWaitUntil:
+    visible: "Придумайте PIN"
+    timeout: 30000
+- tapOn:
+    id: pin-input
+- inputText: ${E2E_PIN}
+- hideKeyboard
+# The PIN is masked: the typed digits appear nowhere in the view hierarchy (neither as text nor as the input value).
+- assertVisible: "PIN, введено цифр: 4"
+- assertNotVisible: ".*${E2E_PIN}.*"
+- assertVisible: "Цифры скрыты точками.*"
+- tapOn:
+    id: pin-submit
+- extendedWaitUntil:
+    visible: "Занятия сегодня.*"
+    timeout: 30000
+- assertVisible: "Администратор федерации.*"
+# Lesson card of the current lesson (seeded to have started 30 min ago).
+- extendedWaitUntil:
+    visible: "Идёт сейчас"
+    timeout: 15000
+- assertVisible: "Младшие"
+- assertVisible: "Отмечены 0 из 11"
+- assertVisible: "Отметить посещение"
+# Relaunch: the PIN screen comes back and the same PIN unlocks the data offline-first.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Введите PIN"
+    timeout: 60000
+- tapOn:
+    id: pin-input
+- inputText: ${E2E_PIN}
+- hideKeyboard
+- assertNotVisible: ".*${E2E_PIN}.*"
+- tapOn:
+    id: pin-submit
+- extendedWaitUntil:
+    visible: "Занятия сегодня.*"
+    timeout: 30000

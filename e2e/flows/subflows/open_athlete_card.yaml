@@ -1,0 +1,20 @@
+# Opens an athlete's card from the «Спортсмены» tab: search by NAME, tap the row (its accessibility label is
+# «<full name>. <groups>»), wait for the card's «Принять оплату от <full name>» button.
+# Inputs (env): NAME (full name, e.g. «Иванова Софья»).
+appId: ru.tkdapp.staff
+---
+- tapOn:
+    id: nav-athletes
+- extendedWaitUntil:
+    visible: "Поиск спортсмена для распределения"
+    timeout: 10000
+- tapOn: "Поиск спортсмена для распределения"
+- inputText: ${NAME}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: '${NAME}\. .*'
+    timeout: 10000
+- tapOn: '${NAME}\. .*'
+- extendedWaitUntil:
+    visible: 'Принять оплату от ${NAME}'
+    timeout: 10000

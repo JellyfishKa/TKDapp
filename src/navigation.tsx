@@ -1,0 +1,114 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler } from './backHandler';
+
+/*
+ * Tiny in-app stack, rendered as a full-screen overlay above the tab screens.
+ *
+ *   const { navigate, back, current, depth, reset } = useNavigation();
+ *   navigate({ name: 'athlete', athleteId: 42 });  // push a screen
+ *   navigate({ name: 'acceptPayment', athleteId: 42, period: '2026-10-01' }); // «Принять оплату» за месяц
+ *   navigate({ name: 'staff' });                    // «Тренеры и доступ»
+ *   navigate({ name: 'reports' });                  // «Отчёты» (month report on the phone)
+ *   navigate({ name: 'addAthlete' });               // «Новый спортсмен» wizard
+ *   navigate({ name: 'unassigned' });               // «Без группы»
+ *   navigate({ name: 'register' });                 // «Ведомость»
+ *   navigate({ name: 'athleteProfile', athleteId: 42 }); // «Профиль и аттестация»
+ *   navigate({ name: 'application', eventId: 7 });  // «Заявка и лист жеребьёвки»
+ *   navigate({ name: 'application', eventId: 7, clubId: '3' }); // one club's part (from the federation view)
+ *   navigate({ name: 'federationApplication', eventId: 7 }); // «Общая заявка федерации» (admin)
+ *   navigate({ name: 'entryEditor', entryId: 15 }); // disciplines of one athlete's entry
+ *   navigate({ name: 'results', eventId: 7 });      // «Результаты» of a tournament (0.7.0)
+ *   navigate({ name: 'appVersionAdmin' });         // «Обновление приложения» (admin)
+ *   navigate({ name: 'daysOff' });                 // «Выходные и праздники» (club leader / admin)
+ *   back();                                         // pop; no-op on an empty stack
+ *   reset();                                        // drop every pushed screen (e.g. on sign-out)
+ *
+ * The Android hardware back button pops the stack first; when the stack is empty
+ * it calls `onRootBack` (App switches to the «Сегодня» tab, then lets Android
+ * close the app). App.tsx owns the stack (useNavigationStack) and maps each
+ * route to a screen in its `renderRoute`; routes without a screen yet show a
+ * placeholder. To add a screen: extend `Route` below, then add a `case` in
+ * App.tsx `renderRoute`. Screens that scroll on their own (athlete card, wizard,
+ * staff, reports…) are listed in App.tsx `selfScrollingRoutes`.
+ */
+export type Route =
+  | { name: 'athlete'; athleteId: string | number }
+  | { name: 'acceptPayment'; athleteId: string | number; period?: string }
+  /** «Продажа экипировки»; without athleteId the screen asks to pick the athlete first. */
+  | { name: 'equipmentSale'; athleteId?: string | number }
+  | { name: 'addAthlete'; pointId?: string; groupId?: string }
+  | { name: 'unassigned' }
+  /** «Ведомость» (draw-sheet data); coaches see their active members. */
+  | { name: 'register' }
+  /** Register profile and attestations of one athlete (from the athlete card). */
+  | { name: 'athleteProfile'; athleteId: string | number }
+  /** «Заявка и лист жеребьёвки» of one tournament (0.4.0). */
+  | { name: 'application'; eventId: string | number; clubId?: string }
+  /** «Общая заявка федерации» (0.6.0, administrator): all clubs, combined draw sheet and letter. */
+  | { name: 'federationApplication'; eventId: string | number }
+  /** One athlete's tournament application: disciplines, weight category, judging. */
+  | { name: 'entryEditor'; entryId: string | number }
+  /** «Результаты» of one tournament (0.7.0): places by discipline, medals, per-club table, results.xlsx. */
+  | { name: 'results'; eventId: string | number }
+  /** «Обновление приложения» (federation administrator). */
+  | { name: 'appVersionAdmin' }
+  /** «Выходные и праздники» (0.7.0, club leaders and the federation administrator). */
+  | { name: 'daysOff' }
+  /** «Тариф» (0.8.0): plan, usage against the limits, features. */
+  | { name: 'license' }
+  | { name: 'staff' }
+  | { name: 'reports' }
+  /** «О приложении» (0.8.0): version, last sync and its duration, waiting changes, last error. */
+  | { name: 'about' }
+  /** «Ошибки приложения» (0.8.0, federation administrator): error reports from all phones, grouped. */
+  | { name: 'clientErrors' }
+  | { name: 'federationReports' }
+  | { name: 'attendance' }
+  | { name: 'sync' }
+  | { name: 'setup' }
+  | { name: 'theme' }
+  | { name: 'account' }
+  /** «Оформление» (0.8.9): theme, colour and text size of this device only. */
+  | { name: 'appearance' }
+  /** «Безопасность» (0.8.7): devices with access to the account, authenticator app. */
+  | { name: 'security' };
+
+export type Navigation = {
+  navigate: (route: Route) => void;
+  back: () => void;
+  reset: () => void;
+  current: Route | null;
+  depth: number;
+};
+
+const NavigationContext = createContext<Navigation>({ navigate: () => {}, back: () => {}, reset: () => {}, current: null, depth: 0 });
+
+export function useNavigation(): Navigation { return useContext(NavigationContext); }
+
+export function NavigationProvider({ value, children }: { value: Navigation; children: React.ReactNode }) {
+  return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;
+}
+
+/** Owns the stack state and the Android back button. `onRootBack` returns true when it handled the press. */
+export function useNavigationStack(onRootBack?: () => boolean): Navigation & { stack: Route[] } {
+  const [stack, setStack] = useState<Route[]>([]);
+  const stackRef = useRef(stack);
+  stackRef.current = stack;
+  const rootBack = useRef(onRootBack);
+  rootBack.current = onRootBack;
+
+  const navigate = useCallback((route: Route) => setStack(current => [...current, route]), []);
+  const back = useCallback(() => setStack(current => current.slice(0, -1)), []);
+  const reset = useCallback(() => setStack([]), []);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (stackRef.current.length) { setStack(current => current.slice(0, -1)); return true; }
+      return rootBack.current?.() ?? false;
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const current = stack.length ? stack[stack.length - 1] : null;
+  return useMemo(() => ({ navigate, back, reset, current, depth: stack.length, stack }), [navigate, back, reset, current, stack]);
+}

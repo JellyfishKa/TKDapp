@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Command } from './types';
 import { localIdFor } from './offlineQueue';
 
@@ -13,6 +13,10 @@ const state = vi.hoisted(() => ({
   attendanceAppliedIds: new Map<string, number>(),
   beforeSend: null as null | (() => Promise<void>),
   externalEdit: false,
+  stored: [] as unknown[],
+  calls: [] as string[],
+  scheduleError: null as null | (Error & { status?: number }),
+  changesError: null as null | (Error & { status?: number }),
 }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => 'new-command-id' }));
 vi.mock('./local', () => ({
@@ -20,9 +24,13 @@ vi.mock('./local', () => ({
   removeOutbox: async (id: string) => { state.outbox = state.outbox.filter(command => command.id !== id); },
   getMeta: async (key: string) => state.meta.get(key) || null,
   putMeta: async (key: string, value: string) => { state.meta.set(key, value); },
+  deleteMeta: async (key: string) => { state.meta.delete(key); },
+  appliedMetaKey: (id: string) => `applied:${id}`,
+  readAppliedIds: async () => new Set([...state.meta.keys()].filter(key => key.startsWith('applied:')).map(key => key.slice('applied:'.length))),
   readCollections: async () => ({}),
   readConflicts: async () => [...state.conflicts],
-  storeCollections: async () => {},
+  readFingerprints: async () => ({}),
+  storeCollections: async (collections: unknown) => { state.stored.push(collections); },
   saveProfile: async () => {},
   addConflict: async (conflict: { id: string; command: Command; result: { status: string; error?: string } }) => { state.conflicts.push(conflict); },
   deleteRecords: async () => {},
@@ -31,7 +39,11 @@ vi.mock('./local', () => ({
 }));
 vi.mock('./api', () => ({
   bootstrap: async () => ({}),
-  changes: async () => ({ collections: {}, cursor: '2' }),
+  changes: async (_base: string, token: string) => {
+    state.calls.push(`changes:${token}`);
+    if (state.changesError) throw state.changesError;
+    return { collections: {}, cursor: '2' };
+  },
   sendCommands: async (_base: string, _token: string, commands: Command[]) => {
     state.sent.push(...commands);
     const command = commands[0];
@@ -55,13 +67,40 @@ vi.mock('./api', () => ({
     } }] };
   },
 }));
+vi.mock('./schedule/scheduleSync', () => ({
+  ensureScheduledLessons: async (base: string, token: string) => {
+    state.calls.push(`schedule:${base}:${token}`);
+    if (state.scheduleError) throw state.scheduleError;
+    return 3;
+  },
+}));
 
-import { loadData, retryConflict, synchronize } from './sync';
+import { acceptBootstrap, createSyncRetry, loadData, readUnsent, retryableSyncError, retryConflict, synchronize, SYNC_RETRY_DELAYS_MS } from './sync';
 
-beforeEach(() => { state.outbox = []; state.meta.clear(); state.sent = []; state.conflicts = []; state.rejectParent = false; state.rejectLesson = false; state.attendanceVersion.clear(); state.attendanceAppliedIds.clear(); state.beforeSend = null; state.externalEdit = false; });
+beforeEach(() => { state.outbox = []; state.meta.clear(); state.sent = []; state.conflicts = []; state.rejectParent = false; state.rejectLesson = false; state.attendanceVersion.clear(); state.attendanceAppliedIds.clear(); state.beforeSend = null; state.externalEdit = false; state.calls = []; state.scheduleError = null; state.changesError = null; });
 
 const previous = { federation: { name: 'Федерация' }, staff: { id: 1, fullName: 'Тренер', role: 'coach' as const, groupIds: [] }, collections: {}, outbox: [], conflicts: [], cursor: '0' };
 const mark = (id: string, athleteId: number, present: boolean): Command => ({ id, type: 'attendance.upsert', baseVersion: 0, payload: { lessonId: 4, athleteId, present } });
+
+it('persists applied membership and trainer records before the outbox disappears', async () => {
+  state.stored = [];
+  state.outbox = [
+    { id: 'membership', type: 'groupMembership.upsert', baseVersion: 0, payload: { groupId: 3, athleteId: 7, active: true } },
+    { id: 'conducted', type: 'lesson.conducted', baseVersion: 2, payload: { lessonId: 81, conducted: true } },
+  ];
+  await synchronize('https://example.test', 'token', previous);
+  expect(state.stored).toContainEqual({ memberships: [expect.objectContaining({ athleteId: 7, active: true })] });
+  expect(state.stored).toContainEqual({ lessons: [expect.objectContaining({ lessonId: 81, conducted: true })] });
+});
+
+it('maps a queued trainer mark after lesson creation using initial server version', async () => {
+  state.outbox = [
+    { id: 'create-training', type: 'lesson.create', payload: { groupId: 3 } },
+    { id: 'mark-training', type: 'lesson.conducted', baseVersion: 0, payload: { lessonId: 'local:create-training', conducted: true } },
+  ];
+  await synchronize('https://example.test', 'token', previous);
+  expect(state.sent[1]).toMatchObject({ type: 'lesson.conducted', entityId: '81', baseVersion: 1, payload: { lessonId: '81' } });
+});
 
 it.each([[true, false], [false, true]])('sends only the latest offline attendance state %s -> %s', async (first, last) => {
   state.outbox = [mark('first', 9, first), mark('last', 9, last)];
@@ -207,4 +246,200 @@ it('reverses an in-flight local lesson mark after the UI switches to the server 
   expect(state.sent[2].baseVersion).toBe(1);
   expect(state.attendanceVersion.get('81:17')).toBe(2);
   expect(state.conflicts).toEqual([]);
+});
+
+it('asks the server to create scheduled lessons before fetching changes', async () => {
+  await synchronize('https://fed.example', 'token', previous);
+  expect(state.calls).toEqual(['schedule:https://fed.example:token', 'changes:token']);
+});
+
+it('never lets a scheduled-lessons failure block the sync', async () => {
+  state.scheduleError = Object.assign(new Error('Ошибка сервера (500)'), { status: 500 });
+  state.outbox = [{ id: 'membership', type: 'groupMembership.upsert', baseVersion: 0, payload: { groupId: 3, athleteId: 7, active: true } }];
+  await expect(synchronize('https://fed.example', 'token', previous)).resolves.toBeDefined();
+  expect(state.calls).toEqual(['schedule:https://fed.example:token', 'changes:token']);
+  expect(state.outbox).toEqual([]);
+});
+
+it('keeps the 401 from changes visible so the caller can refresh the token', async () => {
+  state.scheduleError = Object.assign(new Error('Unauthorized'), { status: 401 });
+  state.changesError = Object.assign(new Error('Unauthorized'), { status: 401 });
+  await expect(synchronize('https://fed.example', 'expired', previous)).rejects.toMatchObject({ status: 401 });
+});
+
+describe('scheduled lessons throttle', () => {
+  const hour = 60 * 60 * 1000;
+  const now = () => 10 * hour;
+
+  it('records the run and skips the silent sync after a tap within the hour', async () => {
+    await synchronize('https://fed.example', 'token', previous, { now });
+    expect(state.meta.get('schedule-ensured-at')).toBe(String(10 * hour));
+    state.calls = [];
+    await synchronize('https://fed.example', 'token', previous, { now: () => 10 * hour + 59 * 60 * 1000 });
+    expect(state.calls).toEqual(['changes:token']);
+  });
+  it('runs again once an hour has passed', async () => {
+    state.meta.set('schedule-ensured-at', String(9 * hour));
+    await synchronize('https://fed.example', 'token', previous, { now });
+    expect(state.calls).toEqual(['schedule:https://fed.example:token', 'changes:token']);
+    expect(state.meta.get('schedule-ensured-at')).toBe(String(10 * hour));
+  });
+  it('always runs on a manual refresh', async () => {
+    state.meta.set('schedule-ensured-at', String(10 * hour - 60 * 1000));
+    await synchronize('https://fed.example', 'token', previous, { now, manual: true });
+    expect(state.calls).toEqual(['schedule:https://fed.example:token', 'changes:token']);
+  });
+  it('does not trust a last-run time from the future (clock changed)', async () => {
+    state.meta.set('schedule-ensured-at', String(11 * hour));
+    await synchronize('https://fed.example', 'token', previous, { now });
+    expect(state.calls[0]).toBe('schedule:https://fed.example:token');
+  });
+  it('waits an hour after a server error but retries after an auth failure', async () => {
+    state.scheduleError = Object.assign(new Error('Не найдено'), { status: 404 });
+    await synchronize('https://fed.example', 'token', previous, { now });
+    expect(state.meta.get('schedule-ensured-at')).toBe(String(10 * hour));
+    state.meta.clear();
+    state.scheduleError = Object.assign(new Error('Unauthorized'), { status: 401 });
+    await synchronize('https://fed.example', 'token', previous, { now });
+    expect(state.meta.has('schedule-ensured-at')).toBe(false);
+  });
+});
+
+it('skips the schedule request without a token', async () => {
+  await synchronize('https://fed.example', '', previous);
+  expect(state.calls).toEqual(['changes:']);
+});
+
+describe('applied commands wait for the snapshot (0.8.2)', () => {
+  const sale: Command = { id: 'sale', type: 'equipment.sale', payload: { athleteId: 7, item: 'Пояс', amountKopecks: 50000, method: 'cash' } };
+  const tick = mark('tick', 9, true);
+  const offline = () => new Error('Network request timed out');
+
+  it('keeps applied commands projected and never re-sends them when the snapshot fails', async () => {
+    state.outbox = [tick, sale];
+    state.changesError = offline();
+    await expect(synchronize('https://fed.example', 'token', previous)).rejects.toThrow('Network request timed out');
+    expect(state.sent.map(command => command.id)).toEqual(['tick', 'sale']);
+    expect(state.outbox.map(command => command.id)).toEqual(['tick', 'sale']);
+    expect(state.meta.get('applied:tick')).toBe('1');
+    expect(state.meta.get('applied:sale')).toBe('1');
+
+    const view = await loadData(previous.federation, previous.staff);
+    expect(view.applied).toEqual(['tick', 'sale']);
+    expect(view.collections.attendance).toContainEqual(expect.objectContaining({ lessonId: '4', athleteId: 9, present: true }));
+    expect(view.collections.charges).toContainEqual(expect.objectContaining({ id: localIdFor('sale'), kind: 'equipment', paidKopecks: 50000 }));
+    expect(await readUnsent()).toEqual([]);
+
+    // Still offline: nothing is sent again.
+    await expect(synchronize('https://fed.example', 'token', previous)).rejects.toThrow();
+    expect(state.sent).toHaveLength(2);
+
+    state.changesError = null;
+    const synced = await synchronize('https://fed.example', 'token', previous);
+    expect(state.sent).toHaveLength(2);
+    expect(state.outbox).toEqual([]);
+    expect(state.meta.has('applied:tick')).toBe(false);
+    expect(state.meta.has('applied:sale')).toBe(false);
+    expect(synced.applied).toBeUndefined();
+  });
+
+  it('sends a newer toggle after an applied one without re-sending it', async () => {
+    state.outbox = [mark('first', 9, true)];
+    state.changesError = offline();
+    await expect(synchronize('https://fed.example', 'token', previous)).rejects.toThrow();
+    state.outbox.push(mark('second', 9, false));
+    expect((await readUnsent()).map(command => command.id)).toEqual(['second']);
+    state.changesError = null;
+    await synchronize('https://fed.example', 'token', previous);
+    expect(state.sent.map(command => [command.id, command.baseVersion])).toEqual([['first', 0], ['second', 1]]);
+    expect(state.conflicts).toEqual([]);
+    expect(state.outbox).toEqual([]);
+  });
+
+  it('still removes commands whose result is stored at once, and keeps a refused one as a conflict', async () => {
+    state.outbox = [{ id: 'membership', type: 'groupMembership.upsert', baseVersion: 0, payload: { groupId: 3, athleteId: 7, active: true } }, mark('stale', 9, true)];
+    state.attendanceVersion.set('4:9', 3);
+    state.changesError = offline();
+    await expect(synchronize('https://fed.example', 'token', previous)).rejects.toThrow();
+    expect(state.outbox).toEqual([]);
+    expect(state.conflicts.map(conflict => conflict.id)).toEqual(['stale']);
+    expect(state.meta.has('applied:membership')).toBe(false);
+  });
+
+  it('a stored bootstrap clears applied commands too', async () => {
+    state.outbox = [sale, mark('waiting', 10, true)];
+    state.meta.set('applied:sale', '1');
+    await acceptBootstrap({ federation: previous.federation, staff: previous.staff, collections: {}, cursor: '5' });
+    expect(state.outbox.map(command => command.id)).toEqual(['waiting']);
+    expect(state.meta.has('applied:sale')).toBe(false);
+  });
+});
+
+describe('sync retry after a failure (0.8.2)', () => {
+  it('waits 30 s, 1, 2, then 5 minutes, and starts over after stop()', () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn();
+      const retry = createSyncRetry(run);
+      const expectRunAfter = (ms: number) => {
+        retry.failed();
+        vi.advanceTimersByTime(ms - 1);
+        expect(run).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(run).toHaveBeenCalledTimes(1);
+        run.mockClear();
+      };
+      expect(SYNC_RETRY_DELAYS_MS).toEqual([30_000, 60_000, 120_000, 300_000]);
+      expectRunAfter(30_000);
+      expectRunAfter(60_000);
+      expectRunAfter(120_000);
+      expectRunAfter(300_000);
+      expectRunAfter(300_000);
+      retry.failed();
+      expect(retry.scheduled).toBe(true);
+      retry.stop();
+      expect(retry.scheduled).toBe(false);
+      vi.advanceTimersByTime(10 * 60_000);
+      expect(run).not.toHaveBeenCalled();
+      expectRunAfter(30_000);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a new failure replaces the planned try instead of adding another', () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn();
+      const retry = createSyncRetry(run, [1000, 2000]);
+      retry.failed();
+      retry.failed();
+      vi.advanceTimersByTime(5000);
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('0.8.3: a sync that fails after stop() (sign-out, unmount) does not arm the timer again', () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn();
+      const retry = createSyncRetry(run, [1000]);
+      const started = retry.generation;
+      retry.stop();
+      retry.failed(started);
+      expect(retry.scheduled).toBe(false);
+      vi.advanceTimersByTime(5000);
+      expect(run).not.toHaveBeenCalled();
+      // A sync started after the stop() still retries.
+      retry.failed(retry.generation);
+      expect(retry.scheduled).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('0.8.3: retries only failures that may pass by themselves', () => {
+    const withStatus = (status: number) => Object.assign(new Error('x'), { status });
+    expect(retryableSyncError(new TypeError('Network request failed'))).toBe(true);
+    expect(retryableSyncError(new Error('Network request timed out'))).toBe(true);
+    expect(retryableSyncError(withStatus(200))).toBe(true); // a Wi-Fi login page
+    for (const status of [408, 429, 500, 502, 503]) expect(retryableSyncError(withStatus(status))).toBe(true);
+    for (const status of [400, 401, 403, 404, 409, 422]) expect(retryableSyncError(withStatus(status))).toBe(false);
+  });
 });

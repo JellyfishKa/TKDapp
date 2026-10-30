@@ -3,18 +3,34 @@
     "name": "TKDapp",
     "slug": "tkdapp",
     "scheme": "tkdapp",
-    "version": "0.1.0",
+    "version": "0.8.9",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "android": {
       "package": "ru.tkdapp.staff",
+      "versionCode": 21,
       "permissions": [
         "CAMERA"
-      ]
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      }
     },
     "ios": {
       "bundleIdentifier": "ru.tkdapp.staff",
       "supportsTablet": true
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "TKDapp",
+      "shortName": "TKDapp",
+      "lang": "ru",
+      "description": "Посещаемость, спортсмены, оплаты и турниры федерации тхэквондо.",
+      "themeColor": "#0A6580",
+      "backgroundColor": "#F3F5F7",
+      "favicon": "./public/favicon-32.png"
     },
     "plugins": [
       [
@@ -36,7 +52,12 @@
           "configureAndroidBackup": true
         }
       ],
-      "expo-sharing"
-    ]
+      "expo-sharing",
+      "expo-mail-composer"
+    ],
+    "icon": "./assets/icon-legacy.png",
+    "experiments": {
+      "baseUrl": "/app"
+    }
   }
 }

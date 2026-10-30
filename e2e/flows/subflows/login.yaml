@@ -1,0 +1,19 @@
+# Fresh start: reset the server data to the seed snapshot, wipe the app, connect, sign in, create the PIN.
+# Inputs (env): EMAIL, PASSWORD, plus E2E_SERVER_URL / E2E_PIN from e2e/.env.e2e.
+# Inputs are addressed by testID (the label text exists twice: label + the input's accessibilityLabel).
+appId: ru.tkdapp.staff
+---
+- runScript: ../../scripts/maestro/reset.js
+- launchApp:
+    clearState: true
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Подключение к федерации"
+    timeout: 90000
+- tapOn:
+    id: server-url-input
+    waitToSettleTimeoutMs: 300   # focused field: the caret blink never "settles"
+- inputText: ${E2E_SERVER_URL}
+- tapOn:
+    id: server-url-continue
+- runFlow: sign_in.yaml

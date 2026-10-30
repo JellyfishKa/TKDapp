@@ -1,7 +1,11 @@
 import * as Crypto from 'expo-crypto';
-import * as SecureStore from 'expo-secure-store';
+import * as SecureStore from './secureStore';
 import * as SQLite from 'expo-sqlite';
 import { COLLECTION_NAMES, CollectionName, Collections, Command, Conflict, Entity, Federation, Staff } from './types';
+import { createSerialQueue } from './writeQueue';
+import { afterAccountWipe, connectionPragmas, encrypted, openProblem, openWithRetry, separateWriteConnection } from './dbPlatform';
+import { newDeviceId, validDeviceId } from './security/deviceInfo';
+import { Appearance, parseAppearance } from './ui/appearance';
 
 const KEY = 'tkdapp.sqlcipher.key';
 const TOKEN = 'tkdapp.session.token';
@@ -11,17 +15,77 @@ const PIN_SALT = 'tkdapp.pin.salt';
 const PIN_HASH = 'tkdapp.pin.hash';
 const PIN_FAIL = 'tkdapp.pin.failures';
 const PIN_LOCK = 'tkdapp.pin.lockUntil';
+/** 0.8.7: this install's device id. Never deleted by «Выйти из аккаунта» or «Сменить федерацию» (see deviceId()). */
+const DEVICE_ID = 'tkdapp.device.id';
+/** 0.8.9 «Оформление» of this device. Kept by «Выйти из аккаунта», deleted by «Сменить федерацию». */
+const APPEARANCE = 'tkdapp.appearance';
+/** How long a connection waits for another connection's lock before failing with «database is locked». */
+export const BUSY_TIMEOUT_MS = 5000;
 let database: SQLite.SQLiteDatabase | null = null;
+let opening: Promise<SQLite.SQLiteDatabase> | null = null;
+/**
+ * Every local write goes through this queue, so an outbox insert from a tap never runs while a sync replaces the
+ * snapshot on the second connection (that used to fail with «database is locked» and lose the tap).
+ * Writers must not call another locked writer from inside the queue (it would wait for itself).
+ */
+const writeLocked = createSerialQueue();
+
+/** Keys a connection: SQLCipher's key must be the very first statement, the busy timeout comes right after it. Web: no key. */
+async function keyConnection(db: SQLite.SQLiteDatabase, key: string): Promise<void> {
+  if (encrypted) await db.execAsync(`PRAGMA key = '${key}';`);
+  await db.execAsync(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
+  if (connectionPragmas) await db.execAsync(connectionPragmas);
+}
 
 export async function getSession(): Promise<{ base: string; token: string; refreshToken: string | null } | null> {
   const [base, token, refreshToken] = await Promise.all([SecureStore.getItemAsync(SERVER), SecureStore.getItemAsync(TOKEN), SecureStore.getItemAsync(REFRESH)]);
   return base && token ? { base, token, refreshToken } : null;
 }
-export async function saveSession(base: string, token: string, refreshToken?: string): Promise<void> {
+/** Server address; kept after «Выйти из аккаунта», removed only by «Сменить федерацию». */
+export async function getServer(): Promise<string | null> { return SecureStore.getItemAsync(SERVER); }
+/**
+ * 0.8.3: bumped when the session is deleted («Выйти из аккаунта», «Сменить федерацию»). A token renewal reads it
+ * (`sessionEpoch()`) before it reads the session and passes it on: an answer that arrives after the session was
+ * deleted is not written back (it would bring the previous user's server, token or refresh token back).
+ */
+let epoch = 0;
+export function sessionEpoch(): number { return epoch; }
+const stale = (since?: number) => since !== undefined && since !== epoch;
+/** `since`: the sessionEpoch() of a renewal; omitted on sign-in (always written). */
+export async function saveSession(base: string, token: string, refreshToken?: string, since?: number): Promise<void> {
+  if (stale(since)) return;
   await SecureStore.setItemAsync(SERVER, base);
+  if (stale(since)) return;
   await SecureStore.setItemAsync(TOKEN, token);
-  if (refreshToken) await SecureStore.setItemAsync(REFRESH, refreshToken);
+  if (refreshToken && !stale(since)) await SecureStore.setItemAsync(REFRESH, refreshToken);
 }
+/** 0.8.2: keeps the refresh token a rotating server sent with a renewed access token (the old one stops working). */
+export async function saveRefreshToken(refreshToken: string, since?: number): Promise<void> {
+  if (!stale(since)) await SecureStore.setItemAsync(REFRESH, refreshToken);
+}
+/**
+ * 0.8.7: the id the server knows this phone / browser by (only its sha256 is stored there). Created on first use
+ * (32 random bytes, hex) and kept on sign-out and «Сменить федерацию», so the device stays trusted; a new one appears
+ * only when the app data is deleted. Concurrent first calls share one creation.
+ */
+let deviceIdLoading: Promise<string> | null = null;
+export function deviceId(): Promise<string> {
+  if (!deviceIdLoading) {
+    deviceIdLoading = (async () => {
+      const stored = await SecureStore.getItemAsync(DEVICE_ID);
+      if (validDeviceId(stored)) return stored;
+      const created = newDeviceId(Crypto.getRandomBytes);
+      await SecureStore.setItemAsync(DEVICE_ID, created);
+      return created;
+    })();
+    deviceIdLoading.catch(() => { deviceIdLoading = null; });
+  }
+  return deviceIdLoading;
+}
+/** 0.8.9: theme, colour set and text size chosen on this device (the defaults when nothing valid is stored). */
+export async function readAppearance(): Promise<Appearance> { return parseAppearance(await SecureStore.getItemAsync(APPEARANCE)); }
+export async function saveAppearance(appearance: Appearance): Promise<void> { await SecureStore.setItemAsync(APPEARANCE, JSON.stringify(appearance)); }
+
 export async function hasPin(): Promise<boolean> { return !!(await SecureStore.getItemAsync(PIN_HASH)); }
 async function pinDigest(pin: string, salt: string): Promise<string> { return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `${salt}:${pin}`); }
 export async function savePin(pin: string): Promise<void> {
@@ -43,14 +107,20 @@ export async function checkPin(pin: string): Promise<boolean> {
 }
 export async function openLocal(): Promise<SQLite.SQLiteDatabase> {
   if (database) return database;
-  let key = await SecureStore.getItemAsync(KEY);
-  if (!key) {
+  // Concurrent first calls share one opening instead of each creating a main connection.
+  if (!opening) opening = openWithRetry(openDatabase).catch(error => { throw openProblem(error); }).finally(() => { opening = null; });
+  return opening;
+}
+async function openDatabase(): Promise<SQLite.SQLiteDatabase> {
+  // Web (dbPlatform.web.ts): no SQLCipher, so no key and no cipher check.
+  let key = encrypted ? await SecureStore.getItemAsync(KEY) : '';
+  if (encrypted && !key) {
     key = Array.from(Crypto.getRandomBytes(32), byte => byte.toString(16).padStart(2, '0')).join('');
     await SecureStore.setItemAsync(KEY, key);
   }
   const db = await SQLite.openDatabaseAsync('tkdapp.db');
-  await db.execAsync(`PRAGMA key = '${key}';`);
-  const cipher = await db.getFirstAsync<{ cipher_version: string }>('PRAGMA cipher_version');
+  await keyConnection(db, key || '');
+  const cipher = encrypted ? await db.getFirstAsync<{ cipher_version: string }>('PRAGMA cipher_version') : { cipher_version: 'none (web)' };
   if (!cipher?.cipher_version) { await db.closeAsync(); throw new Error('SQLCipher недоступен. Установите Android-сборку приложения, а не Expo Go.'); }
   await db.execAsync('PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS records (collection TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(collection,id)); CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, data TEXT NOT NULL, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS conflicts (id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
   database = db;
@@ -60,33 +130,76 @@ export async function getMeta(key: string): Promise<string | null> {
   const row = await (await openLocal()).getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', key);
   return row?.value ?? null;
 }
-export async function putMeta(key: string, value: string): Promise<void> { await (await openLocal()).runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', key, value); }
-export async function deleteMeta(key: string): Promise<void> { await (await openLocal()).runAsync('DELETE FROM meta WHERE key = ?', key); }
-export async function storeCollections(collections: Collections, replace = false): Promise<void> {
-  await openLocal();
+export async function putMeta(key: string, value: string): Promise<void> {
+  const db = await openLocal();
+  await writeLocked(() => db.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', key, value));
+}
+export async function deleteMeta(key: string): Promise<void> {
+  const db = await openLocal();
+  await writeLocked(() => db.runAsync('DELETE FROM meta WHERE key = ?', key));
+}
+/**
+ * 0.8.0 faster sync: per-collection fingerprints of the server's snapshot (meta 'fingerprints'). A fingerprint is kept
+ * only while the stored collection is exactly the server's copy it describes: a full replace with the server's
+ * fingerprint sets it; any other write to that collection (merged command results, deleted rows, a replace without a
+ * fingerprint) drops it, so the next sync asks for the whole collection again. The sync sends the kept ones and the
+ * server leaves those collections out while they are unchanged.
+ */
+const FINGERPRINTS_KEY = 'fingerprints';
+const FINGERPRINT = /^[0-9a-f]{16}$/;
+export type Fingerprints = Partial<Record<CollectionName, string>>;
+function parseFingerprints(value: string | null | undefined): Fingerprints {
+  if (!value) return {};
+  try {
+    const raw = JSON.parse(value) as Record<string, unknown> | null;
+    const result: Fingerprints = {};
+    for (const name of COLLECTION_NAMES) { const hash = raw?.[name]; if (typeof hash === 'string' && FINGERPRINT.test(hash)) result[name] = hash; }
+    return result;
+  } catch { return {}; }
+}
+export async function readFingerprints(): Promise<Fingerprints> { return parseFingerprints(await getMeta(FINGERPRINTS_KEY)); }
+export async function storeCollections(collections: Collections, replace = false, fingerprints?: Record<string, string>): Promise<void> {
+  const main = await openLocal();
+  await writeLocked(() => writeCollections(collections, replace, fingerprints, main));
+}
+async function writeCollections(collections: Collections, replace: boolean, fingerprints: Record<string, string> | undefined, main: SQLite.SQLiteDatabase): Promise<void> {
+  // Web: one connection (dbPlatform.web.ts); every write goes through writeLocked, so nothing else writes meanwhile.
+  if (!separateWriteConnection) return writeRecords(main, collections, replace, fingerprints);
   const key = await SecureStore.getItemAsync(KEY);
   if (!key) throw new Error('Ключ локальной базы недоступен');
   // Expo's exclusive transaction opens another connection, which has no SQLCipher key.
   const tx = await SQLite.openDatabaseAsync('tkdapp.db', { useNewConnection: true });
   try {
-    await tx.execAsync(`PRAGMA key = '${key}';`);
-    await tx.execAsync('BEGIN IMMEDIATE');
-    try {
-      for (const name of COLLECTION_NAMES) {
-        const rows = collections[name];
-        if (!rows) continue;
-        if (replace) await tx.runAsync('DELETE FROM records WHERE collection = ?', name);
-        for (const raw of rows) {
-          const row = normalizeRow(name, raw);
-          await tx.runAsync('INSERT OR REPLACE INTO records(collection,id,data) VALUES(?,?,?)', name, String(row.id), JSON.stringify(row));
-        }
-      }
-      await tx.execAsync('COMMIT');
-    } catch (error) {
-      try { await tx.execAsync('ROLLBACK'); } catch { /* Preserve the failing write. */ }
-      throw error;
-    }
+    await keyConnection(tx, key);
+    await writeRecords(tx, collections, replace, fingerprints);
   } finally { await tx.closeAsync(); }
+}
+async function writeRecords(tx: SQLite.SQLiteDatabase, collections: Collections, replace: boolean, fingerprints?: Record<string, string>): Promise<void> {
+  await tx.execAsync('BEGIN IMMEDIATE');
+  try {
+    for (const name of COLLECTION_NAMES) {
+      const rows = collections[name];
+      if (!rows) continue;
+      if (replace) await tx.runAsync('DELETE FROM records WHERE collection = ?', name);
+      for (const raw of rows) {
+        const row = normalizeRow(name, raw);
+        await tx.runAsync('INSERT OR REPLACE INTO records(collection,id,data) VALUES(?,?,?)', name, String(row.id), JSON.stringify(row));
+      }
+    }
+    // Same transaction as the rows: a fingerprint never outlives the copy it describes.
+    const current = parseFingerprints((await tx.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', FINGERPRINTS_KEY))?.value);
+    const next: Fingerprints = { ...current };
+    for (const name of COLLECTION_NAMES) {
+      if (!collections[name]) continue;
+      const hash = replace ? fingerprints?.[name] : undefined;
+      if (typeof hash === 'string' && FINGERPRINT.test(hash)) next[name] = hash; else delete next[name];
+    }
+    if (JSON.stringify(next) !== JSON.stringify(current)) await tx.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', FINGERPRINTS_KEY, JSON.stringify(next));
+    await tx.execAsync('COMMIT');
+  } catch (error) {
+    try { await tx.execAsync('ROLLBACK'); } catch { /* Preserve the failing write. */ }
+    throw error;
+  }
 }
 export function normalizeRow(name: CollectionName, raw: Entity): Entity {
   const row: Entity = { ...raw };
@@ -103,7 +216,14 @@ export function normalizeRow(name: CollectionName, raw: Entity): Entity {
 }
 export async function deleteRecords(deleted: Array<{ collection: string; id: string | number }>): Promise<void> {
   const db = await openLocal();
-  for (const row of deleted) await db.runAsync('DELETE FROM records WHERE collection = ? AND id = ?', row.collection, String(row.id));
+  await writeLocked(async () => {
+    // Fingerprints first: if the app stops halfway, the next sync fetches these collections in full.
+    const current = parseFingerprints((await db.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', FINGERPRINTS_KEY))?.value);
+    const next: Fingerprints = { ...current };
+    for (const row of deleted) delete next[row.collection as CollectionName];
+    if (JSON.stringify(next) !== JSON.stringify(current)) await db.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', FINGERPRINTS_KEY, JSON.stringify(next));
+    for (const row of deleted) await db.runAsync('DELETE FROM records WHERE collection = ? AND id = ?', row.collection, String(row.id));
+  });
 }
 export async function readCollections(): Promise<Collections> {
   const rows = await (await openLocal()).getAllAsync<{ collection: CollectionName; data: string }>('SELECT collection,data FROM records');
@@ -112,27 +232,106 @@ export async function readCollections(): Promise<Collections> {
   for (const row of rows) collections[row.collection]?.push(JSON.parse(row.data) as Entity);
   return collections;
 }
-export async function enqueue(command: Command): Promise<void> { await (await openLocal()).runAsync('INSERT INTO outbox(id,data,created_at) VALUES(?,?,?)', command.id, JSON.stringify(command), new Date().toISOString()); }
+export async function enqueue(command: Command): Promise<void> {
+  const db = await openLocal();
+  await writeLocked(() => db.runAsync('INSERT INTO outbox(id,data,created_at) VALUES(?,?,?)', command.id, JSON.stringify(command), new Date().toISOString()));
+}
 export async function readOutbox(): Promise<Command[]> {
   const rows = await (await openLocal()).getAllAsync<{ data: string }>('SELECT data FROM outbox ORDER BY rowid');
   return rows.map(row => JSON.parse(row.data) as Command);
 }
-export async function removeOutbox(id: string): Promise<void> { await (await openLocal()).runAsync('DELETE FROM outbox WHERE id = ?', id); }
-export async function addConflict(conflict: Conflict): Promise<void> { await (await openLocal()).runAsync('INSERT OR REPLACE INTO conflicts(id,data) VALUES(?,?)', conflict.id, JSON.stringify(conflict)); }
+/**
+ * 0.8.2: meta key marking an outbox command the server already applied; it stays in the outbox (and on screen) until
+ * the next stored snapshot holds its result (src/sync.ts). Such commands are not «unsent».
+ */
+export function appliedMetaKey(commandId: string): string { return `applied:${commandId}`; }
+/** 0.8.3: ids of every command marked applied, in one query (not one meta read per outbox row on every reload). */
+export async function readAppliedIds(): Promise<Set<string>> {
+  const rows = await (await openLocal()).getAllAsync<{ key: string }>("SELECT key FROM meta WHERE key LIKE 'applied:%'");
+  return new Set(rows.map(row => row.key.slice(appliedMetaKey('').length)));
+}
+export async function removeOutbox(id: string): Promise<void> {
+  const db = await openLocal();
+  await writeLocked(() => db.runAsync('DELETE FROM outbox WHERE id = ?', id));
+}
+export async function addConflict(conflict: Conflict): Promise<void> {
+  const db = await openLocal();
+  await writeLocked(() => db.runAsync('INSERT OR REPLACE INTO conflicts(id,data) VALUES(?,?)', conflict.id, JSON.stringify(conflict)));
+}
 export async function readConflicts(): Promise<Conflict[]> {
   const rows = await (await openLocal()).getAllAsync<{ data: string }>('SELECT data FROM conflicts');
   return rows.map(row => JSON.parse(row.data) as Conflict);
 }
-export async function removeConflict(id: string): Promise<void> { await (await openLocal()).runAsync('DELETE FROM conflicts WHERE id = ?', id); }
+export async function removeConflict(id: string): Promise<void> {
+  const db = await openLocal();
+  await writeLocked(() => db.runAsync('DELETE FROM conflicts WHERE id = ?', id));
+}
 export async function saveProfile(federation: Federation, staff: Staff, cursor: number | string): Promise<void> {
-  await putMeta('federation', JSON.stringify(federation)); await putMeta('staff', JSON.stringify(staff)); await putMeta('cursor', String(cursor));
+  const db = await openLocal();
+  await writeLocked(async () => {
+    for (const [key, value] of [['federation', JSON.stringify(federation)], ['staff', JSON.stringify(staff)], ['cursor', String(cursor)]])
+      await db.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', key, value);
+  });
 }
 export async function readProfile(): Promise<{ federation: Federation; staff: Staff; cursor: string } | null> {
   const [federation, staff, cursor] = await Promise.all([getMeta('federation'), getMeta('staff'), getMeta('cursor')]);
   return federation && staff ? { federation: JSON.parse(federation), staff: JSON.parse(staff), cursor: cursor || '0' } : null;
 }
+/** Federation name and colours saved on the phone (kept by «Выйти из аккаунта» for the sign-in screen). */
+export async function readSavedFederation(): Promise<Federation | null> {
+  const value = await getMeta('federation');
+  if (!value) return null;
+  try { return JSON.parse(value) as Federation; } catch { return null; }
+}
+export class UnsentChangesError extends Error {
+  constructor(public readonly count: number) { super(`Не отправлено изменений: ${count}`); }
+}
+/**
+ * «Выйти из аккаунта»: forgets the token, the refresh token and the PIN and removes this user's data from the
+ * phone, but keeps the server address, the database key and the federation theme. Refuses with
+ * UnsentChangesError while the outbox has unsent changes, so nothing unsent is lost. Refused changes («Требуют решения»)
+ * are dropped: the caller warns about them first.
+ */
+export async function signOutAccount(): Promise<void> {
+  const db = await openLocal();
+  await writeLocked(async () => {
+    // Applied commands waiting only for the next snapshot are already on the server: they do not block signing out.
+    const waiting = await db.getFirstAsync<{ count: number }>("SELECT COUNT(*) AS count FROM outbox WHERE NOT EXISTS (SELECT 1 FROM meta WHERE meta.key = 'applied:' || outbox.id)");
+    const count = Number(waiting?.count ?? 0);
+    if (count > 0) throw new UnsentChangesError(count);
+    // Data before secrets: if the app stops halfway, the next start finds no profile and asks to sign in again.
+    await db.execAsync('BEGIN IMMEDIATE');
+    try {
+      await db.execAsync("DELETE FROM records; DELETE FROM outbox; DELETE FROM conflicts; DELETE FROM meta WHERE key <> 'federation';");
+      await db.execAsync('COMMIT');
+    } catch (error) {
+      try { await db.execAsync('ROLLBACK'); } catch { /* Preserve the failing write. */ }
+      throw error;
+    }
+    // Web: VACUUM. The rows are already deleted: a failure here must neither keep the secrets below nor fail the sign-out.
+    try { await afterAccountWipe(db); } catch (error) { console.warn('Compacting the database after sign-out failed:', error); }
+  });
+  epoch += 1;
+  await Promise.all([TOKEN, REFRESH, PIN_SALT, PIN_HASH, PIN_FAIL, PIN_LOCK].map(key => SecureStore.deleteItemAsync(key)));
+}
+/**
+ * Web: a saved session without a PIN (the page was reloaded before a PIN was chosen, or the PIN was lost) is never
+ * resumed — anyone at the computer would be inside without a PIN. It is signed out like «Выйти из аккаунта»; if that
+ * is refused (changes wait to be sent), at least the session and PIN secrets are forgotten, so a sign-in is needed.
+ */
+export async function forgetSessionWithoutPin(): Promise<void> {
+  try { await signOutAccount(); return; }
+  catch (error) { console.warn('Signing out a session without a PIN failed:', error); }
+  epoch += 1;
+  await Promise.all([TOKEN, REFRESH, PIN_SALT, PIN_HASH, PIN_FAIL, PIN_LOCK].map(key => SecureStore.deleteItemAsync(key)));
+}
+/** «Сменить федерацию»: deletes the database, its key, the server address, the session, the PIN and «Оформление». */
 export async function clearAccount(): Promise<void> {
-  if (database) { await database.closeAsync(); database = null; }
-  await SQLite.deleteDatabaseAsync('tkdapp.db');
-  await Promise.all([KEY, TOKEN, REFRESH, SERVER, PIN_SALT, PIN_HASH, PIN_FAIL, PIN_LOCK].map(key => SecureStore.deleteItemAsync(key)));
+  epoch += 1;
+  await writeLocked(async () => {
+    if (opening) await opening.catch(() => null);
+    if (database) { await database.closeAsync(); database = null; }
+    await SQLite.deleteDatabaseAsync('tkdapp.db');
+  });
+  await Promise.all([KEY, TOKEN, REFRESH, SERVER, PIN_SALT, PIN_HASH, PIN_FAIL, PIN_LOCK, APPEARANCE].map(key => SecureStore.deleteItemAsync(key)));
 }

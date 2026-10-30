@@ -1,19 +1,26 @@
-import { foregroundOn } from './theme';
 import React, { useEffect, useRef, useState } from 'react';
 import * as Crypto from 'expo-crypto';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { createEventCharge, remindEventCharge } from './api';
-import { dueDateEndIso, parseAmountKopecks } from './billingRules';
+import { CHARGE_PAID_TEXT, buildChargeCancel, chargeCancelBlock, dueDateEndIso, parseAmountKopecks } from './billingRules';
 import { deleteMeta, getMeta, getSession, putMeta } from './local';
-import { Collections, Entity, asText, entityName, sameId } from './types';
+import { Collections, Entity, Role, asText, entityName, sameId } from './types';
+import { Button, Card, Chips, Empty, Field, Notice, Section, UiThemeProvider, useBlockStyles, confirmAction, date, dateInputError, dateInputToIso, maskDateInput, moneyKopecks, serviceLabel, useUiTheme } from './ui';
+import { showAlert } from './ui/dialog';
 
 type Kind = 'event' | 'camp' | 'travel' | 'lodging';
 type PendingCharge = { entryId: number; kind: Kind; amountKopecks: number; dueAt?: string; requestKey: string };
 const PENDING_KEY = 'event-charge-pending';
-const kindLabels: Record<Kind, string> = { event: 'Участие', camp: 'Сборы', travel: 'Проезд', lodging: 'Проживание' };
-const formatMoney = (kopecks: number) => `${(kopecks / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₽`;
+const kindLabel = (kind: unknown) => serviceLabel(kind);
 
-export function EventBilling({ collections, accent, onChanged }: { collections: Collections; accent: string; onChanged: () => Promise<void> }) {
+export function EventBilling({ collections, accent, onChanged, role, onCommand }: { collections: Collections; accent: string; onChanged: () => Promise<void>;
+  /** 0.8.5: «Отменить счёт» (charge.cancel) is offered to the administrator when both are given. */
+  role?: Role; onCommand?: (type: string, payload: Record<string, unknown>, entity?: Entity) => Promise<void> }) {
+  const { colors, type: textSize } = useUiTheme();
+  const blockStyles = useBlockStyles();
+  const isAdmin = role === 'federation_admin' && !!onCommand;
+  const [cancelling, setCancelling] = useState('');
+  const [cancelReason, setCancelReason] = useState('');
   const entries = (collections.eventEntries || []).filter(entry => Number.isSafeInteger(Number(entry.id)) && Number(entry.id) > 0);
   const events = collections.events || [];
   const athletes = collections.athletes || [];
@@ -39,7 +46,8 @@ export function EventBilling({ collections, accent, onChanged }: { collections: 
   const selectedEntryCharges = charges.filter(charge => sameId(charge.eventEntryId, selectedEntry?.id));
   const alreadyHasBaseCharge = (selectedKind === 'event' || selectedKind === 'camp') && selectedEntryCharges.some(charge => charge.kind === selectedKind && charge.status === 'open');
   const amountKopecks = parseAmountKopecks(amount);
-  const dueAt = dueDateEndIso(dueDate);
+  const dueIso = dateInputToIso(dueDate);
+  const dueAt = dueIso === null ? null : dueDateEndIso(dueIso);
 
   function resetKey() { setCreated(false); }
   async function create() {
@@ -59,14 +67,14 @@ export function EventBilling({ collections, accent, onChanged }: { collections: 
       setCreated(true);
       await deleteMeta(PENDING_KEY); setPending(null);
       try { await onChanged(); } catch { /* Server accepted the charge; a later sync can refresh the list. */ }
-      Alert.alert('Начисление создано', 'Сервер сохранил начисление. Если список не обновился, запустите синхронизацию.');
+      showAlert('Счёт выставлен', 'Сервер сохранил счёт. Если его пока нет в списке, обновите данные чуть позже.');
     } catch (e) {
       const status = (e as Error & { status?: number }).status;
       if (!persisted) setError(asText((e as Error).message));
       else if (status && status >= 400 && status < 500 && status !== 401 && status !== 429) {
         try { await deleteMeta(PENDING_KEY); setPending(null); setError(asText((e as Error).message)); }
-        catch { setError('Не удалось сохранить результат проверки. Повторите эту же отправку.'); }
-      } else setError('Ответ сервера не подтверждён. Повторите эту же отправку после подключения; сумма и ключ сохранены на устройстве.');
+        catch { setError('Не удалось сохранить результат проверки. Нажмите «Отправить ещё раз».'); }
+      } else setError('Не удалось узнать, принял ли сервер счёт. Когда появится интернет, нажмите «Отправить ещё раз». Сумма сохранена на этом устройстве, второй счёт не создастся.');
     }
     finally { busyLock.current = false; setBusy(false); }
   }
@@ -78,41 +86,69 @@ export function EventBilling({ collections, accent, onChanged }: { collections: 
       if (!session) throw new Error('Войдите в приложение снова');
       const result = (await remindEventCharge(session.base, session.token, Number(charge.id))).data;
       const sent = result.recipients?.filter(person => person.status === 'sent').length || 0;
-      Alert.alert('Напоминание', result.balanceKopecks === 0 ? 'Долг уже погашен.' : sent ? `Отправлено родителям: ${sent}.` : 'Не удалось отправить сообщение.');
+      showAlert('Напоминание', result.balanceKopecks === 0 ? 'Счёт уже оплачен.' : sent ? `Напоминание отправлено родителям: ${sent}.` : 'Не удалось отправить сообщение.');
     } catch (e) { setError(asText((e as Error).message)); }
     finally { busyLock.current = false; setBusy(false); }
   }
-  const button = (title: string, onPress: () => void, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={onPress} style={[s.button, { backgroundColor: accent }, (busy || disabled) && s.disabled]}><Text style={[s.buttonText, { color: foregroundOn(accent) }]}>{title}</Text></Pressable>;
 
-  return <View style={s.container}>
-    <Text style={s.title}>Расходы на мероприятия</Text>
-    <Text style={s.help}>Создание начисления и отправка напоминания требуют подключения к интернету.</Text>
-    {loadingPending ? <Text style={s.help}>Проверяем неотправленное начисление…</Text> : pending ? <View style={s.charge}><Text style={s.chargeText}>Нужно проверить начисление: {kindLabels[pending.kind]} · {formatMoney(pending.amountKopecks)} · заявка № {pending.entryId}</Text><Text style={s.help}>Повторная отправка использует тот же ключ и не создаст второй счёт.</Text>{button('Повторить проверку и отправку', () => void submit(pending, false))}</View> : entries.length ? <>
-      <Text style={s.label}>Заявка спортсмена</Text>
-      <ScrollView horizontal style={s.choices}>{entries.map(entry => {
-        const athlete = athletes.find(item => sameId(item.id, entry.athleteId));
-        const event = events.find(item => sameId(item.id, entry.eventId));
-        return <Pressable key={asText(entry.id)} onPress={() => { setEntryId(asText(entry.id)); resetKey(); }} style={[s.choice, sameId(entry.id, selectedEntry?.id) && { backgroundColor: accent }]}><Text style={[s.choiceText, sameId(entry.id, selectedEntry?.id) && [s.chosenText, { color: foregroundOn(accent) }]]}>{entityName(athlete || { id: entry.athleteId as string })} · {entityName(event || { id: entry.eventId as string })}</Text></Pressable>;
-      })}</ScrollView>
-      <Text style={s.label}>Вид расхода</Text><ScrollView horizontal style={s.choices}>{kinds.map(value => <Pressable key={value} onPress={() => { setKind(value); resetKey(); }} style={[s.choice, value === selectedKind && { backgroundColor: accent }]}><Text style={[s.choiceText, value === selectedKind && [s.chosenText, { color: foregroundOn(accent) }]]}>{kindLabels[value]}</Text></Pressable>)}</ScrollView>
-      <Text style={s.label}>Сумма, ₽</Text><TextInput style={s.input} value={amount} onChangeText={value => { setAmount(value); resetKey(); }} keyboardType="decimal-pad" placeholder="1500,00" />
-      <Text style={s.label}>Оплатить до (ГГГГ-ММ-ДД), необязательно</Text><TextInput style={s.input} value={dueDate} onChangeText={value => { setDueDate(value); resetKey(); }} placeholder="2026-11-15" />
-      {alreadyHasBaseCharge ? <Text style={s.help}>Начисление за участие уже есть у этой заявки.</Text> : null}
-      {button(created ? 'Начисление создано' : 'Создать начисление', () => void create(), ledgerError || amountKopecks === null || dueAt === null || alreadyHasBaseCharge || created)}
-      {selectedEntryCharges.length ? <><Text style={s.label}>Начисления этой заявки</Text>{selectedEntryCharges.map(charge => {
-        const balance = Math.max(0, Number(charge.amountKopecks || 0) - Number(charge.paidKopecks || 0));
-        return <View key={asText(charge.id)} style={s.charge}><Text style={s.chargeText}>{kindLabels[charge.kind as Kind] || asText(charge.kind)} · осталось {formatMoney(balance)}</Text>{charge.status === 'open' && balance > 0 ? button('Напомнить родителю в VK', () => void remind(charge)) : null}</View>;
-      })}</> : null}
-    </> : <Text style={s.help}>Сначала создайте заявку спортсмена на соревнование или сборы и синхронизируйте её.</Text>}
-    {error ? <Text style={s.error}>{error}</Text> : null}
-  </View>;
+  function cancelCharge(charge: Entity) {
+    if (!onCommand || !role) return;
+    const draft = buildChargeCancel(collections, charge, cancelReason, role);
+    if (!draft.ok) { setError(draft.error); return; }
+    confirmAction('Отменить счёт?', `${kindLabel(charge.kind)} · ${moneyKopecks(charge.amountKopecks)} больше не будет долгом. Причина: «${cancelReason.trim()}».`, 'Отменить счёт', () => {
+      onCommand(draft.type, draft.payload, draft.entity).then(() => { setCancelling(''); setCancelReason(''); }, () => undefined);
+    });
+  }
+
+  const entryLabel = (entry: Entity) => {
+    const athlete = athletes.find(item => sameId(item.id, entry.athleteId));
+    const event = events.find(item => sameId(item.id, entry.eventId));
+    return `${entityName(athlete || { id: entry.athleteId as string })} · ${entityName(event || { id: entry.eventId as string })}`;
+  };
+  const cannotCreate = busy || ledgerError || amountKopecks === null || dueAt === null || alreadyHasBaseCharge || created;
+
+  return <UiThemeProvider accent={accent}><View>
+    <Section title="Счета за турниры и сборы" hint="Выставьте родителям счёт за участие, проезд или проживание. Нужен интернет.">
+      {loadingPending ? <Text style={blockStyles.help}>Проверяем, не остался ли неотправленный счёт…</Text>
+        : pending ? <>
+          <Notice tone="warning" title="Прошлый счёт не удалось отправить" detail={`${kindLabel(pending.kind)} · ${moneyKopecks(pending.amountKopecks)}${pending.dueAt ? ` · оплатить до ${date(pending.dueAt)}` : ''}. Повторная отправка не создаст второй счёт.`} />
+          <Button title="Отправить ещё раз" large disabled={busy} onPress={() => void submit(pending, false)} />
+        </>
+        : entries.length ? <>
+          <Chips label="Чья заявка" items={entries.map(entry => ({ value: asText(entry.id), label: entryLabel(entry) }))} value={asText(selectedEntry?.id)} onChange={value => { setEntryId(value); resetKey(); }} />
+          <Chips label="За что счёт" items={kinds.map(value => ({ value, label: kindLabel(value) }))} value={selectedKind} onChange={value => { setKind(value); resetKey(); }} />
+          <Field label="Сумма, ₽" value={amount} onChangeText={value => { setAmount(value); resetKey(); }} keyboardType="decimal-pad" placeholder="1500" hint="Числом, например 1500 или 1500,50." />
+          <Field label="Оплатить до (необязательно)" value={dueDate} onChangeText={value => { setDueDate(maskDateInput(value)); resetKey(); }} keyboardType="numeric" maxLength={10} placeholder="15.11.2026" error={dueDate.trim() && dueIso === null ? dateInputError : undefined} hint="День.месяц.год, например 15.11.2026. Если оставить пустым, срока не будет." />
+          {alreadyHasBaseCharge ? <Notice tone="info" title="Такой счёт уже выставлен" detail={`По этой заявке счёт «${kindLabel(selectedKind)}» уже есть и ещё не оплачен. Второй такой же создать нельзя.`} /> : null}
+          <Button title={created ? 'Счёт выставлен' : 'Выставить счёт'} large disabled={cannotCreate} onPress={() => void create()} />
+          {selectedEntryCharges.length ? <>
+            <Text accessibilityRole="header" style={blockStyles.help}>Счета по этой заявке</Text>
+            {selectedEntryCharges.map(charge => {
+              const key = asText(charge.id);
+              const balance = Math.max(0, Number(charge.amountKopecks || 0) - Number(charge.paidKopecks || 0));
+              const cancelled = charge.status === 'cancelled';
+              // 0.8.5: the administrator cancels a wrong bill that nobody paid (charge.cancel, also offline).
+              const cancelBlock = isAdmin && role ? chargeCancelBlock(collections, charge, role) : null;
+              return <Card key={key}>
+                <Text style={[{ color: colors.ink, fontSize: textSize.body, fontWeight: '700' }, cancelled && { color: colors.muted, textDecorationLine: 'line-through' }]}>{kindLabel(charge.kind)} · {cancelled ? moneyKopecks(charge.amountKopecks) : `осталось оплатить ${moneyKopecks(balance)}`}{charge.dueAt && !cancelled ? `, до ${date(charge.dueAt)}` : ''}</Text>
+                {cancelled ? <Text style={blockStyles.help}>Счёт отменён{asText(charge.cancelReason).trim() ? `: ${asText(charge.cancelReason).trim()}` : ''}{charge.pendingSync === true ? ' · ждёт отправки' : ''}</Text> : null}
+                {charge.status === 'open' && balance > 0 ? <Button title="Напомнить родителю в VK" kind="outline" disabled={busy} onPress={() => void remind(charge)} /> : null}
+                {isAdmin && !cancelled && cancelling !== key ? <>
+                  <Button testID={`charge-cancel-${key}`} title={charge.pendingSync === true ? 'Отменить счёт · ждёт отправки' : 'Отменить счёт'} kind="danger" disabled={busy || !!cancelBlock}
+                    accessibilityHint={cancelBlock || 'Счёт перестанет быть долгом'} onPress={() => { setError(''); setCancelReason(''); setCancelling(key); }} />
+                  {cancelBlock === CHARGE_PAID_TEXT ? <Text testID={`charge-cancel-blocked-${key}`} style={blockStyles.help}>Сначала отмените оплату: по счёту уже есть оплата.</Text> : null}
+                </> : null}
+                {isAdmin && !cancelled && cancelling === key ? <>
+                  <Field testID="charge-cancel-reason" label="Почему отменяете счёт?" value={cancelReason} onChangeText={setCancelReason} placeholder="Например: выставили не тому спортсмену" multiline maxLength={1000} />
+                  <Button testID="charge-cancel-submit" title="Отменить счёт" kind="danger" disabled={busy} onPress={() => cancelCharge(charge)} />
+                  <Button title="Не отменять" kind="outline" onPress={() => { setError(''); setCancelling(''); }} />
+                </> : null}
+              </Card>;
+            })}
+          </> : null}
+        </>
+        : <Empty title="Пока нет заявок" detail="Сначала подайте заявку спортсмена на соревнование или сборы в разделе «Турниры» и обновите данные. После этого здесь можно выставить счёт." />}
+      {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
+    </Section>
+  </View></UiThemeProvider>;
 }
-
-const s = StyleSheet.create({
-  container: { marginTop: 24, paddingTop: 12, borderTopWidth: 1, borderColor: '#D9E1E6' }, title: { fontSize: 19, fontWeight: '800', color: '#15293B', marginBottom: 8 },
-  help: { color: '#667887', fontSize: 13, lineHeight: 19, marginBottom: 8 }, label: { fontSize: 14, fontWeight: '700', color: '#15293B', marginTop: 10, marginBottom: 5 },
-  choices: { marginVertical: 8, flexGrow: 0 }, choice: { borderWidth: 1, borderColor: '#CCD8DE', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 8, marginRight: 7 },
-  choiceText: { color: '#15293B' }, chosenText: { color: '#fff', fontWeight: '700' }, input: { borderWidth: 1, borderColor: '#D7E0E5', borderRadius: 10, minHeight: 44, paddingHorizontal: 12 },
-  button: { minHeight: 43, borderRadius: 10, alignItems: 'center', justifyContent: 'center', padding: 10, marginTop: 8 }, buttonText: { color: '#fff', fontWeight: '800' }, disabled: { opacity: .45 },
-  charge: { padding: 12, backgroundColor: '#F3F6F8', borderRadius: 8, marginTop: 7 }, chargeText: { color: '#15293B', fontWeight: '700' }, error: { padding: 12, color: '#9D342A', backgroundColor: '#FFF0EE', borderRadius: 8, marginTop: 10 },
-});
