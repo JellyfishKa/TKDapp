@@ -61,43 +61,72 @@ export function monthlyCharges(collections: Collections, athleteId: unknown, per
 
 /** Halls the athlete trains in (active groups), otherwise the home hall. More than one: the form asks which. */
 export function athleteHalls(collections: Collections, athleteId: unknown): Entity[] {
-  const groups = collections.groups || []; const points = collections.points || [];
+  const points = collections.points || [];
+  const training = trainingHallIds(collections, athleteId);
+  return (training.length ? training : homeHallIds(collections, athleteId)).map(id => points.find(p => sameId(p.id, id)) || { id, name: `Зал № ${id}` });
+}
+
+/** Halls of the athlete's active groups, each once. */
+function trainingHallIds(collections: Collections, athleteId: unknown): string[] {
+  const groups = collections.groups || [];
   const ids = new Set<string>();
   for (const m of collections.memberships || []) {
     if (!sameId(m.athleteId, athleteId) || m.active === false) continue;
     const group = groups.find(g => sameId(g.id, m.groupId));
     if (group?.pointId != null) ids.add(asText(group.pointId));
   }
-  if (!ids.size) {
-    const athlete = (collections.athletes || []).find(a => sameId(a.id, athleteId));
-    if (athlete?.homePointId != null && athlete.homePointId !== '') ids.add(asText(athlete.homePointId));
-  }
-  return [...ids].map(id => points.find(p => sameId(p.id, id)) || { id, name: `Зал № ${id}` });
+  return [...ids];
+}
+
+function homeHallIds(collections: Collections, athleteId: unknown): string[] {
+  const athlete = (collections.athletes || []).find(a => sameId(a.id, athleteId));
+  return athlete && !blank(athlete.homePointId) ? [asText(athlete.homePointId)] : [];
 }
 
 /**
  * Price hint for a month without a charge: the site price of the hall (or the federation-wide one) effective on the
  * first day of the month, minus the discount the server gave the athlete's latest charge at that same base price.
  */
-export function expectedMonthlyPrice(collections: Collections, athleteId: unknown, period: string): { amount: number; base: number; discount: number } | null {
+export function expectedMonthlyPrice(collections: Collections, athleteId: unknown, period: string): PriceHint | null {
   const halls = athleteHalls(collections, athleteId).map(p => asText(p.id));
-  // As the server's createCharge: the price in force on the 1st; if a new offer took effect later in that month (offer
-  // 1.6 replaced the old prices on 13 October 2026), the earliest price that took effect within the month.
-  const monthEnd = shiftPeriod(period, 1);
-  const from = (p: Entity) => asText(p.effectiveFrom).slice(0, 10);
-  const candidates = (collections.prices || []).filter(p => (p.code === 'monthly_subscription' || p.serviceKind === 'monthly_subscription')
-    && from(p) < monthEnd && amountOf(p.amountKopecks) > 0
-    && (p.pointId == null || p.pointId === '' || halls.includes(asText(p.pointId))));
-  const inForce = (p: Entity) => from(p) <= period;
-  const price = candidates.sort((a, b) => Number(b.pointId != null && b.pointId !== '') - Number(a.pointId != null && a.pointId !== '')
-    || Number(inForce(b)) - Number(inForce(a))
-    || (inForce(a) ? from(b).localeCompare(from(a)) : from(a).localeCompare(from(b))) || Number(b.id) - Number(a.id))[0];
+  const price = monthPrices(collections, halls, period).sort(byMonthPriority(period))[0];
   if (!price) return null;
   const base = amountOf(price.amountKopecks);
+  const discount = earlierDiscount(collections, athleteId, base);
+  return { amount: base - discount, base, discount };
+}
+type PriceHint = { amount: number; base: number; discount: number };
+
+const blank = (value: unknown) => value == null || value === '';
+const sum = (rows: Entity[], field: string) => rows.reduce((total, row) => total + amountOf(row[field]), 0);
+const effectiveFrom = (price: Entity) => asText(price.effectiveFrom).slice(0, 10);
+const isMonthlyPrice = (price: Entity) => price.code === 'monthly_subscription' || price.serviceKind === 'monthly_subscription';
+
+/** Monthly prices of the athlete's halls or federation-wide (no hall), above zero, that took effect before the month ends. */
+function monthPrices(collections: Collections, halls: string[], period: string): Entity[] {
+  const monthEnd = shiftPeriod(period, 1);
+  return (collections.prices || []).filter(p => isMonthlyPrice(p) && effectiveFrom(p) < monthEnd && amountOf(p.amountKopecks) > 0
+    && (blank(p.pointId) || halls.includes(asText(p.pointId))));
+}
+
+/**
+ * As the server's createCharge: a hall price before a federation-wide one; then the price in force on the 1st (the
+ * latest of those); if none was, the earliest that took effect within the month (offer 1.6 replaced the old prices on
+ * 13 October 2026); then the higher id.
+ */
+function byMonthPriority(period: string): (a: Entity, b: Entity) => number {
+  const inForce = (p: Entity) => effectiveFrom(p) <= period;
+  return (a, b) => Number(!blank(b.pointId)) - Number(!blank(a.pointId))
+    || Number(inForce(b)) - Number(inForce(a))
+    || (inForce(a) ? effectiveFrom(b).localeCompare(effectiveFrom(a)) : effectiveFrom(a).localeCompare(effectiveFrom(b)))
+    || Number(b.id) - Number(a.id);
+}
+
+/** The discount the server gave the athlete's latest monthly charge at this same base price; never more than the price. */
+function earlierDiscount(collections: Collections, athleteId: unknown, base: number): number {
   const earlier = (collections.charges || []).filter(c => sameId(c.athleteId, athleteId) && c.kind === 'monthly_subscription' && amountOf(c.baseKopecks) === base && amountOf(c.discountKopecks) > 0)
     .sort((a, b) => asText(b.periodStart).localeCompare(asText(a.periodStart)))[0];
-  const discount = earlier ? Math.min(base, amountOf(earlier.discountKopecks)) : 0;
-  return { amount: base - discount, base, discount };
+  return earlier ? Math.min(base, amountOf(earlier.discountKopecks)) : 0;
 }
 
 /**
@@ -113,33 +142,58 @@ export function websiteMonthDiscount(lines: Entity[], charges: Entity[]): { base
 
 export function monthPayment(collections: Collections, athleteId: unknown, period: string): MonthPayment {
   const charges = monthlyCharges(collections, athleteId, period);
-  const chargeIds = new Set(charges.map(c => asText(c.id)));
-  const chargedPaid = charges.reduce((sum, c) => sum + amountOf(c.paidKopecks), 0);
   const lines = monthlyReceipts(collections.paymentReceipts || [], monthKey(period), athleteId)
     .filter(r => r.serviceCode == null || r.serviceCode === 'monthly_subscription');
   // Website lines linked to a charge are already in its paidKopecks; unlinked ones of the month count on top.
-  const website = lines.filter(r => r.chargeId == null || r.chargeId === '').reduce((sum, r) => sum + amountOf(r.totalKopecks), 0);
+  const website = sum(lines.filter(r => blank(r.chargeId)), 'totalKopecks');
+  const unsent = unsentOfMonth(collections.settlements || [], charges, athleteId, period);
+  const paid = sum(charges, 'paidKopecks') + website + unsent.paid;
   const site = websiteMonthDiscount(lines, charges);
-  const settlements = collections.settlements || [];
-  const pendingUnlinked = settlements.filter(s => s.pendingSync && s.voided !== true && (s.chargeId == null || s.chargeId === '')
-    && sameId(s.athleteId, athleteId) && periodOf(s.periodStart) === monthKey(period)).reduce((sum, s) => sum + amountOf(s.amountKopecks), 0);
-  const pending = settlements.some(s => s.pendingSync && (chargeIds.has(asText(s.chargeId))
-    || ((s.chargeId == null || s.chargeId === '') && sameId(s.athleteId, athleteId) && periodOf(s.periodStart) === monthKey(period))));
-  const charged = charges.reduce((sum, c) => sum + amountOf(c.amountKopecks), 0);
-  const amount = charges.length ? Math.max(0, charged - (site?.discount ?? 0)) : null;
-  const hint = amount !== null ? null : site ? { amount: site.base - site.discount, ...site } : expectedMonthlyPrice(collections, athleteId, period);
-  const discounted = charges.find(c => amountOf(c.discountKopecks) > 0);
-  const paid = chargedPaid + website + pendingUnlinked;
-  const target = amount ?? hint?.amount ?? null;
-  const remaining = target === null ? null : Math.max(0, target - paid);
+  const price = charges.length ? chargedPrice(charges, site)
+    : hintedPrice(site ? { amount: site.base - site.discount, ...site } : expectedMonthlyPrice(collections, athleteId, period));
+  const target = price.amount ?? price.expected;
   return {
-    period, charges, amount, expected: hint?.amount ?? null,
-    base: discounted ? amountOf(discounted.baseKopecks) : site ? site.base : hint && hint.discount ? hint.base : null,
-    discount: discounted ? amountOf(discounted.discountKopecks) : site ? site.discount : hint && hint.discount ? hint.discount : null,
-    paid, websitePaid: website, remaining,
-    status: paid > 0 && target !== null && paid >= target ? 'paid' : paid > 0 ? 'partial' : 'unpaid',
-    pending,
+    period, charges, ...price, paid, websitePaid: website,
+    remaining: target === null ? null : Math.max(0, target - paid),
+    status: monthStatus(paid, target),
+    pending: unsent.pending,
   };
+}
+
+type MonthPrice = Pick<MonthPayment, 'amount' | 'expected' | 'base' | 'discount'>;
+const shownDiscount = (given: { base: number; discount: number } | null) => given ? { base: given.base, discount: given.discount } : { base: null, discount: null };
+
+/** A month with a charge: the charged amount, less the website's family discount when the charge has none of its own. */
+function chargedPrice(charges: Entity[], site: { base: number; discount: number } | null): MonthPrice {
+  const discounted = charges.find(c => amountOf(c.discountKopecks) > 0);
+  return {
+    amount: Math.max(0, sum(charges, 'amountKopecks') - (site?.discount ?? 0)), expected: null,
+    ...(discounted ? { base: amountOf(discounted.baseKopecks), discount: amountOf(discounted.discountKopecks) } : shownDiscount(site)),
+  };
+}
+
+/** A month without a charge: the price hint, with its base and discount only when it has a discount. */
+function hintedPrice(hint: PriceHint | null): MonthPrice {
+  return { amount: null, expected: hint?.amount ?? null, ...shownDiscount(hint?.discount ? hint : null) };
+}
+
+/**
+ * Payments taken offline and not sent yet: those without a charge, of this athlete and month and not voided, add to the
+ * paid sum (the ones of a charge are already in its paidKopecks); any of the month's charges or of the month marks it pending.
+ */
+function unsentOfMonth(settlements: Entity[], charges: Entity[], athleteId: unknown, period: string): { paid: number; pending: boolean } {
+  const chargeIds = new Set(charges.map(c => asText(c.id)));
+  const unsent = settlements.filter(s => s.pendingSync);
+  const ofMonth = (s: Entity) => blank(s.chargeId) && sameId(s.athleteId, athleteId) && periodOf(s.periodStart) === monthKey(period);
+  return {
+    paid: sum(unsent.filter(s => s.voided !== true && ofMonth(s)), 'amountKopecks'),
+    pending: unsent.some(s => chargeIds.has(asText(s.chargeId)) || ofMonth(s)),
+  };
+}
+
+function monthStatus(paid: number, target: number | null): MonthStatus {
+  if (paid <= 0) return 'unpaid';
+  return target !== null && paid >= target ? 'paid' : 'partial';
 }
 
 export const statusLabels: Record<MonthStatus, string> = { paid: 'Оплачено', partial: 'Частично', unpaid: 'Не оплачено' };
@@ -165,14 +219,22 @@ export type SettlementLine = { settlement: Entity; period: string; amount: numbe
 /** Cash / transfer receipts of the athlete, newest first (not yet sent ones on top), with who took the money. */
 export function athleteSettlements(collections: Collections, athleteId: unknown): SettlementLine[] {
   const charges = (collections.charges || []).filter(c => sameId(c.athleteId, athleteId));
-  return (collections.settlements || []).map(settlement => {
-    const charge = charges.find(c => sameId(c.id, settlement.chargeId));
-    if (!charge && !((settlement.chargeId == null || settlement.chargeId === '') && sameId(settlement.athleteId, athleteId))) return null;
-    return {
-      settlement, period: asText(charge?.periodStart || settlement.periodStart).slice(0, 10), amount: amountOf(settlement.amountKopecks),
-      method: asText(settlement.method), recordedBy: asText(settlement.recordedByName).trim(), createdAt: asText(settlement.createdAt),
-      voided: settlement.voided === true, pending: settlement.pendingSync === true, voidReason: asText(settlement.voidReason),
-    };
-  }).filter((line): line is SettlementLine => line !== null)
-    .sort((a, b) => Number(!b.createdAt) - Number(!a.createdAt) || b.createdAt.localeCompare(a.createdAt) || Number(b.settlement.id) - Number(a.settlement.id));
+  return (collections.settlements || []).map(settlement => settlementLine(settlement, charges, athleteId))
+    .filter((line): line is SettlementLine => line !== null)
+    .sort(newestFirst);
 }
+
+/** A receipt of one of the athlete's charges, or one without a charge taken for the athlete; null for anyone else's. */
+function settlementLine(settlement: Entity, charges: Entity[], athleteId: unknown): SettlementLine | null {
+  const charge = charges.find(c => sameId(c.id, settlement.chargeId));
+  if (!charge && !(blank(settlement.chargeId) && sameId(settlement.athleteId, athleteId))) return null;
+  return {
+    settlement, period: asText(charge?.periodStart || settlement.periodStart).slice(0, 10), amount: amountOf(settlement.amountKopecks),
+    method: asText(settlement.method), recordedBy: asText(settlement.recordedByName).trim(), createdAt: asText(settlement.createdAt),
+    voided: settlement.voided === true, pending: settlement.pendingSync === true, voidReason: asText(settlement.voidReason),
+  };
+}
+
+/** Not sent yet (no time) first, then the newest, then the higher id. */
+const newestFirst = (a: SettlementLine, b: SettlementLine) =>
+  Number(!b.createdAt) - Number(!a.createdAt) || b.createdAt.localeCompare(a.createdAt) || Number(b.settlement.id) - Number(a.settlement.id);

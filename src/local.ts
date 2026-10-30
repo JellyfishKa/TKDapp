@@ -130,13 +130,21 @@ export async function getMeta(key: string): Promise<string | null> {
   const row = await (await openLocal()).getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', key);
   return row?.value ?? null;
 }
-export async function putMeta(key: string, value: string): Promise<void> {
+/** One statement with fixed text parameters, written under the write lock. */
+async function writeStatement(sql: string, ...params: string[]): Promise<void> {
   const db = await openLocal();
-  await writeLocked(() => db.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', key, value));
+  await writeLocked(() => db.runAsync(sql, ...params));
+}
+/** The JSON `data` column of every row the query returns, in the query's order. */
+async function readDataRows<T>(sql: string): Promise<T[]> {
+  const rows = await (await openLocal()).getAllAsync<{ data: string }>(sql);
+  return rows.map(row => JSON.parse(row.data) as T);
+}
+export async function putMeta(key: string, value: string): Promise<void> {
+  await writeStatement('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', key, value);
 }
 export async function deleteMeta(key: string): Promise<void> {
-  const db = await openLocal();
-  await writeLocked(() => db.runAsync('DELETE FROM meta WHERE key = ?', key));
+  await writeStatement('DELETE FROM meta WHERE key = ?', key);
 }
 /**
  * 0.8.0 faster sync: per-collection fingerprints of the server's snapshot (meta 'fingerprints'). A fingerprint is kept
@@ -237,8 +245,7 @@ export async function enqueue(command: Command): Promise<void> {
   await writeLocked(() => db.runAsync('INSERT INTO outbox(id,data,created_at) VALUES(?,?,?)', command.id, JSON.stringify(command), new Date().toISOString()));
 }
 export async function readOutbox(): Promise<Command[]> {
-  const rows = await (await openLocal()).getAllAsync<{ data: string }>('SELECT data FROM outbox ORDER BY rowid');
-  return rows.map(row => JSON.parse(row.data) as Command);
+  return readDataRows<Command>('SELECT data FROM outbox ORDER BY rowid');
 }
 /**
  * 0.8.2: meta key marking an outbox command the server already applied; it stays in the outbox (and on screen) until
@@ -251,20 +258,17 @@ export async function readAppliedIds(): Promise<Set<string>> {
   return new Set(rows.map(row => row.key.slice(appliedMetaKey('').length)));
 }
 export async function removeOutbox(id: string): Promise<void> {
-  const db = await openLocal();
-  await writeLocked(() => db.runAsync('DELETE FROM outbox WHERE id = ?', id));
+  await writeStatement('DELETE FROM outbox WHERE id = ?', id);
 }
 export async function addConflict(conflict: Conflict): Promise<void> {
   const db = await openLocal();
   await writeLocked(() => db.runAsync('INSERT OR REPLACE INTO conflicts(id,data) VALUES(?,?)', conflict.id, JSON.stringify(conflict)));
 }
 export async function readConflicts(): Promise<Conflict[]> {
-  const rows = await (await openLocal()).getAllAsync<{ data: string }>('SELECT data FROM conflicts');
-  return rows.map(row => JSON.parse(row.data) as Conflict);
+  return readDataRows<Conflict>('SELECT data FROM conflicts');
 }
 export async function removeConflict(id: string): Promise<void> {
-  const db = await openLocal();
-  await writeLocked(() => db.runAsync('DELETE FROM conflicts WHERE id = ?', id));
+  await writeStatement('DELETE FROM conflicts WHERE id = ?', id);
 }
 export async function saveProfile(federation: Federation, staff: Staff, cursor: number | string): Promise<void> {
   const db = await openLocal();
