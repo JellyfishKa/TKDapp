@@ -112,19 +112,40 @@ export async function openLocal(): Promise<SQLite.SQLiteDatabase> {
   return opening;
 }
 async function openDatabase(): Promise<SQLite.SQLiteDatabase> {
-  // Web (dbPlatform.web.ts): no SQLCipher, so no key and no cipher check.
-  let key = encrypted ? await SecureStore.getItemAsync(KEY) : '';
-  if (encrypted && !key) {
-    key = Array.from(Crypto.getRandomBytes(32), byte => byte.toString(16).padStart(2, '0')).join('');
-    await SecureStore.setItemAsync(KEY, key);
-  }
+  const key = await loadOrCreateKey();
   const db = await SQLite.openDatabaseAsync('tkdapp.db');
-  await keyConnection(db, key || '');
-  const cipher = encrypted ? await db.getFirstAsync<{ cipher_version: string }>('PRAGMA cipher_version') : { cipher_version: 'none (web)' };
-  if (!cipher?.cipher_version) { await db.closeAsync(); throw new Error('SQLCipher недоступен. Установите Android-сборку приложения, а не Expo Go.'); }
-  await db.execAsync('PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS records (collection TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(collection,id)); CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, data TEXT NOT NULL, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS conflicts (id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
+  await keyConnection(db, key);
+  await requireCipher(db);
+  await createSchema(db);
   database = db;
   return db;
+}
+/** Reads or generates the SQLCipher key; returns '' on web (no encryption). */
+async function loadOrCreateKey(): Promise<string> {
+  return encrypted ? await resolveKey() : '';
+}
+/** Returns the stored key, or generates, stores and returns a new one. */
+async function resolveKey(): Promise<string> {
+  const stored = await SecureStore.getItemAsync(KEY);
+  if (stored) return stored;
+  return generateAndSaveKey();
+}
+async function generateAndSaveKey(): Promise<string> {
+  const key = Array.from(Crypto.getRandomBytes(32), byte => byte.toString(16).padStart(2, '0')).join('');
+  await SecureStore.setItemAsync(KEY, key);
+  return key;
+}
+/** Checks that SQLCipher is available (native only); throws a user-facing error if not. */
+async function requireCipher(db: SQLite.SQLiteDatabase): Promise<void> {
+  if (encrypted) await assertCipherVersion(db);
+}
+async function assertCipherVersion(db: SQLite.SQLiteDatabase): Promise<void> {
+  const cipher = await db.getFirstAsync<{ cipher_version: string }>('PRAGMA cipher_version');
+  if (!cipher?.cipher_version) { await db.closeAsync(); throw new Error('SQLCipher недоступен. Установите Android-сборку приложения, а не Expo Go.'); }
+}
+/** Creates the app tables if they do not exist yet (idempotent). */
+async function createSchema(db: SQLite.SQLiteDatabase): Promise<void> {
+  await db.execAsync('PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS records (collection TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(collection,id)); CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, data TEXT NOT NULL, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS conflicts (id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
 }
 export async function getMeta(key: string): Promise<string | null> {
   const row = await (await openLocal()).getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', key);
@@ -185,29 +206,50 @@ async function writeCollections(collections: Collections, replace: boolean, fing
 async function writeRecords(tx: SQLite.SQLiteDatabase, collections: Collections, replace: boolean, fingerprints?: Record<string, string>): Promise<void> {
   await tx.execAsync('BEGIN IMMEDIATE');
   try {
-    for (const name of COLLECTION_NAMES) {
-      const rows = collections[name];
-      if (!rows) continue;
-      if (replace) await tx.runAsync('DELETE FROM records WHERE collection = ?', name);
-      for (const raw of rows) {
-        const row = normalizeRow(name, raw);
-        await tx.runAsync('INSERT OR REPLACE INTO records(collection,id,data) VALUES(?,?,?)', name, String(row.id), JSON.stringify(row));
-      }
-    }
-    // Same transaction as the rows: a fingerprint never outlives the copy it describes.
-    const current = parseFingerprints((await tx.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', FINGERPRINTS_KEY))?.value);
-    const next: Fingerprints = { ...current };
-    for (const name of COLLECTION_NAMES) {
-      if (!collections[name]) continue;
-      const hash = replace ? fingerprints?.[name] : undefined;
-      if (typeof hash === 'string' && FINGERPRINT.test(hash)) next[name] = hash; else delete next[name];
-    }
-    if (JSON.stringify(next) !== JSON.stringify(current)) await tx.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', FINGERPRINTS_KEY, JSON.stringify(next));
+    await insertRows(tx, collections, replace);
+    await updateFingerprints(tx, collections, replace, fingerprints);
     await tx.execAsync('COMMIT');
   } catch (error) {
-    try { await tx.execAsync('ROLLBACK'); } catch { /* Preserve the failing write. */ }
+    await safeRollback(tx);
     throw error;
   }
+}
+/** Rolls back the transaction, swallowing any error from the ROLLBACK itself. */
+async function safeRollback(tx: SQLite.SQLiteDatabase): Promise<void> {
+  try { await tx.execAsync('ROLLBACK'); } catch { /* Preserve the failing write. */ }
+}
+/** Inserts or replaces rows for every collection present in `collections`. */
+async function insertRows(tx: SQLite.SQLiteDatabase, collections: Collections, replace: boolean): Promise<void> {
+  for (const name of COLLECTION_NAMES) {
+    const rows = collections[name];
+    if (rows) await writeCollectionRows(tx, name, rows, replace);
+  }
+}
+async function writeCollectionRows(tx: SQLite.SQLiteDatabase, name: CollectionName, rows: Entity[], replace: boolean): Promise<void> {
+  if (replace) await tx.runAsync('DELETE FROM records WHERE collection = ?', name);
+  for (const raw of rows) {
+    const row = normalizeRow(name, raw);
+    await tx.runAsync('INSERT OR REPLACE INTO records(collection,id,data) VALUES(?,?,?)', name, String(row.id), JSON.stringify(row));
+  }
+}
+/**
+ * Updates per-collection fingerprints in the same transaction as the rows: a fingerprint never outlives the copy
+ * it describes (0.8.0).
+ */
+async function updateFingerprints(tx: SQLite.SQLiteDatabase, collections: Collections, replace: boolean, fingerprints: Record<string, string> | undefined): Promise<void> {
+  const metaRow = await tx.getFirstAsync<{ value: string }>('SELECT value FROM meta WHERE key = ?', FINGERPRINTS_KEY);
+  const current = parseFingerprints(metaRow?.value);
+  const next = nextFingerprints(current, collections, replace, fingerprints);
+  if (JSON.stringify(next) !== JSON.stringify(current)) await tx.runAsync('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', FINGERPRINTS_KEY, JSON.stringify(next));
+}
+function nextFingerprints(current: Fingerprints, collections: Collections, replace: boolean, fingerprints: Record<string, string> | undefined): Fingerprints {
+  const next: Fingerprints = { ...current };
+  for (const name of COLLECTION_NAMES) {
+    if (!collections[name]) continue;
+    const hash = replace ? fingerprints?.[name] : undefined;
+    if (typeof hash === 'string' && FINGERPRINT.test(hash)) next[name] = hash; else delete next[name];
+  }
+  return next;
 }
 export function normalizeRow(name: CollectionName, raw: Entity): Entity {
   const row: Entity = { ...raw };
