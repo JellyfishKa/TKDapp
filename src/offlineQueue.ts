@@ -7,6 +7,7 @@ import { projectEventArchive } from './events/eventArchive';
 import { projectCategoryCommand } from './events/categoryRules';
 import { projectLessonUpdate } from './schedule/lessonEdit';
 import { projectReceiptCommand } from './receiptAssign';
+import { projectPriceCommand } from './prices/priceList';
 import { sameId, type Collections, type Command, type Entity, type Staff } from './types';
 
 export function localIdFor(commandId: string): string { return `local:${commandId}`; }
@@ -127,6 +128,9 @@ export function projectPending(collections: Collections, commands: Command[], lo
       if (Object.keys(changes).length) projected.events = (projected.events || []).map(event => sameId(event.id, eventId) ? { ...event, ...changes } : event);
     } else if (command.type === 'dayoff.create' || command.type === 'dayoff.update' || command.type === 'dayoff.archive') {
       Object.assign(projected, projectDayOff(projected, command, localIdFor(command.id), actor));
+    } else if (command.type.startsWith('priceItem.') || command.type.startsWith('clubPrice.')) {
+      // 0.8.11: the price list shows a new item, a club price or «не продаём» at once; the snapshot replaces it after sync.
+      Object.assign(projected, projectPriceCommand(projected, command, localIdFor(command.id)));
     } else if (command.type === 'athlete.update' || command.type === 'athlete.assignPoint') {
       const athleteId = command.payload.athleteId ?? command.entityId;
       const changes: Record<string, unknown> = command.type === 'athlete.assignPoint'
