@@ -6,7 +6,7 @@ import { isLocalId, parseWeightCategory } from './entryRules';
 import { canManageEvent } from './federationEvents';
 
 // Weight categories of a tournament (TKDsite migration 040): the масоги categories entries pick from, per sex and age.
-// Offline commands event.category.create {eventId, weightCategory, sex, ageFrom, ageTo} / event.category.update
+// Offline commands event.category.create {eventId, weightCategory, sex, ageFrom, ageTo, name?} / event.category.update
 // {categoryId, …} / event.category.delete {categoryId}; the server (services/events.js categoryCommand) has the same rules.
 
 export type CategoryForm = { weightCategory: string; sex: Sex | ''; ageFrom: string; ageTo: string };
@@ -73,7 +73,8 @@ const fields = (form: CategoryForm) => ({
   weightCategory: form.weightCategory.trim().replace(/\s+/g, ' '), sex: form.sex || null,
   ageFrom: form.ageFrom.trim() ? Number(form.ageFrom) : null, ageTo: form.ageTo.trim() ? Number(form.ageTo) : null,
 });
-function refusal(role: Role | string, event: Entity | undefined): string | null {
+/** Why this role may not change the tournament's categories now; null when it may. */
+export function categoryRefusal(role: Role | string, event: Entity | undefined): string | null {
   if (!event) return 'Турнир не найден.';
   if (isEventArchived(event)) return EVENT_ARCHIVED_TEXT;
   if (asText(event.type) !== 'competition') return 'Категории есть только у соревнований.';
@@ -83,7 +84,7 @@ function refusal(role: Role | string, event: Entity | undefined): string | null 
 }
 
 export function buildCategoryCreate(collections: Collections, event: Entity | undefined, form: CategoryForm, role: Role | string): CommandDraft {
-  const refused = refusal(role, event) || categoryProblem(form);
+  const refused = categoryRefusal(role, event) || categoryProblem(form);
   if (refused) return { ok: false, error: refused };
   const payload = fields(form);
   const same = eventCategories(collections, event!.id).some(row => {
@@ -94,13 +95,13 @@ export function buildCategoryCreate(collections: Collections, event: Entity | un
   return { ok: true, type: 'event.category.create', payload: { eventId: event!.id, ...payload } };
 }
 export function buildCategoryUpdate(category: Entity, event: Entity | undefined, form: CategoryForm, role: Role | string): CommandDraft {
-  const refused = refusal(role, event) || categoryProblem(form);
+  const refused = categoryRefusal(role, event) || categoryProblem(form);
   if (refused) return { ok: false, error: refused };
   if (isLocalId(category.id)) return { ok: false, error: 'Категория ещё не отправлена на сервер. Дождитесь отправки и повторите.' };
   return { ok: true, type: 'event.category.update', payload: { categoryId: category.id, ...fields(form) } };
 }
 export function buildCategoryDelete(category: Entity, event: Entity | undefined, role: Role | string): CommandDraft {
-  const refused = refusal(role, event);
+  const refused = categoryRefusal(role, event);
   if (refused) return { ok: false, error: refused };
   if (isLocalId(category.id)) return { ok: false, error: 'Категория ещё не отправлена на сервер. Дождитесь отправки и повторите.' };
   return { ok: true, type: 'event.category.delete', payload: { categoryId: category.id } };
@@ -114,8 +115,8 @@ export function projectCategoryCommand(collections: Collections, command: Comman
   const sex = sexValue(p.sex), ageFrom = ageValue(p.ageFrom), ageTo = ageValue(p.ageTo), weight = asText(p.weightCategory).trim();
   if (command.type === 'event.category.create') {
     if (p.eventId == null || !weight || rows.some(row => sameId(row.id, localId))) return rows;
-    return [...rows, { id: localId, eventId: p.eventId, discipline: 'sparring', name: categoryName(sex, ageFrom, ageTo, weight), weightCategory: weight,
-      sex, ageFrom, ageTo, pendingSync: true }];
+    return [...rows, { id: localId, eventId: p.eventId, discipline: 'sparring', name: asText(p.name).trim() || categoryName(sex, ageFrom, ageTo, weight),
+      weightCategory: weight, sex, ageFrom, ageTo, pendingSync: true }];
   }
   if (command.type !== 'event.category.update') return rows;
   return rows.map(row => {

@@ -85,4 +85,12 @@ describe('weight categories of a tournament', () => {
     expect(projected.eventCategories!.find(row => row.id === 1)).toMatchObject({ ageTo: 14, name: 'Юноши 12–14 лет -42 кг', weightCategory: '-42 кг' });
     expect(projected.eventCategories!.some(row => row.id === 4)).toBe(false);
   });
+  it('offline projection keeps the name sent with the create (as the server), else builds it', () => {
+    const projected = projectPending(base, [
+      { id: 'n1', type: 'event.category.create', payload: { eventId: 7, weightCategory: '-42 кг', sex: null, ageFrom: 12, ageTo: 13, name: ' Юноши 12-13 -42 ' } },
+      { id: 'n2', type: 'event.category.create', payload: { eventId: 7, weightCategory: '-48 кг', sex: null, ageFrom: 12, ageTo: 13, name: '  ' } },
+    ]);
+    expect(categoryTitle(projected.eventCategories!.find(row => row.id === 'local:n1')!)).toBe('Юноши 12-13 -42');
+    expect(categoryTitle(projected.eventCategories!.find(row => row.id === 'local:n2')!)).toBe('12–13 лет -48 кг');
+  });
 });
