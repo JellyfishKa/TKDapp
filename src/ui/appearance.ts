@@ -108,6 +108,14 @@ export function resolveTheme(appearance: Appearance, system: Scheme | null | und
   return { scheme, colors: palettes[scheme], ...(preset ? preset[scheme] : federationColours(scheme, federation)), textScale, type: textScale === 1 ? type : scaled(textScale) };
 }
 
+/**
+ * What the platform's own UI (Android dialogs of confirmAction, pull-to-refresh, menus) is told to draw in:
+ * the chosen theme, or the system's when the person keeps «Как в системе».
+ */
+export function nativeColorScheme(theme: ThemeChoice): Scheme | 'unspecified' {
+  return theme === 'system' ? 'unspecified' : theme;
+}
+
 const SCALED_KEYS = ['fontSize', 'lineHeight'];
 /** «Крупный» in a style sheet: font sizes and line heights times `factor` (the same sheet when the factor is 1). */
 export function scaleText<T extends Record<string, object>>(styles: T, factor: number): T {

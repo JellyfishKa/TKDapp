@@ -18,6 +18,12 @@ export function Icon({ name, color, size = 24, style }: Props) {
 const w = 2;
 const abs = (top: number, left: number, width: number, height: number, extra: ViewStyle = {}): ViewStyle => ({ position: 'absolute', top, left, width, height, ...extra });
 
+/** «settings» glyph: three slider lines (x 2…22) with a 7 dp knob; each line is drawn left and right of its knob. */
+const sliderRows = [[5, 15], [11, 6], [17, 12]].map(([top, knob]) => ({
+  top, knob,
+  segments: ([[2, knob - 2], [knob + 7, 22 - knob - 7]] as Array<[number, number]>).filter(([, width]) => width > 0),
+}));
+
 function person(c: string, x: number, headSize = 8, bodyWidth = 16) {
   return <>
     <View style={abs(2, x + (bodyWidth - headSize) / 2, headSize, headSize, { borderWidth: w, borderColor: c, borderRadius: headSize / 2 })} />
@@ -93,7 +99,11 @@ function glyph(name: IconName, c: string): React.ReactNode {
       <View style={abs(7, 14, w, 11, { backgroundColor: c })} />
     </>;
     case 'settings': return <>
-      {[[5, 15], [11, 6], [17, 12]].map(([top, knob]) => <React.Fragment key={top}><View style={abs(top, 2, 20, w, { backgroundColor: c })} /><View style={abs(top - 3, knob, 7, 8, { borderWidth: w, borderColor: c, borderRadius: 3, backgroundColor: '#FFFFFF' })} /></React.Fragment>)}
+      {/* The slider line stops at the hollow knob instead of running under a filled one: no fill colour, so it reads on light and dark tiles. */}
+      {sliderRows.map(row => <React.Fragment key={row.top}>
+        {row.segments.map(([left, width]) => <View key={left} style={abs(row.top, left, width, w, { backgroundColor: c })} />)}
+        <View style={abs(row.top - 3, row.knob, 7, 8, { borderWidth: w, borderColor: c, borderRadius: 3 })} />
+      </React.Fragment>)}
     </>;
     case 'palette': return <>
       <View style={abs(2, 2, 20, 20, { borderWidth: w, borderColor: c, borderRadius: 10 })} />

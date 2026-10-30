@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contrast, foregroundOn, readableAccent } from '../theme';
-import { DEFAULT_APPEARANCE, LARGE_TEXT_SCALE, palettes, parseAppearance, presets, resolveTheme, scaleText, Scheme } from './appearance';
+import { DEFAULT_APPEARANCE, LARGE_TEXT_SCALE, nativeColorScheme, palettes, parseAppearance, presets, resolveTheme, scaleText, Scheme } from './appearance';
 import { fallbackAccent, fallbackSecondary, type } from './tokens';
 
 const schemes: Scheme[] = ['light', 'dark'];
@@ -130,5 +130,14 @@ describe('parseAppearance (stored on the device)', () => {
     expect(parseAppearance('{oops')).toEqual(DEFAULT_APPEARANCE);
     expect(parseAppearance('"dark"')).toEqual(DEFAULT_APPEARANCE);
     expect(parseAppearance(JSON.stringify({ theme: 'night', color: 'pink', textSize: 'large' }))).toEqual({ ...DEFAULT_APPEARANCE, textSize: 'large' });
+  });
+});
+
+describe('native dialogs follow the chosen theme', () => {
+  it('«Тёмная» / «Светлая» are passed to the platform, «Как в системе» hands the choice back to the system', () => {
+    expect(nativeColorScheme('dark')).toBe('dark');
+    expect(nativeColorScheme('light')).toBe('light');
+    expect(nativeColorScheme('system')).toBe('unspecified');
+    expect(nativeColorScheme(DEFAULT_APPEARANCE.theme)).toBe('unspecified');
   });
 });

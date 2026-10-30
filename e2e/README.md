@@ -105,6 +105,13 @@ and website receipts (payment lines).
 | 8 | `08_payments_view` | «Оплаты»: discounted charge «3 500 ₽ · скидка 750 ₽ → 2 750 ₽», website receipt of the Ivanova family |
 | 9 | `09_accept_monthly_payment` | Coach A, card of Иванова Софья → «Принять оплату»: 2 750 ₽ prefilled (large family), cash, confirm; DB `monthlyPaid`: one receipt `recorded_by` = coach A, charge paid; reopening shows «Абонемент за … оплачен» (no second payment) |
 | 10 | `10_equipment_sale` | Coach A sells «Добок 140» to Иванов Артём, 3 500 ₽ cash; DB `equipmentSale`: charge `equipment` / source `sale`, no period, one receipt by coach A. Administrator (fresh app, same data) «Отменить продажу» with a reason → charge `cancelled`, receipt voided by the admin |
+| 11 | `11_dark_theme` | Coach A: «Оформление» → «Тёмная» (radio state), the sign-out confirm dialog opens and is cancelled, athlete card; relaunch + PIN → «Тёмная» is still chosen. Colours are not asserted: screenshots `dark_theme_*` in the run's `maestro/` folder are for review |
+
+### Dark theme by hand
+
+A flow cannot switch the system theme. With the emulator up: `adb shell cmd uimode night yes` (and `no` to undo), app theme
+«Как в системе»; then the other way round, system light and app «Тёмная». Check that native dialogs (e.g. «Выйти из аккаунта?»)
+match the app's theme, not the system's. Screenshots: `adb exec-out screencap -p > shot.png`.
 
 ### Next
 

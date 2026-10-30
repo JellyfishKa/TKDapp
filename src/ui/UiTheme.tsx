@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useMemo } from 'react';
-import { StyleSheet, useColorScheme } from 'react-native';
-import { Appearance, DEFAULT_APPEARANCE, FederationColours, ResolvedTheme, resolveTheme, scaleText } from './appearance';
+import React, { createContext, useContext, useEffect, useMemo } from 'react';
+import { Appearance as NativeAppearance, Platform, StyleSheet, useColorScheme } from 'react-native';
+import { Appearance, DEFAULT_APPEARANCE, FederationColours, nativeColorScheme, ResolvedTheme, resolveTheme, scaleText } from './appearance';
 
 /** What every screen draws with: the palette of the light or dark theme, the accent colours and the type scale. */
 export type UiTheme = ResolvedTheme;
@@ -24,6 +24,13 @@ export function useUiTheme(): UiTheme { return useContext(UiThemeContext); }
 
 /** The person's «Оформление» with the system scheme and the federation colours, kept as one object while they stay the same. */
 export function useResolvedTheme(appearance: Appearance, federation: FederationColours | null): UiTheme {
+  const choice = appearance.theme;
+  // Native dialogs (Alert of confirmAction) follow the app's theme, not only the system's: «Тёмная» on a light phone
+  // gave white dialogs over the dark app. «Как в системе» hands the choice back to the system ('unspecified').
+  // Web has no such setting (react-native-web's Appearance has no setColorScheme).
+  useEffect(() => {
+    if (Platform.OS !== 'web' && typeof NativeAppearance.setColorScheme === 'function') NativeAppearance.setColorScheme(nativeColorScheme(choice));
+  }, [choice]);
   const system = useColorScheme();
   const primary = federation?.primaryColor;
   const secondary = federation?.secondaryColor;

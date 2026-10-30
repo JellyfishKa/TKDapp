@@ -14,3 +14,4 @@ executionOrder:
     - payments_view
     - accept_monthly_payment
     - equipment_sale
+    - dark_theme

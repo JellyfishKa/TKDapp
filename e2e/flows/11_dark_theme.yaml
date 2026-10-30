@@ -1,0 +1,112 @@
+# 11. «Оформление» → «Тёмная» (coach A): the choice is applied at once, a native confirm dialog opens over the dark
+#     screens, and the choice survives a relaunch (stored per device, key tkdapp.appearance).
+#     Colours cannot be asserted by Maestro: the screenshots (takeScreenshot, in the run's maestro/ folder) are for review.
+#     System dark mode with «Как в системе» needs `adb shell cmd uimode night yes`, which a flow cannot run;
+#     check it by hand (see e2e/README.md, «Dark theme»).
+appId: ru.tkdapp.staff
+name: dark_theme
+tags: [appearance]
+env:
+  EMAIL: ${E2E_COACH_A_EMAIL}
+  PASSWORD: ${E2E_COACH_A_PASSWORD}
+---
+- runFlow: subflows/login.yaml
+- tapOn:
+    id: nav-more
+- scrollUntilVisible:
+    element:
+      id: more-account
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: more-account
+- scrollUntilVisible:
+    element:
+      id: account-appearance
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: account-appearance
+- extendedWaitUntil:
+    visible:
+      id: appearance-theme-system
+      checked: true
+    timeout: 10000
+- tapOn:
+    id: appearance-theme-dark
+- assertVisible:
+    id: appearance-theme-dark
+    checked: true
+- assertVisible:
+    id: appearance-theme-system
+    checked: false
+- takeScreenshot: dark_theme_appearance
+- back
+# A native dialog (confirmAction → Android AlertDialog) follows the app's theme, not only the system's.
+- scrollUntilVisible:
+    element:
+      id: account-logout
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: account-logout
+- extendedWaitUntil:
+    visible: "Выйти из аккаунта\\?"
+    timeout: 10000
+- takeScreenshot: dark_theme_confirm_dialog
+- tapOn: "ОТМЕНА|Отмена"
+- assertNotVisible: "Выйти из аккаунта\\?"
+# The athlete card and «Сегодня» in the dark theme (for review).
+- back
+- tapOn:
+    id: nav-athletes
+- scrollUntilVisible:
+    element:
+      id: "athlete-row-.*"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "athlete-row-.*"
+- extendedWaitUntil:
+    visible: "Карточка спортсмена"
+    timeout: 10000
+- takeScreenshot: dark_theme_athlete_card
+# Relaunch: the PIN screen and the app come back dark; «Оформление» still shows «Тёмная».
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Введите PIN"
+    timeout: 60000
+- takeScreenshot: dark_theme_pin
+- tapOn:
+    id: pin-input
+    waitToSettleTimeoutMs: 300
+- inputText: ${E2E_PIN}
+- hideKeyboard
+- tapOn:
+    id: pin-submit
+- extendedWaitUntil:
+    visible: "Занятия сегодня.*"
+    timeout: 30000
+- takeScreenshot: dark_theme_today
+- tapOn:
+    id: nav-more
+- scrollUntilVisible:
+    element:
+      id: more-account
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: more-account
+- scrollUntilVisible:
+    element:
+      id: account-appearance
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: account-appearance
+- extendedWaitUntil:
+    visible:
+      id: appearance-theme-dark
+      checked: true
+    timeout: 10000
