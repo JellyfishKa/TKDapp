@@ -9,7 +9,8 @@ import { isLocalId } from './entryRules';
 // here such a category is counted as «уже были» and not sent (the offline projection counts a queued copy too).
 
 export type SkippedCategory = { title: string; reason: string };
-export type CopyPlan = { ok: true; drafts: CommandDraft[]; existing: number; skipped: SkippedCategory[] } | { ok: false; error: string };
+const OTHER_DISCIPLINE = 'не масоги';
+export type CopyPlan ={ ok: true; drafts: CommandDraft[]; existing: number; skipped: SkippedCategory[] } | { ok: false; error: string };
 
 const UNIT = '(?:\\s*(?:лет|года|год))?';
 const AGE_PATTERNS: Array<[RegExp, (a: number, b: number) => [number | null, number | null]]> = [
@@ -56,7 +57,7 @@ const idOrder = (row: Entity) => Number.isFinite(Number(row.id)) ? Number(row.id
 /**
  * The commands that copy the source's масоги categories into `target`. Ages come from the row's columns when it has
  * any (app rows), otherwise from its free text (website rows). Rows that cannot become a category are listed in
- * `skipped`; those the target already has (also queued ones) are counted in `existing`.
+ * `skipped`; the categories the target already has (also queued ones) are counted once each in `existing`.
  */
 export function planCategoryCopy(collections: Collections, sourceEventId: unknown, target: Entity | undefined, role: Role | string): CopyPlan {
   const refused = categoryRefusal(role, target);
@@ -67,25 +68,29 @@ export function planCategoryCopy(collections: Collections, sourceEventId: unknow
     const form = categoryFormOf(row);
     return keyOf(form.weightCategory, form.sex, form.ageFrom, form.ageTo);
   }));
-  const copied = new Set<string>();
+  // Every category once: the first row of a key is sent or counted as «уже были», the next ones are duplicates.
+  const seen = new Set<string>();
   const drafts: CommandDraft[] = []; const skipped: SkippedCategory[] = []; let existing = 0;
   const rows = (collections.eventCategories || []).filter(row => sameId(eventIdOf(row), sourceEventId)).sort((a, b) => idOrder(a) - idOrder(b));
   for (const row of rows) {
     const skip = (reason: string) => skipped.push({ title: categoryTitle(row), reason });
     const form = categoryFormOf(row);
     const weight = form.weightCategory.replace(/\s+/g, ' ');
-    if (asText(row.discipline || 'sparring') !== 'sparring') { skip('не масоги'); continue; }
+    if (asText(row.discipline || 'sparring') !== 'sparring') { skip(OTHER_DISCIPLINE); continue; }
     if (!weight) { skip('нет весовой категории'); continue; }
     if (weight.length > 32) { skip('слишком длинная весовая категория'); continue; }
     const ageText = field(row, 'ageCategory');
-    const ages = form.sex || form.ageFrom || form.ageTo
+    const structured = !!(form.sex || form.ageFrom || form.ageTo);
+    const ages = structured
       ? { ageFrom: form.ageFrom ? Number(form.ageFrom) : null, ageTo: form.ageTo ? Number(form.ageTo) : null } : parseAgeText(ageText);
     if (!ages) { skip(`возраст не распознан: «${ageText}»`); continue; }
     const key = keyOf(weight, form.sex, asText(ages.ageFrom), asText(ages.ageTo));
+    if (seen.has(key)) { skip('повторяет другую категорию'); continue; }
+    seen.add(key);
     if (present.has(key)) { existing += 1; continue; }
-    if (copied.has(key)) { skip('повторяет другую категорию'); continue; }
-    copied.add(key);
-    const name = asText(row.name).trim();
+    // The name of an app row matches its columns. A website row has no sex column, so its «Юноши…» may not match
+    // what is copied — the server names such a category from the fields.
+    const name = structured ? asText(row.name).trim() : '';
     drafts.push({ ok: true, type: 'event.category.create', payload: {
       eventId: target!.id, weightCategory: weight, sex: form.sex || null, ageFrom: ages.ageFrom, ageTo: ages.ageTo,
       ...(name.length >= 1 && name.length <= 255 ? { name } : {}),
@@ -94,7 +99,17 @@ export function planCategoryCopy(collections: Collections, sourceEventId: unknow
   return { ok: true, drafts, existing, skipped };
 }
 
-/** «Добавлено: 2. Уже были: 1. Пропущено: 3.» */
-export function copySummary(plan: { drafts: unknown[]; existing: number; skipped: SkippedCategory[] }): string {
-  return `Добавлено: ${plan.drafts.length}. Уже были: ${plan.existing}. Пропущено: ${plan.skipped.length}.`;
+/** Before copying (the question) «Будет добавлено: 2. Уже есть: 1. Пропущено: 3.»; after it «Добавлено: 2. Уже были: 1. Пропущено: 3.» */
+export function copySummary(plan: { drafts: unknown[]; existing: number; skipped: SkippedCategory[] }, when: 'planned' | 'done' = 'done'): string {
+  const [added, existing] = when === 'planned' ? ['Будет добавлено', 'Уже есть'] : ['Добавлено', 'Уже были'];
+  return `${added}: ${plan.drafts.length}. ${existing}: ${plan.existing}. Пропущено: ${plan.skipped.length}.`;
+}
+
+/** The skipped rows for the user: «Юниоры -60» — возраст не распознан: «юниоры», one per line; туль and the like in one last line. */
+export function skippedLines(skipped: SkippedCategory[]): string {
+  const others = skipped.filter(row => row.reason === OTHER_DISCIPLINE).length;
+  return [
+    ...skipped.filter(row => row.reason !== OTHER_DISCIPLINE).map(row => `«${row.title}» — ${row.reason}`),
+    ...(others ? [`Других дисциплин (не масоги): ${others}`] : []),
+  ].join('\n');
 }

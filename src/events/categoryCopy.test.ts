@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CommandDraft } from '../athletes/athleteForm';
 import { projectPending } from '../offlineQueue';
 import type { Collections, Command } from '../types';
-import { copySources, copySummary, parseAgeText, planCategoryCopy } from './categoryCopy';
+import { copySources, copySummary, parseAgeText, planCategoryCopy, skippedLines } from './categoryCopy';
 
 // Copying the weight categories of another competition (0.8.11). Demo data only.
 const event7 = { id: 7, type: 'competition', clubId: null, title: 'Первенство области', startsOn: '2026-11-01' };
@@ -58,8 +58,9 @@ describe('copying weight categories from another competition', () => {
   });
   it('website rows: ages from the text, sex empty, unreadable / other discipline / duplicate rows listed', () => {
     const plan = planCategoryCopy(c, 1, event7, 'federation_admin');
+    // No name: «Юноши…» of a website row (no sex column) may contradict the copied fields; the server names it.
     expect(payloads(plan)).toEqual([
-      { eventId: 7, weightCategory: '-42 кг', sex: null, ageFrom: 12, ageTo: 13, name: 'Юноши 12-13 -42' }]);
+      { eventId: 7, weightCategory: '-42 кг', sex: null, ageFrom: 12, ageTo: 13 }]);
     expect(plan.ok && plan.skipped).toEqual([
       { title: 'Юниоры -60', reason: 'возраст не распознан: «юниоры»' },
       { title: 'Туль 1 дан', reason: 'не масоги' },
@@ -84,7 +85,15 @@ describe('copying weight categories from another competition', () => {
       { title: 'Длинная', reason: 'слишком длинная весовая категория' },
       { title: 'Год рождения', reason: 'возраст не распознан: «2012–2013 г.р.»' }]);
   });
-  it('app rows: those the tournament has are counted, not sent', () => {
+  it('website rows of both sexes with the same text become one category, not one named «Юноши…»', () => {
+    const both: Collections = { ...c, events: [...c.events!, { id: 6, type: 'competition', startsOn: '2024-02-01' }], eventCategories: [...c.eventCategories!,
+      { id: 61, eventId: 6, discipline: 'sparring', name: 'Юноши 12-13 лет -42 кг', ageCategory: '12-13 лет', weightCategory: '-42 кг' },
+      { id: 62, eventId: 6, discipline: 'sparring', name: 'Девушки 12-13 лет -42 кг', ageCategory: '12-13 лет', weightCategory: '-42 кг' }] };
+    const plan = planCategoryCopy(both, 6, event7, 'federation_admin');
+    expect(payloads(plan)).toEqual([{ eventId: 7, weightCategory: '-42 кг', sex: null, ageFrom: 12, ageTo: 13 }]);
+    expect(plan.ok && plan.skipped).toEqual([{ title: 'Девушки 12-13 лет -42 кг', reason: 'повторяет другую категорию' }]);
+  });
+  it('app rows: those the tournament has are counted, not sent; the others keep their name', () => {
     const plan = planCategoryCopy(c, 2, event7, 'federation_admin');
     expect(payloads(plan)).toEqual([
       { eventId: 7, weightCategory: '-42 кг', sex: 'f', ageFrom: 12, ageTo: 13, name: 'Девушки 12–13 лет -42 кг' },
@@ -98,8 +107,9 @@ describe('copying weight categories from another competition', () => {
       const queued = projectPending(c, commandsOf(first));
       const again = planCategoryCopy(queued, source, event7, 'federation_admin');
       expect(again).toMatchObject({ ok: true, drafts: [] });
-      // Event 1: «Юноши 12-13 -42» and its duplicate «Дубль» are both the queued category now.
-      expect(again.ok && again.existing).toBe(source === 2 ? 3 : 2);
+      // Event 1: «Юноши 12-13 -42» and its duplicate «Дубль» are one queued category — counted once, «Дубль» stays a duplicate.
+      expect(again.ok && again.existing).toBe(source === 2 ? 3 : 1);
+      expect(again.ok && again.skipped).toEqual(first.ok && first.skipped);
     }
   });
   it('refusals: a leader on a federation tournament; the same tournament as the source', () => {
@@ -107,8 +117,17 @@ describe('copying weight categories from another competition', () => {
     expect(planCategoryCopy(c, 7, event7, 'federation_admin')).toEqual({ ok: false, error: 'Выберите другой турнир.' });
     expect(planCategoryCopy(c, 2, undefined, 'federation_admin')).toEqual({ ok: false, error: 'Турнир не найден.' });
   });
-  it('summary text', () => {
+  it('summary text: in the question before copying and in the notice after', () => {
     const a = { title: 'a', reason: 'не масоги' };
     expect(copySummary({ drafts: [1], existing: 0, skipped: [a, a, a] })).toBe('Добавлено: 1. Уже были: 0. Пропущено: 3.');
+    expect(copySummary({ drafts: [1, 2], existing: 1, skipped: [a] }, 'planned')).toBe('Будет добавлено: 2. Уже есть: 1. Пропущено: 1.');
+  });
+  it('skipped list: other disciplines in one line, other reasons row by row', () => {
+    const tul = (title: string) => ({ title, reason: 'не масоги' });
+    expect(skippedLines([tul('Туль 1 дан'), { title: 'Юниоры -60', reason: 'возраст не распознан: «юниоры»' }, tul('Туль 2 дан'), tul('Спецтехника'),
+      { title: 'Дубль', reason: 'повторяет другую категорию' }]))
+      .toBe('«Юниоры -60» — возраст не распознан: «юниоры»\n«Дубль» — повторяет другую категорию\nДругих дисциплин (не масоги): 3');
+    expect(skippedLines([tul('Туль')])).toBe('Других дисциплин (не масоги): 1');
+    expect(skippedLines([])).toBe('');
   });
 });

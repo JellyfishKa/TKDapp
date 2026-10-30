@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { OnCommand, useCommandRunner } from '../athletes/athleteUi';
 import { Collections, Entity, Role, asText, entityName } from '../types';
 import { Button, Chips, Field, makeStyles, Notice, Section, confirmAction, date, radius, touch, type } from '../ui';
-import { SkippedCategory, copySources, copySummary, planCategoryCopy } from './categoryCopy';
+import { SkippedCategory, copySources, copySummary, planCategoryCopy, skippedLines } from './categoryCopy';
 import {
   CategoryForm, EMPTY_CATEGORY, buildCategoryCreate, buildCategoryDelete, buildCategoryUpdate, canEditCategories, categoryFormOf, categoryProblem, categoryTitle, eventCategories,
 } from './categoryRules';
@@ -11,8 +11,6 @@ import {
 type Props = { event: Entity; collections: Collections; role: Role; accent: string; onCommand: OnCommand };
 type SexChoice = 'any' | 'm' | 'f';
 type CopyNotice = { title: string; skipped: SkippedCategory[]; added: boolean };
-/** «Юниоры -60» — возраст не распознан: «юниоры», one row per line. */
-const skippedLines = (skipped: SkippedCategory[]) => skipped.map(row => `«${row.title}» — ${row.reason}`).join('\n');
 
 /**
  * «Весовые категории турнира» on the tournament card: the масоги categories per sex and age that entries pick from
@@ -48,7 +46,7 @@ export function WeightCategoriesPanel({ event, collections, role, accent, onComm
     const plan = planCategoryCopy(collections, source.id, event, role);
     if (!plan.ok) { setError(plan.error); return; }
     if (!plan.drafts.length) { setCopying(false); setCopied({ title: 'Все категории этого турнира уже есть — ничего не добавлено.', skipped: plan.skipped, added: false }); return; }
-    const message = [copySummary(plan), skippedLines(plan.skipped)].filter(Boolean).join('\n');
+    const message = [copySummary(plan, 'planned'), skippedLines(plan.skipped)].filter(Boolean).join('\n');
     confirmAction('Скопировать категории?', message, 'Скопировать', () => void run(plan.drafts).then(done => {
       if (done) { setCopying(false); setCopied({ title: copySummary(plan), skipped: plan.skipped, added: true }); }
     }), false);
