@@ -68,6 +68,22 @@ describe('month status', () => {
 
   // tkdrm.ru, October 2026: the website gave a family discount (3 500 − 500) and wrote it on the payment line. The month
   // is paid in full, whatever our own family records say, and with or without a charge for the month.
+  // 0.8.10, as the server after the money review: a contract-tariff charge is the agreed price and is never reduced by
+  // the website discount; of several discounted lines the largest discount is the month's (a split part keeps less).
+  it('a contract charge keeps its agreed price; the largest website discount is the month discount', () => {
+    const data = base();
+    data.charges = [{ id: 40, athleteId: 4, kind: 'monthly_subscription', source: 'contract', status: 'open', periodStart: '2026-10-01', amountKopecks: 450000, paidKopecks: 0 }];
+    data.paymentReceipts = [{ id: 'line:30', athleteId: 4, serviceCode: 'monthly_subscription', periodStart: '2026-10-01', chargeId: null, baseKopecks: 350000, discountKopecks: 50000, totalKopecks: 300000 }];
+    expect(monthPayment(data, 4, '2026-10-01')).toMatchObject({ amount: 450000, paid: 300000, remaining: 150000, status: 'partial' });
+
+    data.charges = [];
+    data.paymentReceipts = [
+      { id: 'line:31', athleteId: 4, serviceCode: 'monthly_subscription', periodStart: '2026-10-01', chargeId: null, baseKopecks: 350000, discountKopecks: 50000, totalKopecks: 300000 },
+      { id: 'line:32', athleteId: 4, serviceCode: 'monthly_subscription', periodStart: '2026-10-01', chargeId: null, baseKopecks: 175000, discountKopecks: 25000, totalKopecks: 150000 },
+    ];
+    expect(monthPayment(data, 4, '2026-10-01')).toMatchObject({ expected: 300000, discount: 50000 });
+  });
+
   it('a website payment with the family discount pays the month in full', () => {
     const data = base();
     data.paymentReceipts = [{ id: 'line:24', athleteId: 4, serviceCode: 'monthly_subscription', periodStart: '2026-10-01', chargeId: null, baseKopecks: 350000, discountKopecks: 50000, totalKopecks: 300000 }];

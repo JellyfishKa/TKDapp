@@ -135,8 +135,11 @@ function earlierDiscount(collections: Collections, athleteId: unknown, base: num
  * price, even when our family records would not discount it. The latest such line; null when there is none.
  */
 export function websiteMonthDiscount(lines: Entity[], charges: Entity[]): { base: number; discount: number } | null {
-  if (charges.some(c => amountOf(c.discountKopecks) > 0)) return null;
-  const line = lines.filter(r => amountOf(r.discountKopecks) > 0 && amountOf(r.baseKopecks) > amountOf(r.discountKopecks)).at(-1);
+  // A charge with its own family discount, or a contract-tariff charge (the agreed price), is never reduced again.
+  if (charges.some(c => amountOf(c.discountKopecks) > 0 || (c.source != null && c.source !== 'site'))) return null;
+  // The largest discount of the month (a line split between children keeps only its part); the latest on a tie.
+  const line = lines.filter(r => amountOf(r.discountKopecks) > 0 && amountOf(r.baseKopecks) > amountOf(r.discountKopecks))
+    .reduce<Entity | undefined>((best, r) => !best || amountOf(r.discountKopecks) >= amountOf(best.discountKopecks) ? r : best, undefined);
   return line ? { base: amountOf(line.baseKopecks), discount: amountOf(line.discountKopecks) } : null;
 }
 
