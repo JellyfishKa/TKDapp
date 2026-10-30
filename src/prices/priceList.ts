@@ -20,7 +20,7 @@ export type PriceSection = { title: string; lines: PriceLine[] };
 export type SubscriptionLine = { key: string; title: string; hall: string | null; amountKopecks: number };
 /** A quick-pick chip of «Продажа экипировки»: `item` fills the item field, `amountKopecks` (when known) the amount. */
 export type SaleChoice = { value: string; label: string; item: string; amountKopecks: number | null };
-export type PriceItemForm ={ name: string; section: string; amount: string; note: string };
+export type PriceItemForm = {name: string; section: string; amount: string; note: string };
 export const EMPTY_PRICE_ITEM: PriceItemForm = { name: '', section: '', amount: '', note: '' };
 
 export const OTHER_SECTION = 'Прочее';

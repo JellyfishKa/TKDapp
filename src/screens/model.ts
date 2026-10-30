@@ -109,6 +109,8 @@ export function conflictSubject(collections: Collections, command: Command): str
     // 0.8.5: coach assignment and club leader removal name the person and the club.
     asText(p.staffName).trim(),
     named(find('clubs', p.clubId)),
+    // 0.8.11: priceItem.* / clubPrice.* name the item; a new one (or one gone from the snapshot) by its payload name.
+    named(find('priceItems', p.itemId)) || (command.type.startsWith('priceItem.') ? asText(p.name).trim() : ''),
     lesson ? `занятие ${dateTime(lesson.startsAt)}`.trim() : p.startsAt ? `занятие ${dateTime(p.startsAt)}`.trim() : '',
     named(find('groups', p.groupId ?? lesson?.groupId)),
     asText(p.title).trim() || named(find('events', p.eventId)),

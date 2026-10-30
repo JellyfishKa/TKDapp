@@ -48,6 +48,10 @@ export function PriceListScreen({ collections, role, accent, onCommand, onBack }
   const dropAmount = (item: Entity) => setAmounts(current => { const { [amountKey(item)]: _dropped, ...rest } = current; return rest; });
   const failure = (at: string) => runner.error && errorAt === at ? <Notice tone="error" title="Не получилось сохранить" detail={runner.error} /> : null;
 
+  // «Изменить» / «Готово»: unsaved drafts and their errors are dropped, so «Готово» never keeps (or later resends) them.
+  function toggleEditing() {
+    setEditing(!editing); setAdding(false); setForms({}); setAmounts({}); setErrorAt(''); runner.setError('');
+  }
   function remove(item: Entity) {
     confirmAction('Удалить позицию?', `«${entityName(item)}» исчезнет из прайса всех клубов.`, 'Удалить',
       () => void send(asText(item.id), [buildPriceItemDelete(role, item)], () => dropForm(asText(item.id))));
@@ -119,7 +123,7 @@ export function PriceListScreen({ collections, role, accent, onCommand, onBack }
   return <View>
     <ScreenHeader title="Прайс" purpose="Цены вашего клуба — чтобы точно ответить родителям" onBack={onBack}
       right={editable ? <Button testID="price-list-edit" title={editing ? 'Готово' : 'Изменить'} kind="outline" accent={accent}
-        onPress={() => { setEditing(!editing); setAdding(false); runner.setError(''); }} /> : null} />
+        onPress={toggleEditing} /> : null} />
 
     {view.showPicker ? <Chips label="Клуб" value={clubId} onChange={setPicked}
       items={view.clubs.map(club => ({ value: asText(club.id), label: entityName(club), testID: `price-club-${asText(club.id)}` }))} /> : null}

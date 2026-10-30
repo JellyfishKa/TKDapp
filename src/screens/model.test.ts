@@ -238,6 +238,13 @@ describe('0.8.5: «Требуют решения»', () => {
       .toBe('Иванов Иван · Абонемент, октябрь 2026 · 1 500 ₽');
     expect(conflictSubject(collections, { id: 'd', type: 'athlete.update', entityId: 3, payload: { fullName: 'Иванов Иван Петрович' } })).toBe('Иванов Иван Петрович');
     expect(conflictSubject(collections, { id: 'e', type: 'unknown', payload: {} })).toBe('');
+    // 0.8.11: price list changes name the item (from the snapshot, else from the payload) and the club.
+    const prices = { ...collections, clubs: [{ id: 2, name: 'Клуб Юг' }], priceItems: [{ id: 5, name: 'Добок 120 см', amountKopecks: 300000 }] };
+    expect(plain(conflictSubject(prices, { id: 'f', type: 'priceItem.update', payload: { itemId: 5, name: 'Добок 130 см', amountKopecks: 320000 } })))
+      .toBe('Добок 120 см · 3 200 ₽');
+    expect(conflictSubject(prices, { id: 'g', type: 'priceItem.create', payload: { name: 'Футы', section: null, amountKopecks: 0, note: null } })).toBe('Футы');
+    expect(conflictSubject(prices, { id: 'h', type: 'priceItem.delete', payload: { itemId: 5 } })).toBe('Добок 120 см');
+    expect(conflictSubject(prices, { id: 'i', type: 'clubPrice.clear', payload: { clubId: 2, itemId: 5 } })).toBe('Клуб Юг · Добок 120 см');
   });
   it('offers «Отправить ещё раз» only for a version conflict or a tariff limit', () => {
     const command = { id: 'x', type: 'athlete.update', payload: {} };
