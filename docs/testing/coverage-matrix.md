@@ -116,6 +116,12 @@
 | S4 | Тренер видит контакты/начисления/квитанции только активных; бывшие — по имени для истории | C | H | `mobile.test › coach snapshot exposes contacts, charges and receipts only for active members …`; `mobile.scope.test › SQL-scoped routes pass an empty scope for outsiders`; PG «Former member …» (4 проверки) | BU, PG | ✅ |
 | S5 | Код привязки VK для семьи бывшего ученика | C | M | `mobile.dates.bug.test.js › B2 …` | BU | ❌ BUG B2 |
 | S6 | Отчёт за период (`eventsReports.periodWorkbook`) у тренера включает бывших учеников (нет `gm.active`) | C | L | — | — | ❓ вопрос владельцу |
+| S7 | `priceItem.create`: только администратор федерации; название 2–120, раздел ≤ 60, примечание ≤ 200, цена — целые копейки 1…2147483647 (строка «3500» и 1,5 — отказ); позиция встаёт в конец, `priceItems` в журнале | A; C,L запрещено | M | `priceList.test › create …`, `› priceItemInput …`, `› only the administrator changes federation items …`; `mobile.scope.test › 0.8.11 … is rejected for an in-scope staff member` | BU | ✅ новое |
+| S8 | `priceItem.update`: нужна базовая версия (устаревшая — конфликт без записи); отсутствующие поля остаются прежними | A; C,L запрещено | M | `priceList.test › update …`, `› update with a stale base version is a conflict and writes nothing` | BU | ✅ новое |
+| S9 | `priceItem.delete`: позиция уходит вместе с ценами клубов (в журнале и `clubPrices`, прочитанные до DELETE); повтор — «применено» без записи | A; C,L запрещено | M | `priceList.test › delete removes the item and its club prices …` | BU | ✅ новое |
+| S10 | `priceItem.reorder`: порядок 1…n; пустой список, больше 500, повтор или неположительный id — «Некорректный порядок», неизвестная позиция — отказ; пишутся только сдвинувшиеся строки | A; C,L запрещено | M | `priceList.test › reorder …` | BU | ✅ новое |
+| S11 | `clubPrice.set`: руководитель своего клуба (или администратор) задаёт цену клуба или «не продаём» ровно одним из двух полей; чужой клуб, тренер, удалённая позиция, неизвестный клуб — отказ без записи; то же состояние повторно ничего не меняет | A,L; C запрещено | M | `priceList.test › clubPrice.set …` (4 теста); `mobile.scope.test › outsiders are refused …`, `› 0.8.11 control: an in-scope club leader sets and clears his club price` | BU | ✅ новое |
+| S12 | `clubPrice.clear`: строка удаляется, `clubPrices` в журнале; без строки — «применено», `removed: false`; чужой клуб и тренер — отказ без записи | A,L; C запрещено | M | `priceList.test › clubPrice.clear …` (2 теста) | BU | ✅ новое |
 
 ## 9. Аккаунт, PIN, синхронизация, совместимость (A, Y, O)
 
@@ -137,9 +143,9 @@
 | Риск | Сценариев | Покрыто | из них новое | GAP | Дефект | Прочее |
 |---|---|---|---|---|---|---|
 | H | 32 | 27 | 13 | 4 (R2b, R5 на PG, V6, Y1) | 1 (L4 = B1) | — |
-| M | 26 | 19 | 4 | 3 (T6b, G3b, R4b) | 2 (P5 = B1, S5 = B2) | O3 частично, A4 → E2E-7 |
+| M | 32 | 25 | 10 | 3 (T6b, G3b, R4b) | 2 (P5 = B1, S5 = B2) | O3 частично, A4 → E2E-7 |
 | L | 4 | 2 | 0 | 1 (T12) | — | S6 — вопрос владельцу |
-| Всего | 62 | 48 | 17 | 8 | 3 | 3 |
+| Всего | 68 | 54 | 23 | 8 | 3 | 3 |
 
 ## Найденные дефекты
 
