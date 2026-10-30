@@ -1,10 +1,11 @@
 import type { CommandDraft } from '../athletes/athleteForm';
 import { live } from '../archive';
-import { isLocalId } from '../events/entryRules';
+import { equipmentChips } from '../equipmentSales';
+import { athleteClubIds, isLocalId } from '../events/entryRules';
 import { ownClubIds } from '../events/federationEvents';
 import { parseRubles } from '../monthlyPayments';
 import { Collections, Command, Entity, Role, asText, entityName, sameId } from '../types';
-import { serviceLabels } from '../ui/format';
+import { moneyKopecks, serviceLabels } from '../ui/format';
 
 // 0.8.11 price list (TKDsite migration 041, services/priceList.js): the federation's items (`priceItems`) and each club's
 // own price or «не продаём» (`clubPrices`, id '<clubId>:<itemId>'). Information only — nothing here bills anyone.
@@ -17,7 +18,9 @@ export type PriceLine = { item: Entity; price: ResolvedPrice };
 export type PriceSection = { title: string; lines: PriceLine[] };
 /** A read-only subscription price of the club; `hall` is null when every hall of the club pays the same. */
 export type SubscriptionLine = { key: string; title: string; hall: string | null; amountKopecks: number };
-export type PriceItemForm = { name: string; section: string; amount: string; note: string };
+/** A quick-pick chip of «Продажа экипировки»: `item` fills the item field, `amountKopecks` (when known) the amount. */
+export type SaleChoice = { value: string; label: string; item: string; amountKopecks: number | null };
+export type PriceItemForm ={ name: string; section: string; amount: string; note: string };
 export const EMPTY_PRICE_ITEM: PriceItemForm = { name: '', section: '', amount: '', note: '' };
 
 export const OTHER_SECTION = 'Прочее';
@@ -74,6 +77,19 @@ export function priceSections(collections: Collections, clubId: string, options:
   }
   const titles = [...sections.keys()].filter(title => title !== OTHER_SECTION).concat(sections.has(OTHER_SECTION) ? [OTHER_SECTION] : []);
   return titles.map(title => ({ title, lines: sections.get(title)! })).filter(section => section.lines.length > 0);
+}
+
+/**
+ * Chips of the sale screen from the price list of the athlete's club (the first of athleteClubIds): the items it sells,
+ * in the order of the price list screen, each with the club's price. Without a club, or when it sells nothing, today's
+ * fixed chips without an amount. Information only: the sale itself (buildEquipmentSale) is unchanged.
+ */
+export function saleItemChoices(collections: Collections, athleteId: unknown): SaleChoice[] {
+  const clubId = athleteClubIds(collections, athleteId)[0];
+  const choices = clubId === undefined ? [] : priceSections(collections, clubId, { withHidden: false }).flatMap(section => section.lines)
+    .flatMap(({ item, price }): SaleChoice[] => price.source === 'notSold' ? []
+      : [{ value: `price:${asText(item.id)}`, label: `${entityName(item)} · ${moneyKopecks(price.amountKopecks)}`, item: entityName(item), amountKopecks: price.amountKopecks }]);
+  return choices.length ? choices : equipmentChips.map(label => ({ value: label, label, item: label, amountKopecks: null }));
 }
 
 const effectiveFrom = (price: Entity) => asText(price.effectiveFrom).slice(0, 10);

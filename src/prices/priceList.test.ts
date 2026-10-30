@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CommandDraft } from '../athletes/athleteForm';
+import { equipmentChips } from '../equipmentSales';
 import { projectPending } from '../offlineQueue';
 import type { Collections, Command, Entity } from '../types';
 import {
   EMPTY_PRICE_ITEM, OTHER_SECTION, buildClubPriceClear, buildClubPriceNotSold, buildClubPriceSet, buildPriceItemCreate, buildPriceItemDelete, buildPriceItemReorder,
-  buildPriceItemUpdate, canEditClubPrices, canEditPriceItems, priceClubs, priceItemProblem, priceSections, resolvePrice, subscriptionLines,
+  buildPriceItemUpdate, canEditClubPrices, canEditPriceItems, priceClubs, priceItemProblem, priceSections, resolvePrice, saleItemChoices, subscriptionLines,
 } from './priceList';
 
 // 0.8.11 price list (TKDsite migration 041, services/priceList.js). Demo data only.
@@ -21,6 +22,10 @@ const c: Collections = {
     { id: '3:5', clubId: 3, itemId: 5, amountKopecks: 420000, notSold: false, version: 1 },
     { id: '3:6', clubId: 3, itemId: 6, amountKopecks: null, notSold: true, version: 1 },
   ],
+  // Athlete 11 trains in group 70 of hall 30 (club 3); athlete 12 has no group and no hall.
+  athletes: [{ id: 11, name: 'Иванов Пётр' }, { id: 12, name: 'Петров Иван' }],
+  groups: [{ id: 70, name: 'Дети 7–10', pointId: 30 }],
+  memberships: [{ id: 1, athleteId: 11, groupId: 70, active: true }],
   prices: [
     { id: 1, code: 'monthly_subscription', amountKopecks: 300000, effectiveFrom: '2026-09-01', pointId: null },
     { id: 2, code: 'monthly_subscription', amountKopecks: 320000, effectiveFrom: '2026-09-01', pointId: 31 },
@@ -56,6 +61,30 @@ describe('price list', () => {
     // A section whose every item the club does not sell is not shown to coaches.
     const allHidden = { ...c, clubPrices: [...c.clubPrices!, { id: '3:7', clubId: 3, itemId: 7, amountKopecks: null, notSold: true }] };
     expect(ids(allHidden, '3').map(([title]) => title)).toEqual(['Форма и экипировка', 'Прочее']);
+  });
+
+  it('sale chips: the athlete\'s club items with the club price, «не продаём» left out', () => {
+    // athlete 11 in group 70 of hall 30 (club 3)
+    expect(saleItemChoices(c, 11).map(x => [x.value, x.item, x.amountKopecks]))
+      .toEqual([['price:5', 'Добок', 420000], ['price:7', 'Турнирный взнос', 150000], ['price:8', 'Аттестация на гуп', 100000]]);
+    expect(saleItemChoices(c, 11)[0].label).toBe('Добок · 4 200 ₽');
+  });
+
+  it('sale chips follow the price list order, «Прочее» last', () => {
+    const first = { ...c, priceItems: c.priceItems!.map(row => row.id === 8 ? { ...row, sortOrder: 0 } : row) };
+    expect(saleItemChoices(first, 11).map(x => x.value)).toEqual(['price:5', 'price:7', 'price:8']);
+    // Club 4 sells everything at the federation price.
+    const tiger = { ...c, memberships: [{ id: 2, athleteId: 12, groupId: 71, active: true }], groups: [...c.groups!, { id: 71, name: 'Тигрята', pointId: 40 }] };
+    expect(saleItemChoices(tiger, 12).map(x => [x.value, x.amountKopecks])).toEqual([['price:5', 350000], ['price:6', 250000], ['price:7', 150000], ['price:8', 100000]]);
+  });
+
+  it('no club, or nothing visible: today\'s fixed chips without an amount', () => {
+    const fixed = equipmentChips.map(l => ({ value: l, label: l, item: l, amountKopecks: null }));
+    expect(saleItemChoices(c, 12 /* no group, no hall */)).toEqual(fixed);
+    const hide = (itemId: number) => ({ id: `3:${itemId}`, clubId: 3, itemId, amountKopecks: null, notSold: true });
+    const allHidden = { ...c, clubPrices: [5, 6, 7, 8].map(hide) };
+    expect(saleItemChoices(allHidden, 11)[0]).toMatchObject({ item: 'Добок', amountKopecks: null });
+    expect(saleItemChoices(allHidden, 11)).toEqual(fixed);
   });
 
   it('clubs to pick: live ones by name', () => expect(priceClubs(c).map(x => x.id)).toEqual([3, 4]));

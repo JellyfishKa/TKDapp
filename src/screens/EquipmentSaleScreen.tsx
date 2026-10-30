@@ -1,10 +1,11 @@
 import React, { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { isFormerForCoach } from '../athletes/athleteStats';
-import { buildEquipmentSale, confirmEquipmentText, equipmentChips, ITEM_MAX } from '../equipmentSales';
+import { buildEquipmentSale, confirmEquipmentText, ITEM_MAX } from '../equipmentSales';
 import type { PaymentMethod } from '../monthlyPayments';
+import { saleItemChoices } from '../prices/priceList';
 import { asText, Collections, entityName, Role, sameId } from '../types';
-import { Button, Chips, confirmAction, Empty, Field, id, makeStyles, moneyKopecks, Notice, Row, ScreenHeader, space, type } from '../ui';
+import { Button, Chips, confirmAction, Empty, Field, id, kopecksToInput, makeStyles, moneyKopecks, Notice, Row, ScreenHeader, space, type } from '../ui';
 import type { AddCommand } from './shared';
 
 type Props = {
@@ -75,13 +76,21 @@ export function EquipmentSaleScreen({ athleteId, collections, role, add, onBack 
     } catch { /* add() has already told the person that saving failed. */ }
     finally { lock.current = false; setBusy(false); }
   }
-  const chip = equipmentChips.find(label => label === item.trim()) || '';
+  const choices = saleItemChoices(collections, athlete.id);
+  const chip = choices.find(choice => choice.item === item.trim())?.value || '';
+  function choose(value: string) {
+    const choice = choices.find(row => row.value === value);
+    if (!choice) return;
+    setItem(choice.item);
+    if (choice.amountKopecks !== null) setAmount(kopecksToInput(choice.amountKopecks));
+    setError(''); setDone('');
+  }
 
   return <View>
     <ScreenHeader title="Продажа экипировки" purpose={`${name}. Наличные или перевод.`} onBack={onBack} />
     {athleteId == null ? <Button title="Выбрать другого спортсмена" kind="quiet" onPress={() => { setPicked(undefined); setError(''); setDone(''); }} /> : null}
     {done ? <Notice tone="success" title="Продажа сохранена" detail={done} /> : null}
-    <Chips label="Быстрый выбор" items={equipmentChips.map(label => ({ value: label, label }))} value={chip} onChange={value => { setItem(value); setError(''); setDone(''); }} />
+    <Chips label="Быстрый выбор" items={choices.map(({ value, label }) => ({ value, label }))} value={chip} onChange={choose} />
     <Field label="Что продали" value={item} onChangeText={text => { setItem(text); setError(''); setDone(''); }} placeholder="Например: Добок 140" maxLength={ITEM_MAX}
       hint="Можно дописать размер или цвет." testID="equipment-item-input" />
     <Field label="Количество (необязательно)" value={quantity} onChangeText={setQuantity} keyboardType="number-pad" placeholder="1" maxLength={2} testID="equipment-quantity-input" />
