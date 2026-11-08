@@ -63,19 +63,26 @@ describe('price list', () => {
     expect(ids(allHidden, '3').map(([title]) => title)).toEqual(['Форма и экипировка', 'Прочее']);
   });
 
-  it('sale chips: the athlete\'s club items with the club price, «не продаём» left out', () => {
-    // athlete 11 in group 70 of hall 30 (club 3)
+  it('sale chips: the athlete\'s club items with the club price, «не продаём» and «Турниры» left out', () => {
+    // athlete 11 in group 70 of hall 30 (club 3); a tournament fee is marked in the entry's bill, not sold here
     expect(saleItemChoices(c, 11).map(x => [x.value, x.item, x.amountKopecks]))
-      .toEqual([['price:5', 'Добок', 420000], ['price:7', 'Турнирный взнос', 150000], ['price:8', 'Аттестация на гуп', 100000]]);
+      .toEqual([['price:5', 'Добок', 420000], ['price:8', 'Аттестация на гуп', 100000]]);
     expect(saleItemChoices(c, 11)[0].label).toBe('Добок · 4 200 ₽');
   });
 
   it('sale chips follow the price list order, «Прочее» last', () => {
     const first = { ...c, priceItems: c.priceItems!.map(row => row.id === 8 ? { ...row, sortOrder: 0 } : row) };
-    expect(saleItemChoices(first, 11).map(x => x.value)).toEqual(['price:5', 'price:7', 'price:8']);
+    expect(saleItemChoices(first, 11).map(x => x.value)).toEqual(['price:5', 'price:8']);
     // Club 4 sells everything at the federation price.
     const tiger = { ...c, memberships: [{ id: 2, athleteId: 12, groupId: 71, active: true }], groups: [...c.groups!, { id: 71, name: 'Тигрята', pointId: 40 }] };
-    expect(saleItemChoices(tiger, 12).map(x => [x.value, x.amountKopecks])).toEqual([['price:5', 350000], ['price:6', 250000], ['price:7', 150000], ['price:8', 100000]]);
+    expect(saleItemChoices(tiger, 12).map(x => [x.value, x.amountKopecks])).toEqual([['price:5', 350000], ['price:6', 250000], ['price:8', 100000]]);
+  });
+
+  it('sale chips: the «Турниры» section is left out whatever its case or spaces; only fees left → fixed chips', () => {
+    const spaced = { ...c, priceItems: c.priceItems!.map(row => row.id === 7 ? { ...row, section: '  турниры ' } : row) };
+    expect(saleItemChoices(spaced, 11).map(x => x.value)).toEqual(['price:5', 'price:8']);
+    const feesOnly = { ...c, priceItems: c.priceItems!.filter(row => row.id === 7) };
+    expect(saleItemChoices(feesOnly, 11)).toEqual(equipmentChips.map(l => ({ value: l, label: l, item: l, amountKopecks: null })));
   });
 
   it('no club, or nothing visible: today\'s fixed chips without an amount', () => {

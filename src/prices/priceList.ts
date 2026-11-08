@@ -79,14 +79,17 @@ export function priceSections(collections: Collections, clubId: string, options:
   return titles.map(title => ({ title, lines: sections.get(title)! })).filter(section => section.lines.length > 0);
 }
 
+/** Owner, 2026-11-08: a tournament fee is marked in the entry's bill, so «Турниры» is not offered on the sale screen. */
+const isTournamentSection = (title: string) => title.trim().toLocaleLowerCase('ru') === 'турниры';
 /**
- * Chips of the sale screen from the price list of the athlete's club (the first of athleteClubIds): the items it sells,
- * in the order of the price list screen, each with the club's price. Without a club, or when it sells nothing, today's
- * fixed chips without an amount. Information only: the sale itself (buildEquipmentSale) is unchanged.
+ * Chips of the sale screen from the price list of the athlete's club (the first of athleteClubIds): the items it sells
+ * outside «Турниры», in the order of the price list screen, each with the club's price. Without a club, or when nothing
+ * is left, today's fixed chips without an amount. Information only: the sale itself (buildEquipmentSale) is unchanged.
  */
 export function saleItemChoices(collections: Collections, athleteId: unknown): SaleChoice[] {
   const clubId = athleteClubIds(collections, athleteId)[0];
-  const choices = clubId === undefined ? [] : priceSections(collections, clubId, { withHidden: false }).flatMap(section => section.lines)
+  const choices = clubId === undefined ? [] : priceSections(collections, clubId, { withHidden: false })
+    .filter(section => !isTournamentSection(section.title)).flatMap(section => section.lines)
     .flatMap(({ item, price }): SaleChoice[] => price.source === 'notSold' ? []
       : [{ value: `price:${asText(item.id)}`, label: `${entityName(item)} · ${moneyKopecks(price.amountKopecks)}`, item: entityName(item), amountKopecks: price.amountKopecks }]);
   return choices.length ? choices : equipmentChips.map(label => ({ value: label, label, item: label, amountKopecks: null }));
