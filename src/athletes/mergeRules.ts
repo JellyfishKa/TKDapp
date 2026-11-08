@@ -11,7 +11,9 @@ export type MergeField = { key: string; label: string; kept: string; removed: st
 export type ChargeSide = { id: string; amountKopecks: number; paidKopecks: number; cancelled: boolean };
 /** The same charge on both records; `keep` is the server's preselection, `choose` = the person may change it. */
 export type ChargeCollision = { key: string; label: string; kept: ChargeSide; removed: ChargeSide; keep: Side; choose: boolean };
-export type EntryCollision = { key: string; label: string; kept: { id: string; status: string }; removed: { id: string; status: string }; keep: Side };
+/** One entry of a collision; results / disciplines are deleted with the entry that goes. */
+export type EntrySide = { id: string; status: string; results?: boolean; disciplines?: boolean };
+export type EntryCollision = { key: string; label: string; kept: EntrySide; removed: EntrySide; keep: Side };
 export type PaymentLine = { id: string; amountKopecks: number; label: string };
 export type DoublePayment = { key: string; label: string; kept: PaymentLine[]; removed: PaymentLine[];
   moveTargets: Array<{ chargeId: string; label: string }>;
@@ -34,6 +36,9 @@ export type MergeRequest = { keptId: string; removedId: string; versions: Record
 export type MergeResult = { status: 'merged'; keptId: string; mergeId: string } | { status: 'review'; mergeId: string };
 
 export const MERGE_OFFLINE = 'Объединение работает только при подключении к интернету. Подключитесь и откройте экран снова.';
+/** The merge was sent but no answer came in time: it may have gone through; the server answers a repeat as «объединено». */
+export const MERGE_NO_ANSWER = 'Нет ответа сервера. Проверьте, объединились ли записи, и повторите — повтор безопасен.';
+const TIMED_OUT = /timed? ?out|timeout/i;
 
 const sides = <T extends { key: string; keep: Side }>(rows: T[]): Record<string, Side> => Object.fromEntries(rows.map(row => [row.key, row.keep]));
 
@@ -77,10 +82,16 @@ export function mergeSummary(preview: MergePreview, { final = true }: { final?: 
 
 export function mergeOutcome(result: MergeResult): string {
   return result.status === 'merged' ? 'Записи объединены.'
-    : 'Оплата за один месяц есть на обеих записях. Объединение отправлено администратору федерации на проверку.';
+    : 'Оплата за один и тот же месяц или турнир есть на обеих записях. Объединение отправлено администратору федерации на проверку.';
 }
 
 export function mergeLoadProblem(error: unknown): { offline: boolean; message: string } {
   const { offline, message } = describeProblem(error, MERGE_OFFLINE);
   return { offline, message };
+}
+
+/** The line under the button after a failed send: a timeout is not «offline» — the merge may have gone through. */
+export function mergeSendProblem(error: unknown): string {
+  const { offline, message, technical } = describeProblem(error, MERGE_OFFLINE);
+  return offline && TIMED_OUT.test(technical) ? MERGE_NO_ANSWER : message;
 }

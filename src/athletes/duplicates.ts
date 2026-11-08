@@ -51,9 +51,17 @@ export function otherSide(pair: DuplicatePair, athleteId: unknown): { id: string
   return { id: pair.ids[index], name: pair.names[index], website: pair.website[index], club: pair.clubs[index] };
 }
 
-/** A pair under review is decided by the administrator only (the server refuses the others' dismissal). */
+/**
+ * «Это разные люди» hides the pair for everyone: the administrator, or who may merge it (not a leader who only sees
+ * another club's record); a pair under review only the administrator. The server checks the same.
+ */
+export function canDismissPair(pair: DuplicatePair, role: Role | string): boolean {
+  return role === 'federation_admin' || (pair.canMerge && !pair.review);
+}
+
 export function buildDuplicateDismiss(pair: DuplicatePair, role: Role | string): CommandDraft {
   if (pair.review && role !== 'federation_admin') return { ok: false, error: 'Объединение ждёт проверки администратора.' };
+  if (!canDismissPair(pair, role)) return { ok: false, error: '«Это разные люди» отмечает тот, кто может объединить эти записи, или администратор федерации.' };
   return { ok: true, type: 'athleteDuplicate.dismiss', payload: { athleteIds: [Number(pair.ids[0]), Number(pair.ids[1])] } };
 }
 

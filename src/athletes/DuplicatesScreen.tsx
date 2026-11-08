@@ -2,7 +2,7 @@ import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Collections, Role } from '../types';
 import { Empty, ScreenHeader } from '../ui';
-import { buildDuplicateDismiss, duplicatePairs, type DuplicatePair } from './duplicates';
+import { buildDuplicateDismiss, canDismissPair, duplicatePairs, type DuplicatePair } from './duplicates';
 import { pairLines } from './mergeView';
 import { Btn, OnCommand, confirmAction, useCommandRunner, useUi } from './athleteUi';
 
@@ -40,7 +40,7 @@ export function DuplicatesScreen({ collections, role, accent, onCommand, onOpenM
           {lines.review ? <Text style={ui.text}>{lines.review}</Text> : null}
           {reviewId ? <Btn testID={`duplicate-open-${pair.id}`} title="Проверить оплату" kind="primary" accent={accent} onPress={() => onOpenMerge(pair.id, reviewId)} />
             : pair.canMerge && !pair.review ? <Btn testID={`duplicate-open-${pair.id}`} title="Сравнить и объединить" kind="primary" accent={accent} onPress={() => onOpenMerge(pair.id)} /> : null}
-          {!pair.review || admin ? <Btn testID={`duplicate-dismiss-${pair.id}`} title="Это разные люди" accent={accent} disabled={busy} onPress={() => dismiss(pair)} /> : null}
+          {canDismissPair(pair, role) ? <Btn testID={`duplicate-dismiss-${pair.id}`} title="Это разные люди" accent={accent} disabled={busy} onPress={() => dismiss(pair)} /> : null}
         </View>;
       })}
     </ScrollView>

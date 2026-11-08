@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { initialChoices, initialResolutions, MERGE_OFFLINE, mergeLoadProblem, mergeOutcome, mergeRequest, mergeSummary, resolutionProblem } from './mergeRules';
+import { initialChoices, initialResolutions, MERGE_NO_ANSWER, MERGE_OFFLINE, mergeLoadProblem, mergeOutcome, mergeRequest, mergeSendProblem, mergeSummary, resolutionProblem } from './mergeRules';
 import { PREVIEW, PREVIEW2 } from './mergeFixtures';
 
 describe('merge rules (0.9.0)', () => {
@@ -27,10 +27,16 @@ describe('merge rules (0.9.0)', () => {
   it('confirm text and outcome', () => {
     expect(mergeSummary(PREVIEW)).toBe('Останется: Семенов Петр.\nБудет удалена: Семёнов Пётр Ильич (с сайта).\nПерейдёт: посещений 4, оплат 1, аттестаций 1, турниров 1.\nОтменить объединение будет нельзя.');
     expect(mergeOutcome({ status: 'merged', keptId: '12', mergeId: '77' })).toBe('Записи объединены.');
-    expect(mergeOutcome({ status: 'review', mergeId: '78' })).toBe('Оплата за один месяц есть на обеих записях. Объединение отправлено администратору федерации на проверку.');
+    expect(mergeOutcome({ status: 'review', mergeId: '78' })).toBe('Оплата за один и тот же месяц или турнир есть на обеих записях. Объединение отправлено администратору федерации на проверку.');
   });
   it('no connection → the online-only text; a server refusal → its own text', () => {
     expect(mergeLoadProblem(new TypeError('Network request failed'))).toEqual({ offline: true, message: MERGE_OFFLINE });
     expect(mergeLoadProblem(Object.assign(new Error('Нет доступа к спортсмену'), { status: 403 }))).toEqual({ offline: false, message: 'Нет доступа к спортсмену' });
+  });
+  it('sending: no answer in time may still have merged — check and repeat (the repeat is safe); no connection → the online-only text', () => {
+    expect(MERGE_NO_ANSWER).toBe('Нет ответа сервера. Проверьте, объединились ли записи, и повторите — повтор безопасен.');
+    expect(mergeSendProblem(new Error('Network request timed out'))).toBe(MERGE_NO_ANSWER);
+    expect(mergeSendProblem(new TypeError('Network request failed'))).toBe(MERGE_OFFLINE);
+    expect(mergeSendProblem(Object.assign(new Error('Данные изменились: откройте объединение заново'), { status: 409 }))).toBe('Данные изменились: откройте объединение заново');
   });
 });

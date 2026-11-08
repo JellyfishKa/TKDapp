@@ -1,14 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { fetchMergePreview, fetchMergeReview, resolveMergeReview, submitMerge } from '../api';
-import { describeProblem } from '../errors';
 import { callWithSession } from '../security/session';
 import { Notice, ScreenHeader } from '../ui';
 import {
-  initialChoices, initialResolutions, MERGE_OFFLINE, mergeLoadProblem, mergeRequest,
+  initialChoices, initialResolutions, mergeLoadProblem, mergeRequest, mergeSendProblem,
   type DoublePayment, type MergeChoices, type MergeField, type MergePreview, type MergeResult, type PaymentResolution, type Side,
 } from './mergeRules';
-import { absorbedLine, chargeSideLabel, fieldText, fieldValue, historyLine, mergeConfirm, mergeScreenView } from './mergeView';
+import { absorbedLine, chargeDecidedByPayment, chargeSideLabel, doubleSubject, entryLoss, entrySideLabel, fieldText, fieldValue, historyLine, mergeConfirm, mergeScreenView } from './mergeView';
 import { Btn, Chip, Section, confirmAction, useUi } from './athleteUi';
 
 export type AthleteMergeScreenProps = {
@@ -68,7 +67,7 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
         ? resolveMergeReview(base, token, mergeId, resolutions)
         : submitMerge(base, token, mergeRequest(current, choices, resolutions)));
       onDone(result);
-    } catch (error) { if (alive.current) setSendError(describeProblem(error, MERGE_OFFLINE).message); }
+    } catch (error) { if (alive.current) setSendError(mergeSendProblem(error)); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   function submit() {
@@ -96,7 +95,7 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
     const target = typeof resolution?.other === 'object' ? resolution.other.moveToChargeId : '';
     const absorbed = absorbedLine(double, covering);
     return <View key={double.key} style={ui.card}>
-      <Text style={ui.strong}>Какая оплата закрывает {double.label}</Text>
+      <Text style={ui.strong}>Какая оплата закрывает {doubleSubject(double.label)}</Text>
       <View style={ui.chips}>
         <Chip testID={`merge-cover-${double.key}-kept`} label={paymentText(double.kept)} detail="первая запись" selected={covering === 'kept'} accent={accent} onPress={() => resolve(double.key, { covering: 'kept' })} />
         <Chip testID={`merge-cover-${double.key}-removed`} label={paymentText(double.removed)} detail="вторая запись" selected={covering === 'removed'} accent={accent} onPress={() => resolve(double.key, { covering: 'removed' })} />
@@ -130,19 +129,22 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
           <Text style={ui.help}>{historyLine(preview.removed.history)}</Text>
         </View>
         {[...preview.fields, ...preview.familyFields].map(fieldRow)}
-        {preview.charges.length ? <Section title="Счета за один и тот же месяц">
+        {preview.charges.length ? <Section title="Счета за один и тот же месяц или турнир">
           {preview.charges.map(charge => {
             const cancelled = charge.kept.cancelled || charge.removed.cancelled;
             const keep = choices.charges[charge.key] || charge.keep;
+            // The administrator's «Какая оплата закрывает…» below decides which of these stays.
+            const byPayment = chargeDecidedByPayment(preview, charge);
             return <View key={charge.key} style={ui.row}>
               <Text style={ui.label}>{charge.label}</Text>
-              {charge.choose && editable && !cancelled ? <View style={ui.chips}>
+              {charge.choose && editable && !cancelled && !byPayment ? <View style={ui.chips}>
                 <Chip testID={`merge-charge-${charge.key}-kept`} label={chargeSideLabel(charge.kept)} detail="первая запись" selected={keep === 'kept'} accent={accent} onPress={() => pick('charges', charge.key, 'kept')} />
                 <Chip testID={`merge-charge-${charge.key}-removed`} label={chargeSideLabel(charge.removed)} detail="вторая запись" selected={keep === 'removed'} accent={accent} onPress={() => pick('charges', charge.key, 'removed')} />
               </View> : <>
                 <Text style={ui.text}>Первая запись: {chargeSideLabel(charge.kept)}</Text>
                 <Text style={ui.text}>Вторая запись: {chargeSideLabel(charge.removed)}</Text>
-                <Text style={ui.help}>Останется счёт {keep === 'removed' ? 'второй' : 'первой'} записи.</Text>
+                <Text style={ui.help}>{byPayment ? 'Какой счёт останется, решает выбор оплаты в разделе «Двойная оплата».'
+                  : `Останется счёт ${keep === 'removed' ? 'второй' : 'первой'} записи.`}</Text>
               </>}
             </View>;
           })}
@@ -150,12 +152,14 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
         {preview.entries.length ? <Section title="Заявки на один турнир">
           {preview.entries.map(entry => {
             const keep = choices.entries[entry.key] || entry.keep;
+            const loss = entryLoss(entry, keep);
             return <View key={entry.key} style={ui.row}>
               <Text style={ui.label}>{entry.label}</Text>
               {editable ? <View style={ui.chips}>
-                <Chip testID={`merge-entry-${entry.key}-kept`} label="Заявка первой записи" selected={keep === 'kept'} accent={accent} onPress={() => pick('entries', entry.key, 'kept')} />
-                <Chip testID={`merge-entry-${entry.key}-removed`} label="Заявка второй записи" selected={keep === 'removed'} accent={accent} onPress={() => pick('entries', entry.key, 'removed')} />
+                <Chip testID={`merge-entry-${entry.key}-kept`} label="Заявка первой записи" detail={entrySideLabel(entry.kept)} selected={keep === 'kept'} accent={accent} onPress={() => pick('entries', entry.key, 'kept')} />
+                <Chip testID={`merge-entry-${entry.key}-removed`} label="Заявка второй записи" detail={entrySideLabel(entry.removed)} selected={keep === 'removed'} accent={accent} onPress={() => pick('entries', entry.key, 'removed')} />
               </View> : <Text style={ui.text}>Останется заявка {keep === 'removed' ? 'второй' : 'первой'} записи</Text>}
+              {loss ? <Text style={ui.help}>{loss}</Text> : null}
             </View>;
           })}
         </Section> : null}
@@ -163,7 +167,7 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
           <Text style={ui.text}>Отметки на одних и тех же занятиях: {preview.attendanceBoth}. Останется «был», если он отмечен хотя бы в одной записи.</Text>
         </Section> : null}
         {!preview.sameFamily ? <Section title="Семья">
-          <Text style={ui.text}>Семья с сайта объединится с семьёй первой записи: договор, согласие на обработку данных, контакты родителей и привязка VK перейдут к ней.{preview.siblings > 0 ? ` Другие дети этой семьи: ${preview.siblings}.` : ''}</Text>
+          <Text style={ui.text}>Семья второй записи объединится с семьёй первой записи: договор, согласие на обработку данных, контакты родителей и привязка VK перейдут к ней.{preview.siblings > 0 ? ` Другие дети этой семьи: ${preview.siblings}.` : ''}</Text>
         </Section> : null}
         {view.paymentMode === 'resolve' ? <Section title="Двойная оплата">{preview.doublePayments.map(doublePayment)}</Section> : null}
       </> : null}

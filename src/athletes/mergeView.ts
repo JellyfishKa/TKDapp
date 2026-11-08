@@ -1,8 +1,8 @@
-import { formatKopecks, formatRuDate } from './athleteStats';
+import { entryStatusLabels, formatKopecks, formatRuDate } from './athleteStats';
 import { otherSide, type DuplicatePair } from './duplicates';
 import type { Route } from '../navigation';
 import type { Role } from '../types';
-import { mergeSummary, resolutionProblem, type ChargeSide, type DoublePayment, type MergeField, type MergeHistory, type MergePreview, type PaymentResolution, type Side } from './mergeRules';
+import { mergeSummary, resolutionProblem, type ChargeCollision, type ChargeSide, type DoublePayment, type EntryCollision, type EntrySide, type MergeField, type MergeHistory, type MergePreview, type PaymentResolution, type Side } from './mergeRules';
 
 // 0.9.0 what the «Возможные дубли» screens show: the row on «Спортсмены», the notice on the athlete card and the state of
 // the merge button. Pure; the server decides the merge and the money, these only word it.
@@ -57,6 +57,40 @@ export function absorbedLine(double: DoublePayment, covering: Side): string | nu
   return absorbed.length ? `Эта оплата закроет и счета другого зала за тот же месяц: ${absorbed.map(charge => charge.label).join(', ')}.` : null;
 }
 
+/**
+ * What a double payment pays for, in a sentence: the server's «Абонемент · ноябрь 2026» reads «абонемент за ноябрь 2026»
+ * («Какая оплата закрывает абонемент за ноябрь 2026»); a hall goes in brackets.
+ */
+export function doubleSubject(label: string): string {
+  const [what = '', period, ...rest] = label.split(' · ');
+  const subject = what.charAt(0).toLocaleLowerCase('ru-RU') + what.slice(1);
+  return [subject, period ? ` за ${period}` : '', rest.length ? ` (${rest.join(', ')})` : ''].join('');
+}
+
+/** An entry chip: its status, and what is deleted with it when it goes. */
+export function entrySideLabel(side: EntrySide): string {
+  const extra = side.results ? 'есть результаты' : side.disciplines ? 'выбраны дисциплины' : '';
+  return [entryStatusLabels[side.status] || side.status, extra].filter(Boolean).join(' · ');
+}
+
+/** The warning when the entry that goes has results or disciplines (they are deleted with it). */
+export function entryLoss(entry: EntryCollision, keep: Side): string | null {
+  const lost = keep === 'removed' ? entry.kept : entry.removed;
+  if (lost.results) return 'У удаляемой заявки есть результаты — они удалятся вместе с ней.';
+  if (lost.disciplines) return 'У удаляемой заявки выбраны дисциплины — они удалятся вместе с ней.';
+  return null;
+}
+
+/**
+ * The administrator merging at once decides a double payment («Какая оплата закрывает…»), and that decision picks the
+ * charge that stays: the charge's own chips would be overruled, so they are not shown. A coach still picks (the review keeps it).
+ */
+export function chargeDecidedByPayment(preview: MergePreview, charge: ChargeCollision): boolean {
+  if (!preview.canResolvePayments) return false;
+  return preview.doublePayments.some(double => double.key === charge.key
+    || (double.key.startsWith('month:') && charge.key.startsWith(`charge:monthly_subscription:${double.key.slice('month:'.length)}:`)));
+}
+
 /** One side of a charge collision; a cancelled charge has no choice. */
 export function chargeSideLabel(side: ChargeSide): string {
   if (side.cancelled) return 'отменён';
@@ -77,10 +111,10 @@ export function mergeScreenView(preview: MergePreview | null, state: { loading: 
   const waiting = Boolean(preview?.review) && !preview?.canResolvePayments;
   const problem = preview && paymentMode === 'resolve' ? resolutionProblem(preview, resolutions) : null;
   const canSubmit = !state.loading && !state.busy && !state.problem && Boolean(preview) && !problem && !waiting;
-  const months = (preview?.doublePayments || []).map(double => double.label).join(', ');
+  const subjects = (preview?.doublePayments || []).map(double => doubleSubject(double.label)).join(', ');
   const notice = state.problem ? state.problem.message
     : waiting ? WAITING
-    : paymentMode === 'review' ? `Оплата за ${months} есть на обеих записях. Объединение завершит администратор федерации после проверки.`
+    : paymentMode === 'review' ? `Оплата за ${subjects} есть на обеих записях. Объединение завершит администратор федерации после проверки.`
     : problem;
   return { canSubmit, submitLabel, paymentMode, notice };
 }

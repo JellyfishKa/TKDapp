@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDuplicateDismiss, duplicateCounts, duplicatePairs, otherSide, pairsOfAthlete } from './duplicates';
+import { buildDuplicateDismiss, canDismissPair, duplicateCounts, duplicatePairs, otherSide, pairsOfAthlete } from './duplicates';
 import { projectPending } from '../offlineQueue';
 import { commandLabel } from '../screens/model';
 import { c } from './mergeFixtures';
@@ -23,6 +23,13 @@ describe('duplicate pairs (0.9.0)', () => {
     expect(buildDuplicateDismiss(asPair('12:40'), 'coach')).toEqual({ ok: true, type: 'athleteDuplicate.dismiss', payload: { athleteIds: [12, 40] } });
     expect(buildDuplicateDismiss(asPair('15:44'), 'coach')).toEqual({ ok: false, error: 'Объединение ждёт проверки администратора.' });
     expect(buildDuplicateDismiss(asPair('15:44'), 'federation_admin')).toMatchObject({ ok: true });
+    // A pair the viewer may not merge (a leader who sees another club's record) is not his to hide for everyone.
+    const foreign = { ...asPair('12:40'), canMerge: false };
+    expect(buildDuplicateDismiss(foreign, 'club_leader')).toEqual({ ok: false, error: '«Это разные люди» отмечает тот, кто может объединить эти записи, или администратор федерации.' });
+    expect(canDismissPair(foreign, 'club_leader')).toBe(false);
+    expect(canDismissPair(foreign, 'federation_admin')).toBe(true);
+    expect(canDismissPair(asPair('12:40'), 'coach')).toBe(true);
+    expect(canDismissPair(asPair('15:44'), 'coach')).toBe(false);
     const projected = projectPending(c, [{ id: 'u1', type: 'athleteDuplicate.dismiss', payload: { athleteIds: [12, 40] } }]);
     expect(duplicatePairs(projected).map(p => p.id)).toEqual(['15:44']);
     expect(duplicatePairs(c).map(p => p.id)).toEqual(['15:44', '12:40']);

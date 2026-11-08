@@ -4,7 +4,7 @@ import { c, PREVIEW, PREVIEW2 } from './mergeFixtures';
 import { initialResolutions, MERGE_OFFLINE, mergeSummary } from './mergeRules';
 import { formatKopecks } from './athleteStats';
 import type { Route } from '../navigation';
-import { absorbedLine, cardNotice, chargeSideLabel, duplicatesRow, fieldText, fieldValue, historyLine, mergeConfirm, mergeScreenView, pairLines, stackAfterMerge } from './mergeView';
+import { absorbedLine, cardNotice, chargeDecidedByPayment, chargeSideLabel, doubleSubject, duplicatesRow, entryLoss, entrySideLabel, fieldText, fieldValue, historyLine, mergeConfirm, mergeScreenView, pairLines, stackAfterMerge } from './mergeView';
 
 // The fixture `pair(id)` is the raw snapshot row; the view takes the parsed DuplicatePair of the same id.
 const pair = (id: string): DuplicatePair => {
@@ -44,7 +44,33 @@ describe('merge view (0.9.0)', () => {
   });
   it('review mode explains who finishes the merge', () => {
     expect(mergeScreenView({ ...PREVIEW2, canResolvePayments: false }, READY, {}).notice)
-      .toBe('Оплата за Абонемент · октябрь 2026 есть на обеих записях. Объединение завершит администратор федерации после проверки.');
+      .toBe('Оплата за абонемент за октябрь 2026 есть на обеих записях. Объединение завершит администратор федерации после проверки.');
+  });
+  it('a double payment in plain words: «абонемент за ноябрь 2026», a tournament or another charge', () => {
+    expect(doubleSubject('Абонемент · ноябрь 2026')).toBe('абонемент за ноябрь 2026');
+    expect(doubleSubject('Турнир')).toBe('турнир');
+    expect(doubleSubject('Индивидуальное занятие · ноябрь 2026 · Зал на Ленина')).toBe('индивидуальное занятие за ноябрь 2026 (Зал на Ленина)');
+  });
+  it('entry chips: the status of each entry and what goes with the one that is deleted', () => {
+    const [entry] = PREVIEW.entries;
+    expect(entrySideLabel(entry.kept)).toBe('Участие подтверждено');
+    expect(entrySideLabel({ ...entry.removed, status: 'invited', results: true, disciplines: true })).toBe('Приглашён · есть результаты');
+    expect(entrySideLabel({ ...entry.removed, disciplines: true })).toBe('Участие подтверждено · выбраны дисциплины');
+    expect(entrySideLabel({ id: '1', status: 'something_new' })).toBe('something_new');
+    const scored = { ...entry, removed: { ...entry.removed, results: true } };
+    expect(entryLoss(scored, 'kept')).toBe('У удаляемой заявки есть результаты — они удалятся вместе с ней.');
+    expect(entryLoss(scored, 'removed')).toBeNull();
+    expect(entryLoss({ ...entry, kept: { ...entry.kept, disciplines: true } }, 'removed')).toBe('У удаляемой заявки выбраны дисциплины — они удалятся вместе с ней.');
+    expect(entryLoss(entry, 'kept')).toBeNull();
+  });
+  it('a direct administrator merge: a charge of a double payment is decided by «Какая оплата закрывает…», not by its own chips', () => {
+    const october = PREVIEW2.charges[0];                                  // charge:monthly_subscription:2026-10-01:30, October double-paid
+    const november = PREVIEW2.charges[1];
+    expect(chargeDecidedByPayment(PREVIEW2, october)).toBe(true);
+    expect(chargeDecidedByPayment(PREVIEW2, november)).toBe(false);
+    expect(chargeDecidedByPayment({ ...PREVIEW2, canResolvePayments: false }, october)).toBe(false); // a coach still picks; the administrator decides later
+    const event = { ...october, key: 'event:50:event' };
+    expect(chargeDecidedByPayment({ ...PREVIEW2, doublePayments: [{ ...PREVIEW2.doublePayments[0], key: 'event:50:event' }] }, event)).toBe(true);
   });
   it('pair lines, history and charge sides', () => {
     expect(pairLines(pair('12:40'))).toEqual({ names: 'Семенов Петр и Семёнов Пётр Ильич', detail: 'Дата рождения 03.04.2015\nСеменов Петр · Сокол\nСемёнов Пётр Ильич · с сайта', review: null });
