@@ -209,3 +209,24 @@ describe('athlete merge routes (0.9.0)', () => {
     expect(mock).toHaveBeenLastCalledWith('https://x/api/mobile/athlete-merge/reviews/78', expect.objectContaining({ method: 'POST', body: JSON.stringify({ payments }) }));
   });
 });
+
+describe('athlete merge timeouts (0.9.0)', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const calls: Array<[string, () => Promise<unknown>]> = [
+    ['fetchMergePreview', () => fetchMergePreview('https://x', 't', '12', '40')],
+    ['submitMerge', () => submitMerge('https://x', 't', { keptId: '12', removedId: '40', versions: {}, fields: {}, charges: {}, entries: {} })],
+    ['fetchMergeReview', () => fetchMergeReview('https://x', 't', '78')],
+    ['resolveMergeReview', () => resolveMergeReview('https://x', 't', '78', {})],
+  ];
+  it.each(calls)('%s waits the slow limit: a merge is one long transaction', async (_name, call) => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    let settled = false;
+    const pending = call().finally(() => { settled = true; }).catch(() => {});
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toBe(true);
+    await pending;
+  });
+});
