@@ -122,6 +122,7 @@
 | S10 | `priceItem.reorder`: порядок 1…n; пустой список, больше 500, повтор или неположительный id — «Некорректный порядок», неизвестная позиция — отказ; пишутся только сдвинувшиеся строки | A; C,L запрещено | M | `priceList.test › reorder …` | BU | ✅ новое |
 | S11 | `clubPrice.set`: руководитель своего клуба (или администратор) задаёт цену клуба или «не продаём» ровно одним из двух полей; чужой клуб, тренер, удалённая позиция, неизвестный клуб — отказ без записи; то же состояние повторно ничего не меняет | A,L; C запрещено | M | `priceList.test › clubPrice.set …` (4 теста); `mobile.scope.test › outsiders are refused …`, `› 0.8.11 control: an in-scope club leader sets and clears his club price` | BU | ✅ новое |
 | S12 | `clubPrice.clear`: строка удаляется, `clubPrices` в журнале; без строки — «применено», `removed: false`; чужой клуб и тренер — отказ без записи | A,L; C запрещено | M | `priceList.test › clubPrice.clear …` (2 теста) | BU | ✅ новое |
+| SM1 | `athleteDuplicate.dismiss`: пара видна и отклоняется только своим (тренер — свой спортсмен и его запись с сайта), чужой — отказ без записи; отклонённая пара снова видна после смены имени или даты рождения | A,L,C | M | `athleteDuplicates.test › snapshot …`, `› dismiss …`; `mobile.duplicates.test`; `mobile.scope.test › outsiders are refused …` | BU | ✅ новое |
 
 ## 9. Аккаунт, PIN, синхронизация, совместимость (A, Y, O)
 
