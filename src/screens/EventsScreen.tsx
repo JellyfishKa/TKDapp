@@ -5,7 +5,9 @@ import { canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, FED
 import { buildEventArchive, isEventArchived, visibleEvents } from '../events/eventArchive';
 import { resultsOpen } from '../events/resultRules';
 import { eventLevelLabel, festivalDisciplinesOf } from '../events/eventLevel';
-import { DISCIPLINE_LABELS } from '../events/entryRules';
+import { DISCIPLINE_LABELS, canEditApplication, deadlinePassed } from '../events/entryRules';
+import { LateEntryPanel } from '../events/LateEntryPanel';
+import { lateRequestsFor } from '../events/lateEntries';
 import { WeightCategoriesPanel } from '../events/WeightCategoriesPanel';
 import { DeadlineDrops, TripInvitePanel } from '../events/TripPanels';
 import { activeEntries, parentsLinked } from '../events/tripInvite';
@@ -75,6 +77,8 @@ export function EventsScreen({ data, add, openForm, selectedCompetition, onSelec
   // 0.9.0: an invitation waits for a parent who never connected the VK bot (only said when the tariff has the bot).
   const botOn = featureOn(data.license, 'parents');
   const onCommand = (type: string, payload: Record<string, unknown>, entity?: Entity) => add(type, payload, entity);
+  // The panel «Запросы после срока» shows once the deadline has passed, or while requests of the event exist.
+  const showLate = (event: Entity) => deadlinePassed(event) || lateRequestsFor(collections, event.id).length > 0;
 
   return <View>
     <ScreenHeader title="Турниры и сборы" purpose="Заявки спортсменов, выступления и результаты." />
@@ -134,7 +138,9 @@ export function EventsScreen({ data, add, openForm, selectedCompetition, onSelec
       <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} canEditOrganizerEmail={data.staff.role !== 'coach' && canManage && !archived} canEdit={canManage && !archived} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
       <WeightCategoriesPanel event={selectedEventEntity} collections={collections} role={data.staff.role} accent={accent} onCommand={(type, payload, entity) => add(type, payload, entity)} />
 
-      {archived ? null : <AddAthletes title="Добавить спортсмена в заявку" candidates={entryCandidates(collections, data.staff, selectedEventEntity)} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />}
+      {/* 0.9.0: after the deadline coaches and leaders ask «добавить после срока» instead; the administrator decides there. */}
+      {archived || !showLate(selectedEventEntity) ? null : <LateEntryPanel collections={collections} staff={data.staff} event={selectedEventEntity} onCommand={onCommand} />}
+      {archived || !canEditApplication(data.staff.role, selectedEventEntity) ? null : <AddAthletes title="Добавить спортсмена в заявку" candidates={entryCandidates(collections, data.staff, selectedEventEntity)} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />}
       {archived ? null : <TripInvitePanel collections={collections} staff={data.staff} event={selectedEventEntity} accent={accent} onCommand={onCommand} />}
 
       {/* 0.8.5: a finished or wrongly created tournament goes to the archive (also offline); not before it reaches the server. */}
@@ -156,7 +162,8 @@ export function EventsScreen({ data, add, openForm, selectedCompetition, onSelec
       </Section>
       <DeadlineDrops collections={collections} eventId={selectedCampEntity.id} />
       <Text style={blockStyles.help}>Заявка, созданная без интернета, не бронирует место. Сервер подтвердит место после ответа родителя.</Text>
-      <AddAthletes title="Записать спортсмена на сборы" candidates={entryCandidates(collections, data.staff, selectedCampEntity)} onAdd={a => add('event.entry.create', { eventId: selectedCampEntity.id, athleteId: a.id }).catch(noop)} />
+      {isEventArchived(selectedCampEntity) || !showLate(selectedCampEntity) ? null : <LateEntryPanel collections={collections} staff={data.staff} event={selectedCampEntity} onCommand={onCommand} />}
+      {!canEditApplication(data.staff.role, selectedCampEntity) ? null : <AddAthletes title="Записать спортсмена на сборы" candidates={entryCandidates(collections, data.staff, selectedCampEntity)} onAdd={a => add('event.entry.create', { eventId: selectedCampEntity.id, athleteId: a.id }).catch(noop)} />}
       {isEventArchived(selectedCampEntity) ? null : <TripInvitePanel collections={collections} staff={data.staff} event={selectedCampEntity} accent={accent} onCommand={onCommand} />}
     </Card> : null}
   </View>;

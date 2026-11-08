@@ -89,6 +89,8 @@ export function commandLabel(type: string, payload?: Record<string, unknown>): s
     'parentReminder.send': 'Напоминание родителям об оплате',
     'athleteDuplicate.dismiss': 'Отметка «Это разные люди»',
     'trip.inviteGroups': 'Приглашение групп на турнир или сборы',
+    'lateEntry.request': 'Запрос «добавить после срока»',
+    'lateEntry.decide': 'Решение по запросу «добавить после срока»',
   };
   return labels[type] || type;
 }
