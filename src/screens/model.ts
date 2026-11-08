@@ -87,6 +87,7 @@ export function commandLabel(type: string, payload?: Record<string, unknown>): s
     'clubPrice.clear': 'Цена клуба как у федерации',
     // 0.9.0
     'parentReminder.send': 'Напоминание родителям об оплате',
+    'athleteDuplicate.dismiss': 'Отметка «Это разные люди»',
   };
   return labels[type] || type;
 }

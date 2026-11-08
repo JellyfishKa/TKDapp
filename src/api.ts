@@ -2,6 +2,7 @@ import { Bootstrap, Command, Collections, Entity, Federation, Staff, SyncRespons
 import type { DeviceIdentity } from './security/deviceInfo';
 import { DEVICE_DISABLED_MESSAGE, LoginChallenge, LoginMethod, readChallenge } from './security/deviceLogin';
 import { LoginRequest, readLoginRequests } from './security/loginRequests';
+import type { MergePreview, MergeRequest, MergeResult, PaymentResolution } from './athletes/mergeRules';
 
 export function normalizeServerUrl(input: string): string {
   const trimmed = input.trim();
@@ -295,4 +296,18 @@ export async function deleteProtocol(base: string, token: string, eventId: strin
 /** «Проверка протокола»: `{ protocol, placements, problems }` (read through normalizeProtocolCheck). */
 export async function protocolCheck(base: string, token: string, eventId: string | number): Promise<unknown> {
   return request(base, `/api/mobile/events/${encodeURIComponent(String(eventId))}/protocol/check`, token, undefined, 'GET', SLOW_REQUEST_TIMEOUT_MS);
+}
+/** 0.9.0 merging two athlete records (routes/athleteMerge.js): online only, no offline queue. */
+export async function fetchMergePreview(base: string, token: string, a: string, b: string): Promise<MergePreview> {
+  return request(base, `/api/mobile/athlete-merge/preview?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`, token);
+}
+export async function submitMerge(base: string, token: string, body: MergeRequest): Promise<MergeResult> {
+  return request(base, '/api/mobile/athlete-merge', token, body);
+}
+/** The administrator's view of a merge that waits for the decision on a double payment. */
+export async function fetchMergeReview(base: string, token: string, mergeId: string): Promise<MergePreview> {
+  return request(base, `/api/mobile/athlete-merge/reviews/${encodeURIComponent(mergeId)}`, token);
+}
+export async function resolveMergeReview(base: string, token: string, mergeId: string, payments: Record<string, PaymentResolution>): Promise<MergeResult> {
+  return request(base, `/api/mobile/athlete-merge/reviews/${encodeURIComponent(mergeId)}`, token, { payments });
 }

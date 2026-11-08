@@ -8,6 +8,7 @@ import { projectCategoryCommand } from './events/categoryRules';
 import { projectLessonUpdate } from './schedule/lessonEdit';
 import { projectReceiptCommand } from './receiptAssign';
 import { projectPriceCommand } from './prices/priceList';
+import { projectDuplicateCommand } from './athletes/duplicates';
 import { sameId, type Collections, type Command, type Entity, type Staff } from './types';
 
 export function localIdFor(commandId: string): string { return `local:${commandId}`; }
@@ -131,6 +132,9 @@ export function projectPending(collections: Collections, commands: Command[], lo
     } else if (command.type.startsWith('priceItem.') || command.type.startsWith('clubPrice.')) {
       // 0.8.11: the price list shows a new item, a club price or «не продаём» at once; the snapshot replaces it after sync.
       Object.assign(projected, projectPriceCommand(projected, command, localIdFor(command.id)));
+    } else if (command.type === 'athleteDuplicate.dismiss') {
+      // 0.9.0: «Это разные люди» hides the pair at once; the next snapshot confirms it.
+      Object.assign(projected, projectDuplicateCommand(projected, command));
     } else if (command.type === 'athlete.update' || command.type === 'athlete.assignPoint') {
       const athleteId = command.payload.athleteId ?? command.entityId;
       const changes: Record<string, unknown> = command.type === 'athlete.assignPoint'

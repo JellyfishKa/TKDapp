@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STALE_VERSION_MESSAGE, UNEXPECTED_ANSWER_MESSAGE, archiveEntity, changes, configureRefreshTokenStore, fetchWithTimeout, normalizeServerUrl, parseOrgConflict, refreshToken, restoreEntity, sendCommands, updateGroup, updateSchedule } from './api';
+import { STALE_VERSION_MESSAGE, UNEXPECTED_ANSWER_MESSAGE, archiveEntity, changes, configureRefreshTokenStore, fetchMergePreview, fetchMergeReview, fetchWithTimeout, normalizeServerUrl, parseOrgConflict, refreshToken, resolveMergeReview, restoreEntity, sendCommands, submitMerge, updateGroup, updateSchedule } from './api';
 import { describeProblem } from './errors';
 
 describe('federation server address', () => {
@@ -182,5 +182,30 @@ describe('refresh token rotation (0.8.2)', () => {
     await expect(refreshToken('https://x.ru', 'refresh-1')).resolves.toMatchObject({ token: 'access-2' });
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe('athlete merge routes (0.9.0)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (body: unknown) => { const mock = vi.fn(async () => ({ ok: true, status: 200, json: async () => body })); vi.stubGlobal('fetch', mock); return mock; };
+
+  it('reads the preview of a pair with the token', async () => {
+    const mock = answer({ pairId: '12:40' });
+    await expect(fetchMergePreview('https://x', 't', '12', '40')).resolves.toEqual({ pairId: '12:40' });
+    expect(mock).toHaveBeenCalledWith('https://x/api/mobile/athlete-merge/preview?a=12&b=40', expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ Authorization: 'Bearer t' }) }));
+  });
+  it('submits the merge as JSON', async () => {
+    const mock = answer({ status: 'merged', keptId: '12', mergeId: '77' });
+    const body = { keptId: '12', removedId: '40', versions: { '12': 3, '40': 1 }, fields: {}, charges: {}, entries: {} };
+    await expect(submitMerge('https://x', 't', body)).resolves.toEqual({ status: 'merged', keptId: '12', mergeId: '77' });
+    expect(mock).toHaveBeenCalledWith('https://x/api/mobile/athlete-merge', expect.objectContaining({ method: 'POST', body: JSON.stringify(body) }));
+  });
+  it('reads and resolves a review of the administrator', async () => {
+    const mock = answer({ ok: 1 });
+    await fetchMergeReview('https://x', 't', '78');
+    expect(mock).toHaveBeenLastCalledWith('https://x/api/mobile/athlete-merge/reviews/78', expect.objectContaining({ method: 'GET' }));
+    const payments = { 'month:2026-10-01': { covering: 'kept' as const, other: 'overpayment' as const } };
+    await resolveMergeReview('https://x', 't', '78', payments);
+    expect(mock).toHaveBeenLastCalledWith('https://x/api/mobile/athlete-merge/reviews/78', expect.objectContaining({ method: 'POST', body: JSON.stringify({ payments }) }));
   });
 });

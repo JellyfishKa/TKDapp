@@ -1,0 +1,85 @@
+import { describeProblem } from '../errors';
+
+// 0.9.0 merging two athlete records: the types mirror the JSON of routes/athleteMerge.js (services/athleteMerge.js previewOf),
+// and the pure rules of the merge screens. The merge itself works online only.
+
+export type Side = 'kept' | 'removed';
+export type MergeHistory = { attendance: number; charges: number; payments: number; grades: number; entries: number };
+export type MergeAthlete = { id: string; fullName: string; birthDate: string | null; clubName: string | null; website: boolean; version: number; history: MergeHistory };
+/** A field both records have; `choose` = the two values differ and the person picks one. */
+export type MergeField = { key: string; label: string; kept: string; removed: string; choose: boolean };
+export type ChargeSide = { id: string; amountKopecks: number; paidKopecks: number; cancelled: boolean };
+/** The same charge on both records; `keep` is the server's preselection, `choose` = the person may change it. */
+export type ChargeCollision = { key: string; label: string; kept: ChargeSide; removed: ChargeSide; keep: Side; choose: boolean };
+export type EntryCollision = { key: string; label: string; kept: { id: string; status: string }; removed: { id: string; status: string }; keep: Side };
+export type PaymentLine = { id: string; amountKopecks: number; label: string };
+export type DoublePayment = { key: string; label: string; kept: PaymentLine[]; removed: PaymentLine[];
+  moveTargets: Array<{ chargeId: string; label: string }>;
+  /** Charges of the month in another hall that go into the covering charge when the other side covers. */
+  absorbed: { kept: Array<{ chargeId: string; label: string }>; removed: Array<{ chargeId: string; label: string }> } };
+export type MergeChoices = { fields: Record<string, Side>; charges: Record<string, Side>; entries: Record<string, Side> };
+export type MergeReview = { mergeId: string; requestedBy: string | null; requestedAt: string | null; choices: MergeChoices };
+export type MergePreview = {
+  pairId: string; kept: MergeAthlete; removed: MergeAthlete;
+  fields: MergeField[]; familyFields: MergeField[]; sameFamily: boolean; siblings: number;
+  charges: ChargeCollision[]; entries: EntryCollision[]; attendanceBoth: number;
+  doublePayments: DoublePayment[];
+  /** Only the administrator decides a double payment at once. */
+  canResolvePayments: boolean;
+  review: MergeReview | null;
+};
+/** `covering` = whose money covers the month; `other` = where the other record's money goes. */
+export type PaymentResolution = { covering: Side; other: 'overpayment' | { moveToChargeId: string } };
+export type MergeRequest = { keptId: string; removedId: string; versions: Record<string, number> } & MergeChoices & { payments?: Record<string, PaymentResolution> };
+export type MergeResult = { status: 'merged'; keptId: string; mergeId: string } | { status: 'review'; mergeId: string };
+
+export const MERGE_OFFLINE = 'Объединение работает только при подключении к интернету. Подключитесь и откройте экран снова.';
+
+const sides = <T extends { key: string; keep: Side }>(rows: T[]): Record<string, Side> => Object.fromEntries(rows.map(row => [row.key, row.keep]));
+
+/** What the screen shows before any tap: the stored choices of a pair under review, else the server's preselection. */
+export function initialChoices(preview: MergePreview): MergeChoices {
+  if (preview.review?.choices) return preview.review.choices;
+  const fields: Record<string, Side> = {};
+  for (const field of [...preview.fields, ...preview.familyFields]) if (field.choose) fields[field.key] = 'kept';
+  return { fields, charges: sides(preview.charges), entries: sides(preview.entries) };
+}
+
+export function initialResolutions(preview: MergePreview): Record<string, PaymentResolution> {
+  return Object.fromEntries(preview.doublePayments.map(double => [double.key, { covering: 'kept', other: 'overpayment' } as PaymentResolution]));
+}
+
+export function resolutionProblem(preview: MergePreview, resolutions: Record<string, PaymentResolution>): string | null {
+  for (const double of preview.doublePayments) {
+    const resolution = resolutions[double.key];
+    if (!resolution) return 'Решите, как поступить с двойной оплатой.';
+    if (typeof resolution.other === 'object' && !resolution.other.moveToChargeId) return 'Выберите месяц, на который перенести оплату.';
+  }
+  return null;
+}
+
+export function mergeRequest(preview: MergePreview, choices: MergeChoices, resolutions?: Record<string, PaymentResolution>): MergeRequest {
+  const request: MergeRequest = { keptId: preview.kept.id, removedId: preview.removed.id,
+    versions: { [preview.kept.id]: preview.kept.version, [preview.removed.id]: preview.removed.version },
+    fields: choices.fields, charges: choices.charges, entries: choices.entries };
+  if (preview.canResolvePayments && resolutions) request.payments = resolutions;
+  return request;
+}
+
+/** The confirmation before the merge: what stays, what is deleted, what moves over (counts of the removed record). */
+export function mergeSummary(preview: MergePreview): string {
+  const { kept, removed } = preview;
+  const { attendance, payments, grades, entries } = removed.history;
+  return [`Останется: ${kept.fullName}.`, `Будет удалена: ${removed.fullName}${removed.website ? ' (с сайта)' : ''}.`,
+    `Перейдёт: посещений ${attendance}, оплат ${payments}, аттестаций ${grades}, турниров ${entries}.`, 'Отменить объединение будет нельзя.'].join('\n');
+}
+
+export function mergeOutcome(result: MergeResult): string {
+  return result.status === 'merged' ? 'Записи объединены.'
+    : 'Оплата за один месяц есть на обеих записях. Объединение отправлено администратору федерации на проверку.';
+}
+
+export function mergeLoadProblem(error: unknown): { offline: boolean; message: string } {
+  const { offline, message } = describeProblem(error, MERGE_OFFLINE);
+  return { offline, message };
+}
