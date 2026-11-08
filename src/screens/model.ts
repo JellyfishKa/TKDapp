@@ -88,6 +88,7 @@ export function commandLabel(type: string, payload?: Record<string, unknown>): s
     // 0.9.0
     'parentReminder.send': 'Напоминание родителям об оплате',
     'athleteDuplicate.dismiss': 'Отметка «Это разные люди»',
+    'trip.inviteGroups': 'Приглашение групп на турнир или сборы',
   };
   return labels[type] || type;
 }
@@ -129,7 +130,9 @@ export function canRetryConflict(conflict: Conflict): boolean {
 }
 
 /** Plain-language status of a tournament / camp entry. */
-export function entryStatusLabel(status: unknown): string {
+export function entryStatusLabel(status: unknown, withdrawnReason?: unknown): string {
+  // 0.9.0: taken out at the registration deadline because no parent confirmed in the VK bot.
+  if (asText(status) === 'withdrawn' && asText(withdrawnReason) === 'deadline') return 'Снят по сроку: родитель не подтвердил';
   const labels: Record<string, string> = {
     invited: 'Ждём ответа родителя',
     guardian_confirmed: 'Родитель согласен, проверьте заявку',

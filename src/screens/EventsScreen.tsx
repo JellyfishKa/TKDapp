@@ -8,6 +8,9 @@ import { resultsOpen } from '../events/resultRules';
 import { eventLevelLabel, festivalDisciplinesOf } from '../events/eventLevel';
 import { DISCIPLINE_LABELS } from '../events/entryRules';
 import { WeightCategoriesPanel } from '../events/WeightCategoriesPanel';
+import { DeadlineDrops, TripInvitePanel } from '../events/TripPanels';
+import { parentsLinked } from '../events/tripInvite';
+import { featureOn } from '../license';
 import { useNavigation } from '../navigation';
 import { ApplicationSize } from './LicenseScreen';
 import type { AppData } from '../sync';
@@ -69,6 +72,9 @@ export function EventsScreen({ data, add, openForm, selectedCompetition, onSelec
   const waiting = eventApplications.filter(a => a.status !== 'verified');
   const resultsStarted = resultsOpen(selectedEventEntity) && !archived;
   const athleteName = (athleteId: unknown) => { const athlete = athletes.find(s => sameId(s.id, athleteId)); return athlete ? entityName(athlete) : `Спортсмен № ${asText(athleteId)}`; };
+  // 0.9.0: an invitation waits for a parent who never connected the VK bot (only said when the tariff has the bot).
+  const botOn = featureOn(data.license, 'parents');
+  const onCommand = (type: string, payload: Record<string, unknown>, entity?: Entity) => add(type, payload, entity);
 
   return <View>
     <ScreenHeader title="Турниры и сборы" purpose="Заявки спортсменов, выступления и результаты." />
@@ -112,7 +118,8 @@ export function EventsScreen({ data, add, openForm, selectedCompetition, onSelec
       <Section title="Ждут ответа или проверки" count={waiting.length}>
         {waiting.length ? waiting.map(a => <View key={id(a)} style={s.entry}>
           <Text style={s.entryName}>{athleteName(a.athleteId)}</Text>
-          <Text style={s.entryStatus}>{entryStatusLabel(a.status)}</Text>
+          <Text style={s.entryStatus}>{entryStatusLabel(a.status, a.withdrawnReason)}</Text>
+          {a.status === 'invited' && botOn && !parentsLinked(collections, a.athleteId) ? <Text style={s.entryStatus}>Родитель не подключён к боту VK</Text> : null}
           {a.status === 'guardian_confirmed' && !archived ? <Button title="Проверить заявку" icon="check" onPress={() => add('event.entry.verify', { entryId: a.id }).catch(noop)} /> : null}
         </View>) : <Text style={blockStyles.help}>Все заявки проверены.</Text>}
       </Section>
@@ -122,11 +129,13 @@ export function EventsScreen({ data, add, openForm, selectedCompetition, onSelec
           : <Empty title="Проверенных заявок нет" detail="Когда родитель подтвердит участие, нажмите «Проверить заявку» выше." />}
         {selectedEventEntity.paymentRequired ? <Text style={blockStyles.help}>Участвуют только проверенные и оплаченные заявки. После обновления данных сервер пересчитает список.</Text> : null}
       </Section>
+      <DeadlineDrops collections={collections} eventId={selectedEventEntity.id} />
 
       <EventTools event={selectedEventEntity} accent={accent} isAdmin={data.staff.role === 'federation_admin'} canEditOrganizerEmail={data.staff.role !== 'coach' && canManage && !archived} canEdit={canManage && !archived} onUpdate={payload => add('event.update', payload, selectedEventEntity)} />
       <WeightCategoriesPanel event={selectedEventEntity} collections={collections} role={data.staff.role} accent={accent} onCommand={(type, payload, entity) => add(type, payload, entity)} />
 
       {archived ? null : <AddAthletes title="Добавить спортсмена в заявку" candidates={entryCandidates(collections, data.staff, selectedEventEntity)} onAdd={a => add('event.entry.create', { eventId: selectedEventEntity.id, athleteId: a.id }).catch(noop)} />}
+      {archived ? null : <TripInvitePanel collections={collections} staff={data.staff} event={selectedEventEntity} accent={accent} onCommand={onCommand} />}
 
       {/* 0.8.5: a finished or wrongly created tournament goes to the archive (also offline); not before it reaches the server. */}
       {canManage && !archived && !asText(selectedEventEntity.id).startsWith('local:') ? <View style={{ marginTop: space.l }}>
@@ -143,10 +152,12 @@ export function EventsScreen({ data, add, openForm, selectedCompetition, onSelec
     {selectedCampEntity ? <Card style={s.eventCard}>
       <Text accessibilityRole="header" style={s.eventTitle}>{entityName(selectedCampEntity)}</Text>
       <Section title="Записаны на сборы" count={campEntries.length}>
-        {campEntries.length ? campEntries.map(e => <Row key={id(e)} title={athleteName(e.athleteId)} subtitle={entryStatusLabel(e.status)} right={e.status === 'confirmed' ? 'Есть место' : undefined} />) : <Text style={blockStyles.help}>Пока никто не записан.</Text>}
+        {campEntries.length ? campEntries.map(e => <Row key={id(e)} title={athleteName(e.athleteId)} subtitle={entryStatusLabel(e.status, e.withdrawnReason)} right={e.status === 'confirmed' ? 'Есть место' : undefined} />) : <Text style={blockStyles.help}>Пока никто не записан.</Text>}
       </Section>
+      <DeadlineDrops collections={collections} eventId={selectedCampEntity.id} />
       <Text style={blockStyles.help}>Заявка, созданная без интернета, не бронирует место. Сервер подтвердит место после ответа родителя.</Text>
       <AddAthletes title="Записать спортсмена на сборы" candidates={athletes.filter(a => athleteStatus(a) === 'active' && !isFormerForCoach(collections, a, data.staff.role) && !campEntries.some(e => sameId(e.athleteId, a.id)))} onAdd={a => add('event.entry.create', { eventId: selectedCampEntity.id, athleteId: a.id }).catch(noop)} />
+      {isEventArchived(selectedCampEntity) ? null : <TripInvitePanel collections={collections} staff={data.staff} event={selectedCampEntity} accent={accent} onCommand={onCommand} />}
     </Card> : null}
   </View>;
 }
