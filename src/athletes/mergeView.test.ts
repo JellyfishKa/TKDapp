@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { duplicatePairs, type DuplicatePair } from './duplicates';
 import { c, PREVIEW, PREVIEW2 } from './mergeFixtures';
-import { initialResolutions, MERGE_OFFLINE } from './mergeRules';
+import { initialResolutions, MERGE_OFFLINE, mergeSummary } from './mergeRules';
 import { formatKopecks } from './athleteStats';
-import { absorbedLine, cardNotice, chargeSideLabel, duplicatesRow, fieldText, fieldValue, historyLine, mergeScreenView, pairLines } from './mergeView';
+import type { Route } from '../navigation';
+import { absorbedLine, cardNotice, chargeSideLabel, duplicatesRow, fieldText, fieldValue, historyLine, mergeConfirm, mergeScreenView, pairLines, stackAfterMerge } from './mergeView';
 
 // The fixture `pair(id)` is the raw snapshot row; the view takes the parsed DuplicatePair of the same id.
 const pair = (id: string): DuplicatePair => {
@@ -20,12 +21,14 @@ describe('merge view (0.9.0)', () => {
     expect(duplicatesRow({ total: 1, review: 0 })).toEqual({ title: 'Возможные дубли: 1', subtitle: 'Сравнить и объединить записи одного спортсмена' });
   });
   it('card notice names the other record; without the right to merge there is no button', () => {
-    expect(cardNotice(pair('12:40'), '12')).toEqual({ title: 'Возможный дубль: «Семёнов Пётр Ильич», запись с сайта', detail: 'Та же фамилия, имя и дата рождения.', action: 'Сравнить' });
-    expect(cardNotice({ ...pair('12:40'), canMerge: false }, '40'))
+    expect(cardNotice(pair('12:40'), '12', 'club_leader')).toEqual({ title: 'Возможный дубль: «Семёнов Пётр Ильич», запись с сайта', detail: 'Та же фамилия, имя и дата рождения.', action: 'Сравнить' });
+    expect(cardNotice({ ...pair('12:40'), canMerge: false }, '40', 'coach'))
       .toEqual({ title: 'Возможный дубль: «Семенов Петр»', detail: 'Та же фамилия, имя и дата рождения. Объединить может администратор федерации.', action: null });
   });
-  it('card notice of a pair under review says it waits for the administrator', () => {
-    expect(cardNotice(pair('15:44'), '15')).toEqual({ title: 'Возможный дубль: «Иванов Иван Сергеевич»', detail: 'Объединение ждёт проверки администратора.', action: 'Сравнить' });
+  it('card notice of a pair under review: the administrator checks it, the others only see it waits', () => {
+    expect(cardNotice(pair('15:44'), '15', 'federation_admin')).toEqual({ title: 'Возможный дубль: «Иванов Иван Сергеевич»', detail: 'Объединение ждёт проверки администратора.', action: 'Сравнить' });
+    expect(cardNotice(pair('15:44'), '15', 'coach')).toEqual({ title: 'Возможный дубль: «Иванов Иван Сергеевич»', detail: 'Объединение ждёт проверки администратора.', action: null });
+    expect(cardNotice(pair('15:44'), '44', 'club_leader').action).toBeNull();
   });
   it('merge button: disabled offline and while loading; review mode for a coach with a double payment; resolve mode needs decisions', () => {
     expect(mergeScreenView(null, { loading: false, problem: { offline: true, message: MERGE_OFFLINE }, busy: false }, {}))
@@ -63,6 +66,22 @@ describe('merge view (0.9.0)', () => {
     const withHall = { ...double, absorbed: { kept: [], removed: [{ chargeId: '205', label: 'Абонемент · октябрь 2026 · зал Центр' }] } };
     expect(absorbedLine(withHall, 'kept')).toBe('Эта оплата закроет и счета другого зала за тот же месяц: Абонемент · октябрь 2026 · зал Центр.');
     expect(absorbedLine(withHall, 'removed')).toBeNull();
+  });
+  it('the confirmation: a real merge warns there is no undo; sending for review reads like sending to the administrator', () => {
+    expect(mergeConfirm(PREVIEW, mergeScreenView(PREVIEW, READY, {}))).toEqual({ title: 'Объединить записи?', message: mergeSummary(PREVIEW), confirmText: 'Объединить' });
+    const coach = { ...PREVIEW2, canResolvePayments: false };
+    const review = mergeConfirm(coach, mergeScreenView(coach, READY, {}));
+    expect(review).toEqual({ title: 'Отправить администратору на проверку?', confirmText: 'Отправить на проверку администратору',
+      message: 'Останется: Семенов Петр.\nБудет удалена: Семёнов Пётр Ильич (с сайта).\nПерейдёт: посещений 4, оплат 1, аттестаций 1, турниров 1.\nОбъединение завершит администратор федерации после проверки.' });
+    expect(review.message).not.toContain('Отменить объединение будет нельзя.');
+  });
+  it('after a merge: the removed or the kept card under the merge screen is replaced by one kept card; from the list the list stays', () => {
+    const merge: Route = { name: 'athleteMerge', pairId: '12:40' };
+    const kept: Route = { name: 'athlete', athleteId: '12' };
+    expect(stackAfterMerge([{ name: 'athlete', athleteId: 40 }, merge], '12:40', '12')).toEqual([kept]);
+    expect(stackAfterMerge([{ name: 'athlete', athleteId: '12' }, merge], '12:40', '12')).toEqual([kept]);
+    expect(stackAfterMerge([{ name: 'duplicates' }, merge], '12:40', '12')).toEqual([{ name: 'duplicates' }, kept]);
+    expect(stackAfterMerge([{ name: 'athlete', athleteId: '7' }, merge], '12:40', '12')).toEqual([{ name: 'athlete', athleteId: '7' }, kept]);
   });
   it('a pair already under review cannot be sent again by a coach', () => {
     const waiting = { ...PREVIEW2, canResolvePayments: false, review: { mergeId: '78', requestedBy: 'Тренер Иванова', requestedAt: null, choices: { fields: {}, charges: {}, entries: {} } } };

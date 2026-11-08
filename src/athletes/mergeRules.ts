@@ -66,12 +66,13 @@ export function mergeRequest(preview: MergePreview, choices: MergeChoices, resol
   return request;
 }
 
-/** The confirmation before the merge: what stays, what is deleted, what moves over (counts of the removed record). */
-export function mergeSummary(preview: MergePreview): string {
+/** The confirmation before the merge: what stays, what is deleted, what moves over (counts of the removed record); `final: false` = it goes to the administrator first. */
+export function mergeSummary(preview: MergePreview, { final = true }: { final?: boolean } = {}): string {
   const { kept, removed } = preview;
   const { attendance, payments, grades, entries } = removed.history;
   return [`Останется: ${kept.fullName}.`, `Будет удалена: ${removed.fullName}${removed.website ? ' (с сайта)' : ''}.`,
-    `Перейдёт: посещений ${attendance}, оплат ${payments}, аттестаций ${grades}, турниров ${entries}.`, 'Отменить объединение будет нельзя.'].join('\n');
+    `Перейдёт: посещений ${attendance}, оплат ${payments}, аттестаций ${grades}, турниров ${entries}.`,
+    final ? 'Отменить объединение будет нельзя.' : 'Объединение завершит администратор федерации после проверки.'].join('\n');
 }
 
 export function mergeOutcome(result: MergeResult): string {

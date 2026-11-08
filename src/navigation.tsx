@@ -26,6 +26,7 @@ import { BackHandler } from './backHandler';
  *   navigate({ name: 'athleteMerge', pairId: '12:40' }); // «Объединение записей» of one pair (reviewId: the administrator checks the payment)
  *   back();                                         // pop; no-op on an empty stack
  *   reset();                                        // drop every pushed screen (e.g. on sign-out)
+ *   replaceStack(stack => [...stack.slice(0, -1), next]); // rewrite the stack at once (e.g. after an athlete merge)
  *
  * The Android hardware back button pops the stack first; when the stack is empty
  * it calls `onRootBack` (App switches to the «Сегодня» tab, then lets Android
@@ -89,11 +90,13 @@ export type Navigation = {
   navigate: (route: Route) => void;
   back: () => void;
   reset: () => void;
+  /** Rewrites the whole stack in one step (the merge replaces the cards of the merged records, src/athletes/mergeView.ts stackAfterMerge). */
+  replaceStack: (change: (stack: Route[]) => Route[]) => void;
   current: Route | null;
   depth: number;
 };
 
-const NavigationContext = createContext<Navigation>({ navigate: () => {}, back: () => {}, reset: () => {}, current: null, depth: 0 });
+const NavigationContext = createContext<Navigation>({ navigate: () => {}, back: () => {}, reset: () => {}, replaceStack: () => {}, current: null, depth: 0 });
 
 export function useNavigation(): Navigation { return useContext(NavigationContext); }
 
@@ -112,6 +115,7 @@ export function useNavigationStack(onRootBack?: () => boolean): Navigation & { s
   const navigate = useCallback((route: Route) => setStack(current => [...current, route]), []);
   const back = useCallback(() => setStack(current => current.slice(0, -1)), []);
   const reset = useCallback(() => setStack([]), []);
+  const replaceStack = useCallback((change: (stack: Route[]) => Route[]) => setStack(current => change(current)), []);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -122,5 +126,5 @@ export function useNavigationStack(onRootBack?: () => boolean): Navigation & { s
   }, []);
 
   const current = stack.length ? stack[stack.length - 1] : null;
-  return useMemo(() => ({ navigate, back, reset, current, depth: stack.length, stack }), [navigate, back, reset, current, stack]);
+  return useMemo(() => ({ navigate, back, reset, replaceStack, current, depth: stack.length, stack }), [navigate, back, reset, replaceStack, current, stack]);
 }

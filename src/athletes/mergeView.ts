@@ -1,6 +1,8 @@
 import { formatKopecks, formatRuDate } from './athleteStats';
 import { otherSide, type DuplicatePair } from './duplicates';
-import { resolutionProblem, type ChargeSide, type DoublePayment, type MergeField, type MergeHistory, type MergePreview, type PaymentResolution, type Side } from './mergeRules';
+import type { Route } from '../navigation';
+import type { Role } from '../types';
+import { mergeSummary, resolutionProblem, type ChargeSide, type DoublePayment, type MergeField, type MergeHistory, type MergePreview, type PaymentResolution, type Side } from './mergeRules';
 
 // 0.9.0 what the «Возможные дубли» screens show: the row on «Спортсмены», the notice on the athlete card and the state of
 // the merge button. Pure; the server decides the merge and the money, these only word it.
@@ -15,10 +17,11 @@ export function duplicatesRow(counts: { total: number; review: number }): { titl
 }
 
 /** The notice on the card of `athleteId` about one of its pairs. */
-export function cardNotice(pair: DuplicatePair, athleteId: unknown): { title: string; detail: string; action: string | null } {
+export function cardNotice(pair: DuplicatePair, athleteId: unknown, role: Role | string): { title: string; detail: string; action: string | null } {
   const other = otherSide(pair, athleteId);
   const title = `Возможный дубль: «${other.name}»${other.website ? ', запись с сайта' : ''}`;
-  if (pair.review) return { title, detail: WAITING, action: pair.canMerge ? 'Сравнить' : null };
+  // A merge waiting for the administrator is checked by the administrator only (the server refuses the others).
+  if (pair.review) return { title, detail: WAITING, action: role === 'federation_admin' ? 'Сравнить' : null };
   const detail = 'Та же фамилия, имя и дата рождения.' + (pair.canMerge ? '' : ' Объединить может администратор федерации.');
   return { title, detail, action: pair.canMerge ? 'Сравнить' : null };
 }
@@ -80,4 +83,21 @@ export function mergeScreenView(preview: MergePreview | null, state: { loading: 
     : paymentMode === 'review' ? `Оплата за ${months} есть на обеих записях. Объединение завершит администратор федерации после проверки.`
     : problem;
   return { canSubmit, submitLabel, paymentMode, notice };
+}
+
+/** The question before the button acts: a real merge warns there is no undo; sending for review only asks the administrator. */
+export function mergeConfirm(preview: MergePreview, view: MergeScreenView): { title: string; message: string; confirmText: string } {
+  if (view.paymentMode === 'review') return { title: 'Отправить администратору на проверку?', message: mergeSummary(preview, { final: false }), confirmText: view.submitLabel };
+  return { title: 'Объединить записи?', message: mergeSummary(preview), confirmText: 'Объединить' };
+}
+
+/**
+ * The stack after a finished merge: the merge screen goes, and so does a card of either record of the pair right under it
+ * (the removed one is gone, the kept one would be there twice); then the card that stayed opens once. From «Возможные дубли» the list stays.
+ */
+export function stackAfterMerge(stack: Route[], pairId: string, keptId: string): Route[] {
+  const next = stack.length && stack[stack.length - 1].name === 'athleteMerge' ? stack.slice(0, -1) : [...stack];
+  const top = next[next.length - 1];
+  if (top?.name === 'athlete' && pairId.split(':').includes(String(top.athleteId))) next.pop();
+  return [...next, { name: 'athlete', athleteId: keptId }];
 }

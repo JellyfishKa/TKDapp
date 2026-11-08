@@ -5,6 +5,7 @@ import { AboutScreen } from '../AboutScreen';
 import { AppVersionAdmin } from '../AppVersionAdmin';
 import { AddAthleteWizard, AthleteCard, AthleteMergeScreen, DuplicatesScreen, UnassignedAthletes, pendingNewAthletes } from '../athletes';
 import { mergeOutcome } from '../athletes/mergeRules';
+import { stackAfterMerge } from '../athletes/mergeView';
 import { ClientErrorsScreen } from '../ClientErrorsScreen';
 import { describeProblem } from '../errors';
 import { ApplicationScreen } from '../events/ApplicationScreen';
@@ -109,11 +110,12 @@ const screens: RouteScreens = {
   debtReminders: (_route, { data, accent, add, nav }) => <DebtRemindersScreen collections={data.collections} accent={accent} onCommand={add} onBack={nav.back} />,
   duplicates: (_route, { data, accent, add, nav }) => <DuplicatesScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
     onOpenMerge={(pairId, reviewId) => nav.navigate({ name: 'athleteMerge', pairId, reviewId })} />,
-  // The merge changed the server: the snapshot is fetched again; a finished merge opens the card that stayed.
+  // The merge changed the server: the snapshot is fetched again; a finished merge opens the card that stayed (stackAfterMerge).
   athleteMerge: (route, { data, accent, refresh, nav }) => <AthleteMergeScreen key={`${route.pairId}:${route.reviewId || ''}`} pairId={route.pairId} reviewId={route.reviewId} accent={accent} onBack={nav.back}
     onDone={result => {
-      void refresh(data); nav.back();
-      if (result.status === 'merged') nav.navigate({ name: 'athlete', athleteId: result.keptId });
+      void refresh(data);
+      if (result.status === 'merged') nav.replaceStack(stack => stackAfterMerge(stack, route.pairId, result.keptId));
+      else nav.back();
       showAlert('Готово', mergeOutcome(result));
     }} />,
   license: (_route, { data, nav }) => <LicenseScreen license={data.license || null} onBack={nav.back} />,

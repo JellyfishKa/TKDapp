@@ -5,10 +5,10 @@ import { describeProblem } from '../errors';
 import { callWithSession } from '../security/session';
 import { Notice, ScreenHeader } from '../ui';
 import {
-  initialChoices, initialResolutions, MERGE_OFFLINE, mergeLoadProblem, mergeRequest, mergeSummary,
+  initialChoices, initialResolutions, MERGE_OFFLINE, mergeLoadProblem, mergeRequest,
   type DoublePayment, type MergeChoices, type MergeField, type MergePreview, type MergeResult, type PaymentResolution, type Side,
 } from './mergeRules';
-import { absorbedLine, chargeSideLabel, fieldText, fieldValue, historyLine, mergeScreenView } from './mergeView';
+import { absorbedLine, chargeSideLabel, fieldText, fieldValue, historyLine, mergeConfirm, mergeScreenView } from './mergeView';
 import { Btn, Chip, Section, confirmAction, useUi } from './athleteUi';
 
 export type AthleteMergeScreenProps = {
@@ -74,7 +74,8 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
   function submit() {
     if (!preview || !view.canSubmit) return;
     const current = preview;
-    confirmAction('Объединить записи?', mergeSummary(current), 'Объединить', () => void send(current));
+    const ask = mergeConfirm(current, view);
+    confirmAction(ask.title, ask.message, ask.confirmText, () => void send(current));
   }
 
   function fieldRow(field: MergeField) {

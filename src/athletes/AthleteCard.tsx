@@ -153,7 +153,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   return <View style={ui.screen}>
     <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
       <ScreenHeader title="Карточка спортсмена" purpose="Данные, группы, посещаемость и оплаты." onBack={mode === 'view' ? onBack : () => { setError(''); setMode('view'); }} />
-      <DuplicateNotice collections={collections} athleteId={athlete.id} />
+      <DuplicateNotice collections={collections} athleteId={athlete.id} role={role} />
       <Text style={ui.title}>{entityName(athlete)}</Text>
       {grading ? <Text testID="athlete-card-grade" style={ui.strong}>{grading}</Text> : null}
       <Text style={ui.text}>{[ageLabel(age), formatRuDate(athlete.birthDate) ? `родился(ась) ${formatRuDate(athlete.birthDate)}` : 'дата рождения не указана'].filter(Boolean).join(' · ')}</Text>
