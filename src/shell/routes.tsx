@@ -13,6 +13,7 @@ import { ResultsScreen } from '../events/ResultsScreen';
 import { saveProfile } from '../local';
 import type { Navigation, Route } from '../navigation';
 import { PriceListScreen } from '../prices/PriceListScreen';
+import { DebtRemindersScreen } from '../parents/DebtRemindersScreen';
 import { AthleteProfileForm } from '../register/AthleteProfileForm';
 import { RegisterScreen } from '../register/RegisterScreen';
 import { DaysOffScreen } from '../schedule/DaysOffScreen';
@@ -104,6 +105,7 @@ const screens: RouteScreens = {
   appVersionAdmin: (_route, { server, nav }) => <AppVersionAdmin base={server} onBack={nav.back} />,
   daysOff: (_route, { data, add, nav }) => <DaysOffScreen collections={data.collections} role={data.staff.role} onCommand={add} onBack={nav.back} />,
   priceList: (_route, { data, accent, add, nav }) => <PriceListScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back} />,
+  debtReminders: (_route, { data, accent, add, nav }) => <DebtRemindersScreen collections={data.collections} accent={accent} onCommand={add} onBack={nav.back} />,
   license: (_route, { data, nav }) => <LicenseScreen license={data.license || null} onBack={nav.back} />,
   about: (_route, { data, server, syncing, nav }) => <AboutScreen data={data} server={server} syncing={syncing} onBack={nav.back} />,
   clientErrors: (_route, { server, nav }) => <ClientErrorsScreen base={server} onBack={nav.back} />,

@@ -85,6 +85,8 @@ export function commandLabel(type: string, payload?: Record<string, unknown>): s
     'priceItem.reorder': 'Порядок прайса',
     'clubPrice.set': 'Цена клуба',
     'clubPrice.clear': 'Цена клуба как у федерации',
+    // 0.9.0
+    'parentReminder.send': 'Напоминание родителям об оплате',
   };
   return labels[type] || type;
 }

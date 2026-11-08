@@ -21,6 +21,7 @@ import { BackHandler } from './backHandler';
  *   navigate({ name: 'appVersionAdmin' });         // «Обновление приложения» (admin)
  *   navigate({ name: 'daysOff' });                 // «Выходные и праздники» (club leader / admin)
  *   navigate({ name: 'priceList' });               // «Прайс» of the club (every role)
+ *   navigate({ name: 'debtReminders' });           // «Напомнить об оплате» parents in VK (every role)
  *   back();                                         // pop; no-op on an empty stack
  *   reset();                                        // drop every pushed screen (e.g. on sign-out)
  *
@@ -57,6 +58,8 @@ export type Route =
   | { name: 'daysOff' }
   /** «Прайс» (0.8.11, every role): the club's prices for parents; the administrator and club leaders edit it. */
   | { name: 'priceList' }
+  /** «Напомнить об оплате» (0.9.0, every role): the VK bot reminds the parents of the athletes who owe for a month. */
+  | { name: 'debtReminders' }
   /** «Тариф» (0.8.0): plan, usage against the limits, features. */
   | { name: 'license' }
   | { name: 'staff' }
