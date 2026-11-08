@@ -43,7 +43,8 @@ export function tabContent(tab: Tab, ctx: TabContext): React.ReactNode {
       onNewAthlete={ctx.openAddAthlete}
       onOpenPayments={() => ctx.setTab('payments')}
       onOpenEvents={() => ctx.setTab('events')} />} /> : null}
-    {tab === 'athletes' ? <AthletesScreen data={data} add={add} onAthletePress={a => nav.navigate({ name: 'athlete', athleteId: a.id })} onAddAthlete={ctx.openAddAthlete} onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })} focus={ctx.athletesFocus} /> : null}
+    {tab === 'athletes' ? <AthletesScreen data={data} add={add} onAthletePress={a => nav.navigate({ name: 'athlete', athleteId: a.id })} onAddAthlete={ctx.openAddAthlete} onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })}
+      onOpenDuplicates={() => nav.navigate({ name: 'duplicates' })} focus={ctx.athletesFocus} /> : null}
     {tab === 'events' ? <EventsScreen data={data} add={add} openForm={openForm} selectedCompetition={ctx.selectedCompetition} onSelectCompetition={ctx.setSelectedCompetition} selectedCamp={ctx.selectedCamp} onSelectCamp={ctx.setSelectedCamp} /> : null}
     {tab === 'payments' ? <PaymentsScreen data={data} add={add} openForm={openForm} onChanged={async () => { await ctx.refresh(data); }} /> : null}
     {tab === 'more' ? <MoreScreen data={data} navigate={nav.navigate} server={ctx.server} /> : null}

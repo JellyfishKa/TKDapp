@@ -3,7 +3,8 @@ import { KeyboardAvoidingView, ScrollView, View, ViewStyle } from 'react-native'
 import type { EdgeInsets } from 'react-native-safe-area-context';
 import { AboutScreen } from '../AboutScreen';
 import { AppVersionAdmin } from '../AppVersionAdmin';
-import { AddAthleteWizard, AthleteCard, UnassignedAthletes, pendingNewAthletes } from '../athletes';
+import { AddAthleteWizard, AthleteCard, AthleteMergeScreen, DuplicatesScreen, UnassignedAthletes, pendingNewAthletes } from '../athletes';
+import { mergeOutcome } from '../athletes/mergeRules';
 import { ClientErrorsScreen } from '../ClientErrorsScreen';
 import { describeProblem } from '../errors';
 import { ApplicationScreen } from '../events/ApplicationScreen';
@@ -106,6 +107,15 @@ const screens: RouteScreens = {
   daysOff: (_route, { data, add, nav }) => <DaysOffScreen collections={data.collections} role={data.staff.role} onCommand={add} onBack={nav.back} />,
   priceList: (_route, { data, accent, add, nav }) => <PriceListScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back} />,
   debtReminders: (_route, { data, accent, add, nav }) => <DebtRemindersScreen collections={data.collections} accent={accent} onCommand={add} onBack={nav.back} />,
+  duplicates: (_route, { data, accent, add, nav }) => <DuplicatesScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
+    onOpenMerge={(pairId, reviewId) => nav.navigate({ name: 'athleteMerge', pairId, reviewId })} />,
+  // The merge changed the server: the snapshot is fetched again; a finished merge opens the card that stayed.
+  athleteMerge: (route, { data, accent, refresh, nav }) => <AthleteMergeScreen key={`${route.pairId}:${route.reviewId || ''}`} pairId={route.pairId} reviewId={route.reviewId} accent={accent} onBack={nav.back}
+    onDone={result => {
+      void refresh(data); nav.back();
+      if (result.status === 'merged') nav.navigate({ name: 'athlete', athleteId: result.keptId });
+      showAlert('Готово', mergeOutcome(result));
+    }} />,
   license: (_route, { data, nav }) => <LicenseScreen license={data.license || null} onBack={nav.back} />,
   about: (_route, { data, server, syncing, nav }) => <AboutScreen data={data} server={server} syncing={syncing} onBack={nav.back} />,
   clientErrors: (_route, { server, nav }) => <ClientErrorsScreen base={server} onBack={nav.back} />,
@@ -118,7 +128,7 @@ export function renderRoute(route: Route, ctx: RouteContext): React.ReactNode {
 }
 
 /** Route screens that bring their own ScrollView and header; the overlay must not wrap them in another one. */
-const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'federationApplication', 'entryEditor', 'results']);
+const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'federationApplication', 'entryEditor', 'results', 'duplicates', 'athleteMerge']);
 
 /** The open route over the tabs, or nothing when no route is open. */
 export function routeOverlay(ctx: RouteContext, insets: EdgeInsets, s: { overlay: ViewStyle; page: ViewStyle }): React.ReactNode {

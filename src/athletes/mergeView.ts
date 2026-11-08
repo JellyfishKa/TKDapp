@@ -1,0 +1,83 @@
+import { formatKopecks, formatRuDate } from './athleteStats';
+import { otherSide, type DuplicatePair } from './duplicates';
+import { resolutionProblem, type ChargeSide, type DoublePayment, type MergeField, type MergeHistory, type MergePreview, type PaymentResolution, type Side } from './mergeRules';
+
+// 0.9.0 what the «Возможные дубли» screens show: the row on «Спортсмены», the notice on the athlete card and the state of
+// the merge button. Pure; the server decides the merge and the money, these only word it.
+
+const WAITING = 'Объединение ждёт проверки администратора.';
+
+/** The row on «Спортсмены»; null when there is nothing to compare. */
+export function duplicatesRow(counts: { total: number; review: number }): { title: string; subtitle: string } | null {
+  if (counts.total <= 0) return null;
+  const subtitle = 'Сравнить и объединить записи одного спортсмена' + (counts.review > 0 ? ` · ждут проверки: ${counts.review}` : '');
+  return { title: `Возможные дубли: ${counts.total}`, subtitle };
+}
+
+/** The notice on the card of `athleteId` about one of its pairs. */
+export function cardNotice(pair: DuplicatePair, athleteId: unknown): { title: string; detail: string; action: string | null } {
+  const other = otherSide(pair, athleteId);
+  const title = `Возможный дубль: «${other.name}»${other.website ? ', запись с сайта' : ''}`;
+  if (pair.review) return { title, detail: WAITING, action: pair.canMerge ? 'Сравнить' : null };
+  const detail = 'Та же фамилия, имя и дата рождения.' + (pair.canMerge ? '' : ' Объединить может администратор федерации.');
+  return { title, detail, action: pair.canMerge ? 'Сравнить' : null };
+}
+
+/** One pair on «Возможные дубли»: both names, then birth date, «с сайта» and the clubs. */
+export function pairLines(pair: DuplicatePair): { names: string; detail: string; review: string | null } {
+  const side = (index: 0 | 1) => [pair.names[index], pair.website[index] ? 'с сайта' : '', pair.clubs[index] || ''].filter(Boolean).join(' · ');
+  return {
+    names: `${pair.names[0]} и ${pair.names[1]}`,
+    detail: [`Дата рождения ${formatRuDate(pair.birthDate) || 'не указана'}`, side(0), side(1)].join('\n'),
+    review: pair.review ? `Ждёт проверки администратора${pair.review.by ? ` · ${pair.review.by}` : ''}` : null,
+  };
+}
+
+export function historyLine(history: MergeHistory): string {
+  return `история: посещений ${history.attendance}, оплат ${history.payments}, аттестаций ${history.grades}, турниров ${history.entries}`;
+}
+
+/** A field value as the chip or the plain row shows it. */
+export function fieldText(value: string): string {
+  return value.trim() || 'не указано';
+}
+
+/** The value that stays: the picked one, or the filled one when only one record has it (the server's rule). */
+export function fieldValue(field: MergeField, side: Side | undefined): string {
+  if (field.choose) return side === 'removed' ? field.removed : field.kept;
+  return field.kept.trim() ? field.kept : field.removed;
+}
+
+/** Charges of the month in another hall that the covering payment also closes (`absorbed` of the other side). */
+export function absorbedLine(double: DoublePayment, covering: Side): string | null {
+  const absorbed = covering === 'kept' ? double.absorbed.removed : double.absorbed.kept;
+  return absorbed.length ? `Эта оплата закроет и счета другого зала за тот же месяц: ${absorbed.map(charge => charge.label).join(', ')}.` : null;
+}
+
+/** One side of a charge collision; a cancelled charge has no choice. */
+export function chargeSideLabel(side: ChargeSide): string {
+  if (side.cancelled) return 'отменён';
+  return `${formatKopecks(side.amountKopecks)} · ${side.paidKopecks > 0 ? `оплачено ${formatKopecks(side.paidKopecks)}` : 'не оплачено'}`;
+}
+
+export type MergeScreenView = { canSubmit: boolean; submitLabel: string; paymentMode: 'none' | 'review' | 'resolve'; notice: string | null };
+
+/**
+ * The merge button and the line above it. Only the administrator decides a double payment at once ('resolve'); for a coach
+ * or a club leader the merge goes to the administrator ('review'). The button waits for the preview: the merge is online only.
+ */
+export function mergeScreenView(preview: MergePreview | null, state: { loading: boolean; problem: { offline: boolean; message: string } | null; busy: boolean },
+  resolutions: Record<string, PaymentResolution>): MergeScreenView {
+  const paymentMode = !preview || !preview.doublePayments.length ? 'none' : preview.canResolvePayments ? 'resolve' : 'review';
+  const submitLabel = paymentMode === 'review' ? 'Отправить на проверку администратору' : 'Объединить';
+  // A merge already waiting for the administrator is not sent a second time (the server refuses it).
+  const waiting = Boolean(preview?.review) && !preview?.canResolvePayments;
+  const problem = preview && paymentMode === 'resolve' ? resolutionProblem(preview, resolutions) : null;
+  const canSubmit = !state.loading && !state.busy && !state.problem && Boolean(preview) && !problem && !waiting;
+  const months = (preview?.doublePayments || []).map(double => double.label).join(', ');
+  const notice = state.problem ? state.problem.message
+    : waiting ? WAITING
+    : paymentMode === 'review' ? `Оплата за ${months} есть на обеих записях. Объединение завершит администратор федерации после проверки.`
+    : problem;
+  return { canSubmit, submitLabel, paymentMode, notice };
+}

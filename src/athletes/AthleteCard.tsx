@@ -13,6 +13,7 @@ import {
   performanceLabel, phoneHref,
 } from './athleteStats';
 import { AssignPicker } from './AssignPicker';
+import { DuplicateNotice } from './DuplicateNotice';
 import { athleteHall, liveGroups, placeState } from './placement';
 import { useNavigation } from '../navigation';
 import { athleteSettlements, currentPeriod, methodLabel } from '../monthlyPayments';
@@ -152,6 +153,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   return <View style={ui.screen}>
     <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
       <ScreenHeader title="Карточка спортсмена" purpose="Данные, группы, посещаемость и оплаты." onBack={mode === 'view' ? onBack : () => { setError(''); setMode('view'); }} />
+      <DuplicateNotice collections={collections} athleteId={athlete.id} />
       <Text style={ui.title}>{entityName(athlete)}</Text>
       {grading ? <Text testID="athlete-card-grade" style={ui.strong}>{grading}</Text> : null}
       <Text style={ui.text}>{[ageLabel(age), formatRuDate(athlete.birthDate) ? `родился(ась) ${formatRuDate(athlete.birthDate)}` : 'дата рождения не указана'].filter(Boolean).join(' · ')}</Text>
