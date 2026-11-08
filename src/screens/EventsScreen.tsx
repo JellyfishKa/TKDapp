@@ -20,7 +20,6 @@ type Props = {
   data: AppData;
   add: AddCommand;
   openForm: OpenForm;
-  invite: (entry: Entity) => Promise<void>;
   selectedCompetition: string;
   onSelectCompetition: (id: string) => void;
   selectedCamp: string;
@@ -31,7 +30,7 @@ type Props = {
 const noop = () => {};
 
 /** «Турниры»: competitions (entries, performances, results, files) and summer camps. */
-export function EventsScreen({ data, add, openForm, invite, selectedCompetition, onSelectCompetition, selectedCamp, onSelectCamp }: Props) {
+export function EventsScreen({ data, add, openForm, selectedCompetition, onSelectCompetition, selectedCamp, onSelectCamp }: Props) {
   const blockStyles = useBlockStyles();
   const s = useStyles();
   const { accent } = useUiTheme();
@@ -114,7 +113,6 @@ export function EventsScreen({ data, add, openForm, invite, selectedCompetition,
         {waiting.length ? waiting.map(a => <View key={id(a)} style={s.entry}>
           <Text style={s.entryName}>{athleteName(a.athleteId)}</Text>
           <Text style={s.entryStatus}>{entryStatusLabel(a.status)}</Text>
-          {a.status === 'invited' && !archived ? <Button title="Отправить приглашение в VK" kind="outline" onPress={() => void invite(a)} /> : null}
           {a.status === 'guardian_confirmed' && !archived ? <Button title="Проверить заявку" icon="check" onPress={() => add('event.entry.verify', { entryId: a.id }).catch(noop)} /> : null}
         </View>) : <Text style={blockStyles.help}>Все заявки проверены.</Text>}
       </Section>

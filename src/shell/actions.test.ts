@@ -8,7 +8,7 @@ vi.mock('../license', () => ({ licenseRefusal: () => h.refusal || null }));
 vi.mock('../local', () => ({ getSession: async () => null, UnsentChangesError: class extends Error {} }));
 vi.mock('../launch', () => ({ reloadPage: () => {} }));
 vi.mock('../appUpdate', () => ({ fetchAppVersion: async () => null }));
-vi.mock('../api', () => ({ guardianLinkCode: async () => ({}), inviteGuardian: async () => [], logout: async () => {} }));
+vi.mock('../api', () => ({ logout: async () => {} }));
 vi.mock('../sync', () => ({
   newCommand: (type: string, payload: Record<string, unknown>) => ({ id: `cmd-${type}`, type, payload }),
   queueCommand: async (command: { id: string }) => { if (h.queueFails) throw new Error('disk full'); h.queued.push(command.id); },

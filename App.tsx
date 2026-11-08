@@ -36,7 +36,7 @@ import { useSync } from './src/shell/useSync';
 import { AddCommand, routeOverlay } from './src/shell/routes';
 import { tabContent } from './src/shell/tabs';
 import { useDeviceDisabled, useMappedLesson } from './src/shell/effects';
-import { endServerSession, queueChange, showLinkCode, signOutRefused, updateApp } from './src/shell/actions';
+import { endServerSession, queueChange, signOutRefused, updateApp } from './src/shell/actions';
 import { SyncProblemBanner, TopBar, useShellStyles } from './src/shell/TopBar';
 import { addAthleteRoute, navItems, selectedClubId, syncStatus } from './src/shell/derived';
 
@@ -286,7 +286,6 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
   const routeContext = {
     data, nav, server, accent, syncing, appearance, selectedGroup, selectedLesson, selectGroup, setSelectedLesson, setData, add, openForm, refresh, reload,
     scheduleSilent: sync.scheduleSilent, isSyncing: sync.isSyncing,
-    showLinkCode: (familyId: string | number) => void showLinkCode(familyId),
     openGroupAssignment: (athlete: Entity) => { setAthletesFocus(athletesFocusFor(data.collections, athlete)); nav.reset(); setTab('athletes'); },
     changeFederation: () => void changeFederation(), signOutOfAccount: () => void signOutOfAccount(), sendThenSignOut: () => void sendThenSignOut(),
   };

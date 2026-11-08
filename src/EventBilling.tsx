@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import { Text, View } from 'react-native';
-import { createEventCharge, remindEventCharge } from './api';
+import { createEventCharge } from './api';
 import { CHARGE_PAID_TEXT, buildChargeCancel, chargeCancelBlock, dueDateEndIso, parseAmountKopecks } from './billingRules';
 import { deleteMeta, getMeta, getSession, putMeta } from './local';
 import { Collections, Entity, Role, asText, entityName, sameId } from './types';
@@ -78,19 +78,6 @@ export function EventBilling({ collections, accent, onChanged, role, onCommand }
     }
     finally { busyLock.current = false; setBusy(false); }
   }
-  async function remind(charge: Entity) {
-    if (busyLock.current) return;
-    busyLock.current = true; setBusy(true); setError('');
-    try {
-      const session = await getSession();
-      if (!session) throw new Error('Войдите в приложение снова');
-      const result = (await remindEventCharge(session.base, session.token, Number(charge.id))).data;
-      const sent = result.recipients?.filter(person => person.status === 'sent').length || 0;
-      showAlert('Напоминание', result.balanceKopecks === 0 ? 'Счёт уже оплачен.' : sent ? `Напоминание отправлено родителям: ${sent}.` : 'Не удалось отправить сообщение.');
-    } catch (e) { setError(asText((e as Error).message)); }
-    finally { busyLock.current = false; setBusy(false); }
-  }
-
   function cancelCharge(charge: Entity) {
     if (!onCommand || !role) return;
     const draft = buildChargeCancel(collections, charge, cancelReason, role);
@@ -132,7 +119,6 @@ export function EventBilling({ collections, accent, onChanged, role, onCommand }
               return <Card key={key}>
                 <Text style={[{ color: colors.ink, fontSize: textSize.body, fontWeight: '700' }, cancelled && { color: colors.muted, textDecorationLine: 'line-through' }]}>{kindLabel(charge.kind)} · {cancelled ? moneyKopecks(charge.amountKopecks) : `осталось оплатить ${moneyKopecks(balance)}`}{charge.dueAt && !cancelled ? `, до ${date(charge.dueAt)}` : ''}</Text>
                 {cancelled ? <Text style={blockStyles.help}>Счёт отменён{asText(charge.cancelReason).trim() ? `: ${asText(charge.cancelReason).trim()}` : ''}{charge.pendingSync === true ? ' · ждёт отправки' : ''}</Text> : null}
-                {charge.status === 'open' && balance > 0 ? <Button title="Напомнить родителю в VK" kind="outline" disabled={busy} onPress={() => void remind(charge)} /> : null}
                 {isAdmin && !cancelled && cancelling !== key ? <>
                   <Button testID={`charge-cancel-${key}`} title={charge.pendingSync === true ? 'Отменить счёт · ждёт отправки' : 'Отменить счёт'} kind="danger" disabled={busy || !!cancelBlock}
                     accessibilityHint={cancelBlock || 'Счёт перестанет быть долгом'} onPress={() => { setError(''); setCancelReason(''); setCancelling(key); }} />

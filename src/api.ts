@@ -210,9 +210,6 @@ export async function grantGroup(base: string, token: string, staffId: number, g
 export async function createEventCharge(base: string, token: string, entryId: number, kind: 'event' | 'camp' | 'travel' | 'lodging', amountKopecks: number, requestKey: string, dueAt?: string): Promise<{ data: Entity }> {
   return request(base, `/api/mobile/events/entries/${entryId}/charges`, token, { kind, amountKopecks, requestKey, ...(dueAt ? { dueAt } : {}) });
 }
-export async function remindEventCharge(base: string, token: string, chargeId: number): Promise<{ data: { balanceKopecks: number; recipients?: Array<{ status: string; error?: string }> } }> {
-  return request(base, `/api/mobile/events/charges/${chargeId}/remind`, token, {});
-}
 /** Where a rotated refresh token is kept (App sets the secure store), so every caller of refreshToken() persists it. */
 let keepRefreshToken: ((refreshToken: string, epoch?: number) => Promise<void>) | null = null;
 export function configureRefreshTokenStore(store: ((refreshToken: string, epoch?: number) => Promise<void>) | null): void { keepRefreshToken = store; }
@@ -271,14 +268,6 @@ export async function listClientErrors(base: string, token: string): Promise<Cli
 }
 export async function sendCommands(base: string, token: string, commands: Command[]): Promise<SyncResponse> {
   return request(base, '/api/mobile/commands', token, { commands });
-}
-export async function inviteGuardian(base: string, token: string, entryId: string | number): Promise<Array<{ status: string; error?: string }>> {
-  const response = await request<{ data: Array<{ status: string; error?: string }> }>(base, `/api/mobile/events/entries/${entryId}/invite`, token, {});
-  return response.data;
-}
-export async function guardianLinkCode(base: string, token: string, familyId: string | number): Promise<{ code: string; expiresInSeconds: number }> {
-  const response = await request<{ data: { code: string; expiresInSeconds: number } }>(base, `/api/mobile/events/families/${familyId}/vk-link-code`, token, {});
-  return response.data;
 }
 /** «Проверка заявки» on the server (0.4.0): the draw sheet's rules for the entries the signed-in staff member may see. */
 export async function drawSheetCheck(base: string, token: string, eventId: string | number): Promise<unknown> {

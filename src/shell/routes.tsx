@@ -55,7 +55,6 @@ export type RouteContext = {
   scheduleSilent: () => void;
   /** True while a sync runs (the theme waits for it before sending the new colours). */
   isSyncing: () => boolean;
-  showLinkCode: (familyId: string | number) => void;
   openGroupAssignment: (athlete: Entity) => void;
   changeFederation: () => void;
   signOutOfAccount: () => void;
@@ -83,8 +82,8 @@ const screens: RouteScreens = {
   security: (_route, { nav }) => <SecurityScreen onBack={nav.back} />,
   staff: (_route, { data, server, accent, add, refresh, nav }) => <StaffScreen base={server} role={data.staff.role} collections={data.collections} accent={accent} staffId={data.staff.id} staffName={data.staff.fullName} onCommand={(type, payload) => add(type, payload)} onChanged={async () => { await refresh(data); }} onBack={nav.back}
     pending={data.outbox.filter(command => !data.applied?.includes(command.id))} />,
-  athlete: (route, { data, accent, add, showLinkCode, openGroupAssignment, nav }) => <AthleteCard key={String(route.athleteId)} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
-    onRequestVkCode={showLinkCode} onOpenGroupAssignment={openGroupAssignment}
+  athlete: (route, { data, accent, add, openGroupAssignment, nav }) => <AthleteCard key={String(route.athleteId)} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
+    onOpenGroupAssignment={openGroupAssignment}
     onOpenProfile={athleteId => nav.navigate({ name: 'athleteProfile', athleteId })} />,
   acceptPayment: (route, { data, add, nav }) => <AcceptPaymentScreen key={`${route.athleteId}:${route.period || ''}`} athleteId={route.athleteId} initialPeriod={route.period} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />,
   equipmentSale: (route, { data, add, nav }) => <EquipmentSaleScreen key={String(route.athleteId ?? '')} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />,

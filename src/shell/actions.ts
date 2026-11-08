@@ -1,13 +1,13 @@
 import { Dispatch, SetStateAction } from 'react';
 import { Linking, Platform } from 'react-native';
-import { guardianLinkCode, inviteGuardian, logout } from '../api';
+import { logout } from '../api';
 import { fetchAppVersion } from '../appUpdate';
 import { describeProblem } from '../errors';
 import { reloadPage } from '../launch';
 import { licenseRefusal } from '../license';
 import { getSession, UnsentChangesError } from '../local';
 import { AppData, loadData, newCommand, queueCommand } from '../sync';
-import { asText, Entity } from '../types';
+import { Entity } from '../types';
 import { showAlert } from '../ui/dialog';
 
 /** Message shown (and thrown to the caller) when a change could not be written to the phone's database. */
@@ -65,16 +65,3 @@ export function updateApp(server: string) {
     .catch(() => showAlert('Обновите приложение', 'Ссылку на новую версию TKDapp можно получить у руководителя или администратора федерации.'));
 }
 
-export async function showLinkCode(familyId: string | number) {
-  const session = await getSession();
-  if (!session) return;
-  try { const result = await guardianLinkCode(session.base, session.token, familyId); showAlert('Код для родителя', `Попросите родителя написать в сообщения сообщества VK: КОД ${result.code}\nКод действует 15 минут.`); }
-  catch (error) { showAlert('Не удалось получить код', describeProblem(error, 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.').message); }
-}
-
-export async function invite(entry: Entity) {
-  const session = await getSession();
-  if (!session) return;
-  try { const results = await inviteGuardian(session.base, session.token, entry.id); showAlert(results.every(r => r.status === 'sent') ? 'Приглашение отправлено' : 'Проверьте доставку', results.map(r => r.error || r.status).join('\n')); }
-  catch (error) { showAlert('Не удалось отправить приглашение', asText((error as Error).message)); }
-}

@@ -22,11 +22,12 @@ import { currentGrade, field } from '../register/profileRules';
 import { athleteResults } from '../events/resultRules';
 import { AnonymizeBlock, ConsentBlock } from '../consents/ConsentBlock';
 import { isAnonymized } from '../consents/consentRules';
+import { parentBotLine } from '../parents/parentBot';
+import { useLicense } from '../licenseContext';
 
 export type AthleteCardProps = {
   athleteId: string | number; collections: Collections; role: Role; accent: string;
   onCommand: OnCommand; onBack: () => void;
-  onRequestVkCode?: (familyId: string | number) => void;
   /** Optional link to the group assignment screen (TrainingManagement) for bulk work. */
   onOpenGroupAssignment?: (athlete: Entity) => void;
   /** Opens «Профиль и аттестация» (register data and grade exams) of this athlete. */
@@ -35,9 +36,10 @@ export type AthleteCardProps = {
 type Mode = 'view' | 'details' | 'groups' | 'hall' | 'family';
 
 /** Full-screen athlete card. Editors (admin, club leader) can change data, hall and groups; coaches only read. */
-export function AthleteCard({ athleteId, collections, role, accent, onCommand, onBack, onRequestVkCode, onOpenGroupAssignment, onOpenProfile }: AthleteCardProps) {
+export function AthleteCard({ athleteId, collections, role, accent, onCommand, onBack, onOpenGroupAssignment, onOpenProfile }: AthleteCardProps) {
   const { colors } = useUiTheme();
   const ui = useUi();
+  const { license } = useLicense();
   const [mode, setMode] = useState<Mode>('view');
   const [historyOpen, setHistoryOpen] = useState(false); const [allPayments, setAllPayments] = useState(false); const [allAttendance, setAllAttendance] = useState(false);
   const [name, setName] = useState(''); const [birth, setBirth] = useState(''); const [status, setStatus] = useState<'active' | 'inactive'>('active'); const [inactiveFrom, setInactiveFrom] = useState('');
@@ -284,7 +286,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
           {asText(family.email).trim() ? <Text style={ui.help}>{asText(family.email).trim()}</Text> : null}
           {family.pendingSync === true ? <Text style={ui.help}>Новые контакты ждут отправки на сервер.</Text> : null}
           {tel ? <Btn kind="primary" accent={accent} title={`Позвонить ${phone}`} accessibilityLabel={`Позвонить родителю по номеру ${phone}`} onPress={() => void call()} /> : null}
-          {onRequestVkCode && family.id != null ? <Btn accent={accent} title="Код для родителя в VK" onPress={() => onRequestVkCode(family.id)} /> : null}
+          {family.id != null ? <Text style={ui.help}>{parentBotLine(collections, family.id, license)}</Text> : null}
           {/* 0.8.5: the administrator and the athlete's club leader fix the parents' name, phone and e-mail (also offline). */}
           {editor && mode === 'family' ? <View testID="family-edit-form" style={ui.card}>
             <Field testID="family-edit-name" label="Родитель или представитель" value={familyName} onChangeText={setFamilyName} autoCapitalize="words" placeholder="Иванова Мария" maxLength={255} />
