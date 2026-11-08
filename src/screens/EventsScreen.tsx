@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
-import { athleteStatus, isFormerForCoach } from '../athletes/athleteStats';
 import { EventTools } from '../EventTools';
 import { canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { buildEventArchive, isEventArchived, visibleEvents } from '../events/eventArchive';
@@ -9,7 +8,7 @@ import { eventLevelLabel, festivalDisciplinesOf } from '../events/eventLevel';
 import { DISCIPLINE_LABELS } from '../events/entryRules';
 import { WeightCategoriesPanel } from '../events/WeightCategoriesPanel';
 import { DeadlineDrops, TripInvitePanel } from '../events/TripPanels';
-import { parentsLinked } from '../events/tripInvite';
+import { activeEntries, parentsLinked } from '../events/tripInvite';
 import { featureOn } from '../license';
 import { useNavigation } from '../navigation';
 import { ApplicationSize } from './LicenseScreen';
@@ -60,7 +59,8 @@ export function EventsScreen({ data, add, openForm, selectedCompetition, onSelec
     else confirmAction('Вернуть турнир из архива?', `«${entityName(event)}» снова появится в списке, заявки и результаты откроются.`, 'Вернуть', send, false);
   }
   const selectedCampEntity = camps.find(c => id(c) === selectedCamp) || camps[0];
-  const campEntries = applications.filter(a => selectedCampEntity && sameId(a.eventId, selectedCampEntity.id));
+  // 0.9.0: a withdrawn entry (taken out, or dropped at the deadline) is not «записан»; it can be entered again.
+  const campEntries = selectedCampEntity ? activeEntries(collections, selectedCampEntity.id) : [];
   // 0.8.4: an entry taken out of the application («Снят с заявки») is not shown anywhere on the tournament.
   const eventApplications = applications.filter(a => selectedEventEntity && sameId(a.eventId, selectedEventEntity.id) && a.status !== 'withdrawn');
   const activeApplications = eventApplications.filter(a => {
@@ -156,7 +156,7 @@ export function EventsScreen({ data, add, openForm, selectedCompetition, onSelec
       </Section>
       <DeadlineDrops collections={collections} eventId={selectedCampEntity.id} />
       <Text style={blockStyles.help}>Заявка, созданная без интернета, не бронирует место. Сервер подтвердит место после ответа родителя.</Text>
-      <AddAthletes title="Записать спортсмена на сборы" candidates={athletes.filter(a => athleteStatus(a) === 'active' && !isFormerForCoach(collections, a, data.staff.role) && !campEntries.some(e => sameId(e.athleteId, a.id)))} onAdd={a => add('event.entry.create', { eventId: selectedCampEntity.id, athleteId: a.id }).catch(noop)} />
+      <AddAthletes title="Записать спортсмена на сборы" candidates={entryCandidates(collections, data.staff, selectedCampEntity)} onAdd={a => add('event.entry.create', { eventId: selectedCampEntity.id, athleteId: a.id }).catch(noop)} />
       {isEventArchived(selectedCampEntity) ? null : <TripInvitePanel collections={collections} staff={data.staff} event={selectedCampEntity} accent={accent} onCommand={onCommand} />}
     </Card> : null}
   </View>;

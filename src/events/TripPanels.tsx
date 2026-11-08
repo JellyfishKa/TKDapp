@@ -7,7 +7,7 @@ import { PARENT_BOT_OFF_TEXT } from '../parents/parentBot';
 import { asText, Collections, Entity, entityName, sameId, Staff } from '../types';
 import { Button, confirmAction, Notice, Row, Section, space, useBlockStyles } from '../ui';
 import { entryStatusLabel } from '../screens/model';
-import { buildTripInvite, deadlineDrops, inviteGroupChoices, inviteGroupsPreview } from './tripInvite';
+import { buildTripInvite, deadlineDrops, inviteConfirmTitle, inviteGroupChoices, inviteGroupsPreview } from './tripInvite';
 
 type InviteProps = { collections: Collections; staff: Staff; event: Entity; accent: string; onCommand: OnCommand };
 
@@ -34,7 +34,7 @@ export function TripInvitePanel({ collections, staff, event, accent, onCommand }
     const draft = buildTripInvite(collections, staff.role, event, chosen);
     if (!draft.ok) { setError(draft.error); return; }
     const count = preview.invite.length;
-    confirmAction(`Пригласить ${count} спортсменов?`, 'Родители получат в VK приглашение с кнопкой «Участвуем».', 'Пригласить',
+    confirmAction(inviteConfirmTitle(count), 'Родители получат в VK приглашение с кнопкой «Участвуем».', 'Пригласить',
       () => void run([draft]).then(done => { if (done) { setChosen([]); setOpen(false); } }), false);
   }
 

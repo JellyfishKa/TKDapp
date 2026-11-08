@@ -3,7 +3,8 @@ import { EVENT_ARCHIVED_TEXT } from '../archive';
 import { projectPending } from '../offlineQueue';
 import { commandLabel, entryStatusLabel } from '../screens/model';
 import type { Collections, Staff } from '../types';
-import { buildTripInvite, deadlineDrops, inviteGroupChoices, inviteGroupsPreview, parentsLinked, projectTripInvite } from './tripInvite';
+import { entryCandidates } from './federationEvents';
+import { activeEntries, buildTripInvite, deadlineDrops, inviteConfirmTitle, inviteGroupChoices, inviteGroupsPreview, parentsLinked, projectTripInvite } from './tripInvite';
 
 // 0.9.0 group invitations (TKDsite trip.inviteGroups) and the drop-out at the deadline. Demo data only.
 // Groups 7 «Дети 7–9 лет» and 8 «Подростки» of club 3, group 9 «Взрослые» of club 4 (and an archived group 10 of club 3);
@@ -47,6 +48,19 @@ describe('group invitations', () => {
     expect(inviteGroupChoices(c, admin, campOfClub3).map(g => g.id)).toEqual([7, 8]);
     // A federation tournament: every visible group, by name; archived groups never.
     expect(inviteGroupChoices(c, leader, competition).map(g => g.id)).toEqual([9, 7, 8]);
+    // A coach also reaches the groups of his synced grants (as entryCandidates).
+    const granted = { ...c, staffGrants: [{ id: 1, staffId: 5, groupId: 8 }, { id: 2, staffId: 99, groupId: 9 }] };
+    expect(inviteGroupChoices(granted, coach, competition).map(g => g.id)).toEqual([7, 8]);
+  });
+
+  it('a camp: a child dropped out (or taken out) can be entered again; «Записаны» lists only entries still in the application', () => {
+    // Athlete 15 dropped out of camp 20 at the deadline; 11 is still entered.
+    const camp = { ...c, eventEntries: [...(c.eventEntries || []), { id: 44, eventId: 20, athleteId: 11, status: 'confirmed' }] };
+    const candidates = entryCandidates(camp, admin, campOfClub3).map(a => a.id);
+    expect(candidates).toContain(15);
+    expect(candidates).not.toContain(11);
+    expect(activeEntries(camp, 20).map(e => e.athleteId)).toEqual([11]);
+    expect(deadlineDrops(camp, 20).map(e => e.athleteId)).toEqual([15]);
   });
 
   it('preview and command', () => {
@@ -90,6 +104,11 @@ describe('group invitations', () => {
     expect(entryStatusLabel('withdrawn', 'deadline')).toBe('Снят по сроку: родитель не подтвердил');
     expect(entryStatusLabel('withdrawn')).toBe('Снят с заявки');
     expect(entryStatusLabel('invited', 'deadline')).toBe('Ждём ответа родителя');
+  });
+
+  it('the confirmation title reads the same for any number', () => {
+    expect(inviteConfirmTitle(1)).toBe('Пригласить спортсменов: 1?');
+    expect(inviteConfirmTitle(5)).toBe('Пригласить спортсменов: 5?');
   });
 
   it('whether a parent of the athlete is in the bot', () => {

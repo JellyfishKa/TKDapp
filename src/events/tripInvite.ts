@@ -21,10 +21,18 @@ function groupClubId(collections: Collections, group: Entity): string {
   return asText(group.clubId ?? group.club_id ?? point?.clubId ?? point?.club_id);
 }
 
-/** Groups the staff member may invite: live visible groups (a coach his own), for a club event only its club's, by name. */
+/**
+ * Groups the staff member may invite: live visible groups (a coach his own: `groupIds` and his synced `staffGrants`, as
+ * entryCandidates), for a club event only its club's, by name.
+ */
 export function inviteGroupChoices(collections: Collections, staff: Staff, event: Entity): Entity[] {
   let groups = live(collections.groups);
-  if (staff.role === 'coach') groups = groups.filter(group => (staff.groupIds || []).some(groupId => sameId(groupId, group.id)));
+  if (staff.role === 'coach') {
+    const own = new Set([...(staff.groupIds || []).map(asText),
+      ...(collections.staffGrants || []).filter(grant => sameId(grant.staffId ?? grant.staff_id, staff.id) && (grant.groupId ?? grant.group_id) != null)
+        .map(grant => asText(grant.groupId ?? grant.group_id))]);
+    groups = groups.filter(group => own.has(asText(group.id)));
+  }
   if (!isFederationEvent(event)) groups = groups.filter(group => sameId(groupClubId(collections, group), event.clubId ?? event.club_id));
   return [...groups].sort(byName);
 }
@@ -59,6 +67,14 @@ export function projectTripInvite(collections: Collections, command: Command, lo
   const queued = inviteGroupsPreview(collections, event, groupIds).invite.map(athlete => ({
     id: `${localId}:${asText(athlete.id)}`, eventId: command.payload.eventId, athleteId: athlete.id, status: 'queued', pendingSync: true }));
   return { eventEntries: [...rows, ...queued] };
+}
+
+/** The question before a group invitation; the same wording for any number. */
+export const inviteConfirmTitle = (count: number) => `Пригласить спортсменов: ${count}?`;
+
+/** Entries of the event still in the application (a withdrawn one shows only under «Сняты по сроку» or nowhere). */
+export function activeEntries(collections: Collections, eventId: unknown): Entity[] {
+  return (collections.eventEntries || []).filter(entry => sameId(entryEventId(entry), eventId) && asText(entry.status) !== 'withdrawn');
 }
 
 /** Entries of the event taken out at the deadline because no parent confirmed. */
