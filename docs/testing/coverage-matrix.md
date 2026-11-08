@@ -114,7 +114,7 @@
 | S2 | Чужой тренер/руководитель: отказ и ни одной записи/COMMIT (44 маршрута в таблице: 26 с отказом × роли = 51 случай, 7 только для админа, 6 со скоупом в SQL, 5 публичных; 17 команд × 2 роли) | C,L out | H | `mobile.scope.test › outsiders are refused …` (контроль: при выданном доступе 64 из 85 отказов исчезают, оставшиеся 21 — ролевые запреты) | BU | ✅ новое |
 | S3 | Только для админа: отказ даже «своему» руководителю и тренеру | C,L | H | `mobile.scope.test › administrator-only REST routes refuse …`, `› role limits hold even inside …` | BU | ✅ новое |
 | S4 | Тренер видит контакты/начисления/квитанции только активных; бывшие — по имени для истории | C | H | `mobile.test › coach snapshot exposes contacts, charges and receipts only for active members …`; `mobile.scope.test › SQL-scoped routes pass an empty scope for outsiders`; PG «Former member …» (4 проверки) | BU, PG | ✅ |
-| S5 | Код привязки VK для семьи бывшего ученика | C | M | `mobile.dates.bug.test.js › B2 …` | BU | ❌ BUG B2 |
+| S5 | Код привязки VK для семьи бывшего ученика | C | M | — (0.9.0: маршрут `vk-link-code` и коды привязки удалены миграцией 043, его тест тоже; родитель подключается в боте по телефону и дате рождения — `linking.test`, `dialog.test`) | — | ➖ снят в 0.9.0 |
 | S6 | Отчёт за период (`eventsReports.periodWorkbook`) у тренера включает бывших учеников (нет `gm.active`) | C | L | — | — | ❓ вопрос владельцу |
 | S7 | `priceItem.create`: только администратор федерации; название 2–120, раздел ≤ 60, примечание ≤ 200, цена — целые копейки 1…2147483647 (строка «3500» и 1,5 — отказ); позиция встаёт в конец, `priceItems` в журнале | A; C,L запрещено | M | `priceList.test › create …`, `› priceItemInput …`, `› only the administrator changes federation items …`; `mobile.scope.test › 0.8.11 … is rejected for an in-scope staff member` | BU | ✅ новое |
 | S8 | `priceItem.update`: нужна базовая версия (устаревшая — конфликт без записи); отсутствующие поля остаются прежними | A; C,L запрещено | M | `priceList.test › update …`, `› update with a stale base version is a conflict and writes nothing` | BU | ✅ новое |
@@ -153,9 +153,9 @@
 | Риск | Сценариев | Покрыто | из них новое | GAP | Дефект | Прочее |
 |---|---|---|---|---|---|---|
 | H | 32 | 27 | 13 | 4 (R2b, R5 на PG, V6, Y1) | 1 (L4 = B1) | — |
-| M | 32 | 25 | 10 | 3 (T6b, G3b, R4b) | 2 (P5 = B1, S5 = B2) | O3 частично, A4 → E2E-7 |
+| M | 32 | 25 | 10 | 3 (T6b, G3b, R4b) | 1 (P5 = B1) | O3 частично, A4 → E2E-7, S5 снят (0.9.0) |
 | L | 4 | 2 | 0 | 1 (T12) | — | S6 — вопрос владельцу |
-| Всего | 68 | 54 | 23 | 8 | 3 | 3 |
+| Всего | 68 | 54 | 23 | 8 | 2 | 4 |
 
 ## Найденные дефекты
 
@@ -165,7 +165,8 @@
   по умолчанию завершает процесс — любой вошедший сотрудник может уронить API одним запросом.
   Исправление: `const day = v => { if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(v)) return NaN; const ms = Date.parse(`${v}T00:00:00Z`); return Number.isFinite(ms) && new Date(ms).toISOString().slice(0,10) === v ? ms : NaN; };`
   и перенести расчёт окна внутрь `try` (или обернуть обработчик). Тест: `routes/mobile.dates.bug.test.js`.
-- **B2 (M)** `TKDsite/backend/routes/events.js` (`POST /events/families/:familyId/vk-link-code`) — проверка тренера не
+- **B2 (M) — снят в 0.9.0:** маршрут удалён вместе с кодами привязки (миграция 043), тест в `mobile.dates.bug.test.js` удалён с ним.
+  Было: `TKDsite/backend/routes/events.js` (`POST /events/families/:familyId/vk-link-code`) — проверка тренера не
   требует `gm.active`: тренер может получить код привязки VK семьи, где ребёнок только бывший ученик, и привязать
   к ней свой VK. Исправление: `… WHERE a.family_id=$1 AND sg.staff_id=$2 AND gm.active`. Тест: тот же файл.
 
