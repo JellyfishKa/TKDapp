@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { OnCommand, useCommandRunner } from '../athletes/athleteUi';
 import { featureOn } from '../license';
 import { useLicense } from '../licenseContext';
+import { plural } from '../orgRules';
 import { currentPeriod, shiftPeriod } from '../monthlyPayments';
 import { Collections } from '../types';
 import { Button, Card, Chips, confirmAction, Empty, Field, Icon, makeStyles, Notice, periodLabel, ScreenHeader, touch, type, useUiTheme } from '../ui';
@@ -37,7 +38,7 @@ export function DebtRemindersScreen({ collections, accent, onCommand, onBack }: 
   function send() {
     const draft = buildDebtReminder(license, chosen, texts);
     if (!draft.ok) { runner.setError(draft.error); return; }
-    confirmAction('Отправить напоминания?', `Родители ${chosen.length} ${chosen.length === 1 ? 'семьи' : 'семей'} получат сообщение в VK.`, 'Отправить',
+    confirmAction('Отправить напоминания?', `Сообщение в VK получат: ${chosen.length} ${plural(chosen.length, ['семья', 'семьи', 'семей'])}.`, 'Отправить',
       () => void runner.run([draft]).then(done => { if (done) { setQueued(true); setTexts({}); setEditing(''); } }));
   }
 
