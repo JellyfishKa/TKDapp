@@ -22,6 +22,7 @@ import { BackHandler } from './backHandler';
  *   navigate({ name: 'daysOff' });                 // «Выходные и праздники» (club leader / admin)
  *   navigate({ name: 'priceList' });               // «Прайс» of the club (every role)
  *   navigate({ name: 'debtReminders' });           // «Напомнить об оплате» parents in VK (every role)
+ *   navigate({ name: 'parentMessages' });          // «Сообщения родителей»: what parents wrote to the VK bot (every role, own groups)
  *   navigate({ name: 'duplicates' });              // «Возможные дубли» of athletes (every role)
  *   navigate({ name: 'athleteMerge', pairId: '12:40' }); // «Объединение записей» of one pair (reviewId: the administrator checks the payment)
  *   back();                                         // pop; no-op on an empty stack
@@ -63,6 +64,7 @@ export type Route =
   | { name: 'priceList' }
   /** «Напомнить об оплате» (0.9.0, every role): the VK bot reminds the parents of the athletes who owe for a month. */
   | { name: 'debtReminders' }
+  | { name: 'parentMessages' }
   /** «Возможные дубли» (0.9.0, every role): records with the same surname, name and birth date. */
   | { name: 'duplicates' }
   /** «Объединение записей» (0.9.0) of one pair, online only; `reviewId` = the administrator decides a double payment. */

@@ -11,6 +11,7 @@ import { projectPriceCommand } from './prices/priceList';
 import { projectDuplicateCommand } from './athletes/duplicates';
 import { projectTripInvite } from './events/tripInvite';
 import { projectLateEntryCommand } from './events/lateEntries';
+import { projectMessageRead } from './parents/parentMessages';
 import { sameId, type Collections, type Command, type Entity, type Staff } from './types';
 
 export function localIdFor(commandId: string): string { return `local:${commandId}`; }
@@ -143,6 +144,9 @@ export function projectPending(collections: Collections, commands: Command[], lo
     } else if (command.type === 'lateEntry.request' || command.type === 'lateEntry.decide') {
       // 0.9.0: «добавить после срока» shows «ждёт решения» / the decision at once; an approval adds a queued entry.
       Object.assign(projected, projectLateEntryCommand(projected, command, localIdFor(command.id)));
+    } else if (command.type === 'parentMessage.read') {
+      // 0.9.0: the message shows as read at once; the snapshot brings the reader's name.
+      Object.assign(projected, projectMessageRead(projected, command));
     } else if (command.type === 'athlete.update' || command.type === 'athlete.assignPoint') {
       const athleteId = command.payload.athleteId ?? command.entityId;
       const changes: Record<string, unknown> = command.type === 'athlete.assignPoint'

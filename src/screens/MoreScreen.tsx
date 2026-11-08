@@ -5,6 +5,7 @@ import type { AppData } from '../sync';
 import { usageRows } from '../license';
 import { Row, ScreenHeader, Section } from '../ui';
 import { roleLabel, unsentCount } from './model';
+import { unreadCount } from '../parents/parentMessages';
 import { privacyPolicyUrl } from '../consents/consentRules';
 import { showAlert } from '../ui/dialog';
 
@@ -29,6 +30,7 @@ export function MoreScreen({ data, navigate, server = '' }: { data: AppData; nav
       <Row icon="report" title="Отчёты для федерации" subtitle="Сводный отчёт за месяц или сезон в Excel" onPress={() => navigate({ name: 'federationReports' })} />
       <Row testID="more-price-list" icon="list" title="Прайс" subtitle="Цены клуба: абонементы, форма, экипировка, турниры" onPress={() => navigate({ name: 'priceList' })} />
       <Row testID="more-debt-reminders" icon="send" title="Напомнить об оплате" subtitle="Сообщения родителям в VK о долгах за месяц" onPress={() => navigate({ name: 'debtReminders' })} />
+      <Row testID="more-parent-messages" icon="send" title="Сообщения родителей" subtitle="Что родители написали боту VK" badge={unreadCount(data.collections) || undefined} onPress={() => navigate({ name: 'parentMessages' })} />
       {editor ? <Row testID="days-off-open" icon="today" title="Выходные и праздники" subtitle="Дни без занятий: занятия в эти дни отменяются" onPress={() => navigate({ name: 'daysOff' })} /> : null}
       {editor ? <Row icon="settings" title="Настройка клубов и залов" subtitle="Клубы, залы, группы и расписание" onPress={() => navigate({ name: 'setup' })} /> : null}
       {admin ? <Row icon="palette" title="Оформление федерации" subtitle="Название, логотип и цвета приложения" onPress={() => navigate({ name: 'theme' })} /> : null}

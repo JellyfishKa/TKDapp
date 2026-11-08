@@ -16,6 +16,7 @@ import { saveProfile } from '../local';
 import type { Navigation, Route } from '../navigation';
 import { PriceListScreen } from '../prices/PriceListScreen';
 import { DebtRemindersScreen } from '../parents/DebtRemindersScreen';
+import { ParentMessagesScreen } from '../parents/ParentMessagesScreen';
 import { AthleteProfileForm } from '../register/AthleteProfileForm';
 import { RegisterScreen } from '../register/RegisterScreen';
 import { DaysOffScreen } from '../schedule/DaysOffScreen';
@@ -108,6 +109,7 @@ const screens: RouteScreens = {
   daysOff: (_route, { data, add, nav }) => <DaysOffScreen collections={data.collections} role={data.staff.role} onCommand={add} onBack={nav.back} />,
   priceList: (_route, { data, accent, add, nav }) => <PriceListScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back} />,
   debtReminders: (_route, { data, accent, add, nav }) => <DebtRemindersScreen collections={data.collections} accent={accent} onCommand={add} onBack={nav.back} />,
+  parentMessages: (_route, { data, accent, add, nav }) => <ParentMessagesScreen collections={data.collections} accent={accent} onCommand={add} onBack={nav.back} />,
   duplicates: (_route, { data, accent, add, nav }) => <DuplicatesScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
     onOpenMerge={(pairId, reviewId) => nav.navigate({ name: 'athleteMerge', pairId, reviewId })} />,
   // The merge changed the server: the snapshot is fetched again; a finished merge opens the card that stayed (stackAfterMerge).

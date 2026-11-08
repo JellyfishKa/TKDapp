@@ -91,6 +91,7 @@ export function commandLabel(type: string, payload?: Record<string, unknown>): s
     'trip.inviteGroups': 'Приглашение групп на турнир или сборы',
     'lateEntry.request': 'Запрос «добавить после срока»',
     'lateEntry.decide': 'Решение по запросу «добавить после срока»',
+    'parentMessage.read': 'Отметка «прочитано» у сообщения родителя',
   };
   return labels[type] || type;
 }
