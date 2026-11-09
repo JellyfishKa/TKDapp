@@ -42,6 +42,15 @@ const TIMED_OUT = /timed? ?out|timeout/i;
 
 const sides = <T extends { key: string; keep: Side }>(rows: T[]): Record<string, Side> => Object.fromEntries(rows.map(row => [row.key, row.keep]));
 
+/** The server sends an empty field value as null; the screen reads it as an empty text. */
+const fieldRows = (rows: unknown): MergeField[] => (Array.isArray(rows) ? rows : []).map(row => ({
+  ...row, kept: typeof row?.kept === 'string' ? row.kept : '', removed: typeof row?.removed === 'string' ? row.removed : '' }));
+/** The preview or review as it comes from the server, checked once where it enters the app. */
+export function parseMergePreview(raw: unknown): MergePreview {
+  const preview = raw as MergePreview;
+  return { ...preview, fields: fieldRows(preview.fields), familyFields: fieldRows(preview.familyFields) };
+}
+
 /** What the screen shows before any tap: the stored choices of a pair under review, else the server's preselection. */
 export function initialChoices(preview: MergePreview): MergeChoices {
   if (preview.review?.choices) return preview.review.choices;

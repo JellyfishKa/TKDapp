@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { initialChoices, initialResolutions, MERGE_NO_ANSWER, MERGE_OFFLINE, mergeLoadProblem, mergeOutcome, mergeRequest, mergeSendProblem, mergeSummary, resolutionProblem } from './mergeRules';
+import { initialChoices, initialResolutions, MERGE_NO_ANSWER, MERGE_OFFLINE, mergeLoadProblem, mergeOutcome, mergeRequest, mergeSendProblem, mergeSummary, parseMergePreview, resolutionProblem } from './mergeRules';
+import { fieldText, fieldValue } from './mergeView';
 import { PREVIEW, PREVIEW2 } from './mergeFixtures';
 
 describe('merge rules (0.9.0)', () => {
+  it('an empty field comes from the server as null (prod crash 2026-11-09): it is read as an empty value', () => {
+    const raw = { ...PREVIEW, fields: PREVIEW.fields.map(field => field.key === 'patronymic' ? { ...field, kept: null } : field),
+      familyFields: [{ key: 'email', label: 'E-mail', kept: null, removed: null, choose: false }] };
+    const preview = parseMergePreview(raw as unknown);
+    const patronymic = preview.fields.find(field => field.key === 'patronymic')!;
+    expect(patronymic.kept).toBe('');
+    expect(fieldText(fieldValue(patronymic, 'kept'))).toBe('не указано');
+    expect(fieldValue(preview.familyFields[0], undefined)).toBe('');
+    expect(parseMergePreview(PREVIEW)).toEqual(PREVIEW);
+  });
   it('nothing to click when the preselection is right', () => {
     expect(initialChoices(PREVIEW)).toEqual({ fields: { patronymic: 'kept' }, charges: { 'charge:monthly_subscription:2026-10-01:30': 'kept',
       'charge:monthly_subscription:2026-11-01:30': 'removed' }, entries: { '50': 'kept' } });

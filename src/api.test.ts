@@ -191,7 +191,7 @@ describe('athlete merge routes (0.9.0)', () => {
 
   it('reads the preview of a pair with the token', async () => {
     const mock = answer({ pairId: '12:40' });
-    await expect(fetchMergePreview('https://x', 't', '12', '40')).resolves.toEqual({ pairId: '12:40' });
+    await expect(fetchMergePreview('https://x', 't', '12', '40')).resolves.toEqual({ pairId: '12:40', fields: [], familyFields: [] });
     expect(mock).toHaveBeenCalledWith('https://x/api/mobile/athlete-merge/preview?a=12&b=40', expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ Authorization: 'Bearer t' }) }));
   });
   it('submits the merge as JSON', async () => {

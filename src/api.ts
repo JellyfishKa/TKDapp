@@ -2,6 +2,7 @@ import { Bootstrap, Command, Collections, Entity, Federation, Staff, SyncRespons
 import type { DeviceIdentity } from './security/deviceInfo';
 import { DEVICE_DISABLED_MESSAGE, LoginChallenge, LoginMethod, readChallenge } from './security/deviceLogin';
 import { LoginRequest, readLoginRequests } from './security/loginRequests';
+import { parseMergePreview } from './athletes/mergeRules';
 import type { MergePreview, MergeRequest, MergeResult, PaymentResolution } from './athletes/mergeRules';
 
 export function normalizeServerUrl(input: string): string {
@@ -299,14 +300,14 @@ export async function protocolCheck(base: string, token: string, eventId: string
 }
 /** 0.9.0 merging two athlete records (routes/athleteMerge.js): online only, no offline queue. */
 export async function fetchMergePreview(base: string, token: string, a: string, b: string): Promise<MergePreview> {
-  return request(base, `/api/mobile/athlete-merge/preview?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`, token, undefined, 'GET', SLOW_REQUEST_TIMEOUT_MS);
+  return parseMergePreview(await request(base, `/api/mobile/athlete-merge/preview?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`, token, undefined, 'GET', SLOW_REQUEST_TIMEOUT_MS));
 }
 export async function submitMerge(base: string, token: string, body: MergeRequest): Promise<MergeResult> {
   return request(base, '/api/mobile/athlete-merge', token, body, 'POST', SLOW_REQUEST_TIMEOUT_MS);
 }
 /** The administrator's view of a merge that waits for the decision on a double payment. */
 export async function fetchMergeReview(base: string, token: string, mergeId: string): Promise<MergePreview> {
-  return request(base, `/api/mobile/athlete-merge/reviews/${encodeURIComponent(mergeId)}`, token, undefined, 'GET', SLOW_REQUEST_TIMEOUT_MS);
+  return parseMergePreview(await request(base, `/api/mobile/athlete-merge/reviews/${encodeURIComponent(mergeId)}`, token, undefined, 'GET', SLOW_REQUEST_TIMEOUT_MS));
 }
 export async function resolveMergeReview(base: string, token: string, mergeId: string, payments: Record<string, PaymentResolution>): Promise<MergeResult> {
   return request(base, `/api/mobile/athlete-merge/reviews/${encodeURIComponent(mergeId)}`, token, { payments }, 'POST', SLOW_REQUEST_TIMEOUT_MS);
