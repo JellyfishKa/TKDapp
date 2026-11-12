@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Navigation } from '../navigation';
-import { AthletesFocus, AthletesScreen } from '../screens/AthletesScreen';
+import { AthletesScreen } from '../screens/AthletesScreen';
 import { EventsScreen } from '../screens/EventsScreen';
 import { MoreScreen } from '../screens/MoreScreen';
 import { PaymentsScreen } from '../screens/PaymentsScreen';
@@ -24,7 +24,6 @@ export type TabContext = {
   setSelectedGroup: (groupId: string) => void;
   setSelectedLesson: (lessonId: string) => void;
   openAddAthlete: () => void;
-  athletesFocus: AthletesFocus | null;
   selectedCompetition: string;
   setSelectedCompetition: (id: string) => void;
   selectedCamp: string;
@@ -43,8 +42,8 @@ export function tabContent(tab: Tab, ctx: TabContext): React.ReactNode {
       onNewAthlete={ctx.openAddAthlete}
       onOpenPayments={() => ctx.setTab('payments')}
       onOpenEvents={() => ctx.setTab('events')} />} /> : null}
-    {tab === 'athletes' ? <AthletesScreen data={data} add={add} onAthletePress={a => nav.navigate({ name: 'athlete', athleteId: a.id })} onAddAthlete={ctx.openAddAthlete} onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })}
-      onOpenDuplicates={() => nav.navigate({ name: 'duplicates' })} focus={ctx.athletesFocus} /> : null}
+    {tab === 'athletes' ? <AthletesScreen data={data} onAthletePress={a => nav.navigate({ name: 'athlete', athleteId: a.id })} onAddAthlete={ctx.openAddAthlete} onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })}
+      onOpenDuplicates={() => nav.navigate({ name: 'duplicates' })} onOpenDistribution={() => nav.navigate({ name: 'distribution' })} /> : null}
     {tab === 'events' ? <EventsScreen data={data} add={add} openForm={openForm} selectedCompetition={ctx.selectedCompetition} onSelectCompetition={ctx.setSelectedCompetition} selectedCamp={ctx.selectedCamp} onSelectCamp={ctx.setSelectedCamp} /> : null}
     {tab === 'payments' ? <PaymentsScreen data={data} add={add} openForm={openForm} onChanged={async () => { await ctx.refresh(data); }} /> : null}
     {tab === 'more' ? <MoreScreen data={data} navigate={nav.navigate} server={ctx.server} /> : null}

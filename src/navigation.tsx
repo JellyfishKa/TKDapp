@@ -11,6 +11,7 @@ import { BackHandler } from './backHandler';
  *   navigate({ name: 'reports' });                  // «Отчёты» (month report on the phone)
  *   navigate({ name: 'addAthlete' });               // «Новый спортсмен» wizard
  *   navigate({ name: 'unassigned' });               // «Без группы»
+ *   navigate({ name: 'distribution', search: 'Иванов', pointId: '10' }); // «Распределить по группам»
  *   navigate({ name: 'register' });                 // «Ведомость»
  *   navigate({ name: 'athleteProfile', athleteId: 42 }); // «Профиль и аттестация»
  *   navigate({ name: 'application', eventId: 7 });  // «Заявка и лист жеребьёвки»
@@ -44,6 +45,8 @@ export type Route =
   | { name: 'equipmentSale'; athleteId?: string | number }
   | { name: 'addAthlete'; pointId?: string; groupId?: string }
   | { name: 'unassigned' }
+  /** «Распределить по группам» (0.9.1, admin / club leader); the athlete card starts it at the athlete's name and hall. */
+  | { name: 'distribution'; search?: string; clubId?: string; pointId?: string }
   /** «Ведомость» (draw-sheet data); coaches see their active members. */
   | { name: 'register' }
   /** Register profile and attestations of one athlete (from the athlete card). */

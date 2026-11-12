@@ -16,7 +16,12 @@ import { Collections, Command, Entity, Role, asText, entityName, sameId } from '
 //   hall outside the leader's clubs). The server refuses any change to them, so they are 'former', not «без группы».
 
 export type PlaceState = 'grouped' | 'unassigned' | 'elsewhere' | 'former';
-export type PlaceFilter = { clubId?: string; pointId?: string };
+/**
+ * `candidates` (the «Распределить по группам» list only): athletes with no hall at all count as in every place, so
+ * they can be put into a group of the chosen hall. 0.9.1: the «Спортсмены» list leaves them out of a hall / club
+ * filter (they are in «Без группы»), otherwise the halls add up to more than everyone.
+ */
+export type PlaceFilter = { clubId?: string; pointId?: string; candidates?: boolean };
 
 /** `memberRows`: athlete → has an active membership row (archived groups too); athletes without rows are absent. */
 type Index = { byAthlete: Map<string, Entity[]>; memberRows: Map<string, boolean>; groups: Map<string, Entity>; points: Map<string, Entity> };
@@ -87,8 +92,8 @@ export function isWithoutHall(collections: Collections, athlete: Entity, role?: 
 }
 
 /**
- * Club / hall filter of the distribution lists: athletes whose live groups or home hall are there, plus athletes
- * with no hall at all (candidates to be placed). No filter → everyone.
+ * Club / hall filter: athletes whose live groups or home hall are there; athletes with no hall at all only with
+ * `candidates` (distribution). No filter → everyone.
  */
 export function inPlace(collections: Collections, athlete: Entity, filter: PlaceFilter): boolean {
   if (!filter.clubId && !filter.pointId) return true;
@@ -103,7 +108,7 @@ export function inPlace(collections: Collections, athlete: Entity, filter: Place
     const club = points.get(asText(group.pointId))?.clubId ?? group.clubId;
     if (club != null) clubs.add(asText(club));
   }
-  if (!halls.size) return true;
+  if (!halls.size) return filter.candidates === true;
   if (filter.pointId) return halls.has(asText(filter.pointId));
   return clubs.has(asText(filter.clubId));
 }

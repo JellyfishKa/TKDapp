@@ -19,6 +19,11 @@ it('filters only snapshot athletes and identifies unassigned athletes across all
   expect(trainingAthletes(c, '', '', true).map(a => a.id)).toEqual([8]);
   expect(trainingAthletes(c, 'ив', '3', false).map(a => a.id)).toEqual([7]);
 });
+it('0.9.1: a chosen group lists only its members for the coach and the administrator', () => {
+  const c = { athletes: [{ id: 7, fullName: 'Иван' }, { id: 8, fullName: 'Анна' }], memberships: [{ id: '3:7', groupId: 3, athleteId: 7, active: true }, { id: '4:8', groupId: 4, athleteId: 8, active: true }] };
+  expect(trainingAthletes(c, '', '3', false, false, 'coach').map(a => a.id)).toEqual([7]);
+  expect(trainingAthletes(c, '', '4', false, false, 'federation_admin').map(a => a.id)).toEqual([8]);
+});
 it('retains an individual lesson athlete after group reassignment', () => {
   expect(lessonRoster({ id: 1, athleteId: 7 }, [{ id: 7 }, { id: 8 }], [{ id: 8 }])).toEqual([{ id: 7 }]);
 });

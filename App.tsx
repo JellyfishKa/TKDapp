@@ -20,8 +20,8 @@ import { NavigationProvider, useNavigationStack } from './src/navigation';
 import { BottomNav, ThemeStatusBar, UiThemeProvider, useResolvedTheme } from './src/ui';
 import { Appearance, DEFAULT_APPEARANCE } from './src/ui/appearance';
 import { AuthScreen, InviteScreen, LoadingScreen, OtherTabScreen } from './src/screens/AuthScreens';
-import { AthletesFocus, athletesFocusFor } from './src/screens/AthletesScreen';
-import { resetTrainingFilters } from './src/TrainingManagement';
+import { distributionFocusFor } from './src/athletes/DistributionScreen';
+import { resetTrainingFilters } from './src/athletes/filterMemory';
 import { EntryForms } from './src/screens/EntryForms';
 import { AppUpdateBanner } from './src/AppUpdateBanner';
 import { LicenseContext } from './src/licenseContext';
@@ -102,9 +102,6 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
   const [cameraPermission, requestCameraPermission] = useCameraPermissions({ get: Platform.OS !== 'web' });
   const [data, setData] = useState<AppData | null>(null);
   const [tab, setTab] = useState<Tab>('today');
-  /** 0.8.1: «Открыть распределение по группам» from a card opens the athletes tab on that athlete and hall. */
-  const [athletesFocus, setAthletesFocus] = useState<AthletesFocus | null>(null);
-  useEffect(() => { if (tab !== 'athletes') setAthletesFocus(null); }, [tab]);
   const [busy, setBusy] = useState(false);
   const [onlineError, setOnlineError] = useState('');
   /** Federation theme kept after «Выйти из аккаунта», used to colour the sign-in screens. */
@@ -286,7 +283,8 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
   const routeContext = {
     data, nav, server, accent, syncing, appearance, selectedGroup, selectedLesson, selectGroup, setSelectedLesson, setData, add, openForm, refresh, reload,
     scheduleSilent: sync.scheduleSilent, isSyncing: sync.isSyncing,
-    openGroupAssignment: (athlete: Entity) => { setAthletesFocus(athletesFocusFor(data.collections, athlete)); nav.reset(); setTab('athletes'); },
+    // 0.9.1: «Открыть распределение по группам» of a card opens «Распределить по группам» at the athlete's name and hall.
+    openGroupAssignment: (athlete: Entity) => nav.navigate({ name: 'distribution', ...distributionFocusFor(data.collections, athlete) }),
     changeFederation: () => void changeFederation(), signOutOfAccount: () => void signOutOfAccount(), sendThenSignOut: () => void sendThenSignOut(),
   };
   const status = syncStatus(syncing, data.conflicts.length, unsentCount(data), colors);
@@ -301,7 +299,7 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
         {/* Web: always the version on the server, there is no APK to update. */}
         {Platform.OS === 'web' ? null : <View style={{ paddingHorizontal: 12 }}><AppUpdateBanner base={server || null} refreshKey={sync.updateCheckKey} /></View>}
         <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={[s.page, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]} refreshControl={<RefreshControl refreshing={syncing} onRefresh={() => void refresh(data)} tintColor={accent} colors={[accent]} />} keyboardShouldPersistTaps="handled">
-          {tabContent(tab, { data, nav, server, add, openForm, refresh, setTab, setSelectedGroup, setSelectedLesson, openAddAthlete, athletesFocus,
+          {tabContent(tab, { data, nav, server, add, openForm, refresh, setTab, setSelectedGroup, setSelectedLesson, openAddAthlete,
             selectedCompetition, setSelectedCompetition, selectedCamp, setSelectedCamp })}
         </ScrollView>
         <BottomNav items={navItems(data.conflicts.length)} active={tab} onChange={setTab} />

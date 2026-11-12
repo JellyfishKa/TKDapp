@@ -117,11 +117,17 @@ describe('0.8.1 placement rules', () => {
     expect(ids(list)).toEqual(['2', '3', '4', '7']);
     expect(ids(trainingAthletes(base, '', '', true, true, 'club_leader'))).toEqual(['2', '3', '4', '7']); // 6 is in a group
   });
-  it('club / hall filters narrow the list and keep athletes without a hall as candidates; search + filter combine', () => {
-    expect(ids(trainingAthletes(base, '', '', false, false, 'federation_admin', { clubId: '2' }))).toEqual(['3', '4', '7']);
-    expect(ids(trainingAthletes(base, '', '', false, false, 'federation_admin', { pointId: '11' }))).toEqual(['1', '3', '4']);
-    expect(ids(trainingAthletes(base, 'петр', '', false, false, 'federation_admin', { clubId: '1' }))).toEqual(['1']);
-    expect(ids(trainingAthletes(base, '', '100', false, true, 'federation_admin', { clubId: '2' }))).toEqual(['1', '6']); // roster ignores the place
+  it('distribution: club / hall filters narrow the list and keep athletes without a hall as candidates; search + filter combine', () => {
+    const candidates = true;
+    expect(ids(trainingAthletes(base, '', '', false, false, 'federation_admin', { clubId: '2', candidates }))).toEqual(['3', '4', '7']);
+    expect(ids(trainingAthletes(base, '', '', false, false, 'federation_admin', { pointId: '11', candidates }))).toEqual(['1', '3', '4']);
+    expect(ids(trainingAthletes(base, 'петр', '', false, false, 'federation_admin', { clubId: '1', candidates }))).toEqual(['1']);
+    expect(ids(trainingAthletes(base, '', '100', false, true, 'federation_admin', { clubId: '2', candidates }))).toEqual(['1', '6']); // roster ignores the place
+  });
+  it('0.9.1 «Спортсмены»: athletes without a hall are not under a club or hall filter', () => {
+    expect(ids(trainingAthletes(base, '', '', false, false, 'federation_admin', { clubId: '2' }))).toEqual(['7']);
+    expect(ids(trainingAthletes(base, '', '', false, false, 'federation_admin', { pointId: '11' }))).toEqual(['1']);
+    expect(inPlace(base, base.athletes![3], { pointId: '10' })).toBe(false);
   });
   it('search: «ё» as «е», any word order, surname + passport in the register', () => {
     expect(nameMatches(base.athletes![1], 'семенова')).toBe(true);

@@ -31,7 +31,7 @@ import { useLicense } from '../licenseContext';
 export type AthleteCardProps = {
   athleteId: string | number; collections: Collections; role: Role; accent: string;
   onCommand: OnCommand; onBack: () => void;
-  /** Optional link to the group assignment screen (TrainingManagement) for bulk work. */
+  /** Optional link to «Распределить по группам» (src/athletes/DistributionScreen.tsx) for bulk work. */
   onOpenGroupAssignment?: (athlete: Entity) => void;
   /** Opens «Профиль и аттестация» (register data and grade exams) of this athlete. */
   onOpenProfile?: (athleteId: string | number) => void;

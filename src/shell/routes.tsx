@@ -4,6 +4,7 @@ import type { EdgeInsets } from 'react-native-safe-area-context';
 import { AboutScreen } from '../AboutScreen';
 import { AppVersionAdmin } from '../AppVersionAdmin';
 import { AddAthleteWizard, AthleteCard, AthleteMergeScreen, DuplicatesScreen, MergePickScreen, UnassignedAthletes, pendingNewAthletes } from '../athletes';
+import { DistributionScreen } from '../athletes/DistributionScreen';
 import { mergeOutcome } from '../athletes/mergeRules';
 import { stackAfterMerge } from '../athletes/mergeView';
 import { ClientErrorsScreen } from '../ClientErrorsScreen';
@@ -92,6 +93,8 @@ const screens: RouteScreens = {
   acceptPayment: (route, { data, add, nav }) => <AcceptPaymentScreen key={`${route.athleteId}:${route.period || ''}`} athleteId={route.athleteId} initialPeriod={route.period} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />,
   equipmentSale: (route, { data, add, nav }) => <EquipmentSaleScreen key={String(route.athleteId ?? '')} athleteId={route.athleteId} collections={data.collections} role={data.staff.role} add={add} onBack={nav.back} />,
   addAthlete: (route, { data, accent, add, nav }) => <AddAthleteWizard collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onDone={nav.back} onCancel={nav.back} initialPointId={route.pointId} initialGroupId={route.groupId} />,
+  distribution: (route, { data, accent, add, nav }) => <DistributionScreen initial={route.search === undefined ? undefined : route} collections={data.collections} staff={data.staff} accent={accent} onCommand={add} onBack={nav.back}
+    pending={data.staff.role === 'coach' ? [] : pendingNewAthletes(data.outbox, data.applied)} onAthletePress={athlete => nav.navigate({ name: 'athlete', athleteId: athlete.id })} />,
   unassigned: (_route, { data, accent, add, nav }) => <UnassignedAthletes collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} pending={pendingNewAthletes(data.outbox, data.applied)} onOpenAthlete={athleteId => nav.navigate({ name: 'athlete', athleteId })} onBack={nav.back} />,
   register: (_route, { data, accent, add, nav }) => <RegisterScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} staffId={data.staff.id} onBack={nav.back} />,
   athleteProfile: (route, { data, accent, add, nav }) => {

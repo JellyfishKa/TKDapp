@@ -11,9 +11,10 @@ export function trainingPlaces(collections: Collections, clubId: string, pointId
 }
 
 /**
- * Athletes for group distribution (rules: ./athletes/placement). Athletes marked «не занимается» are hidden unless
- * `includeInactive`. `groupId` («Только эта группа») lists the group's members; otherwise the club / hall filter
- * keeps athletes of that place plus athletes with no hall yet (candidates). «Без группы» = isWithoutGroup.
+ * Athletes of «Спортсмены» and «Распределить по группам» (rules: ./athletes/placement). Athletes marked «не занимается»
+ * are hidden unless `includeInactive`. `groupId` lists only the group's members (any role; the place is not checked);
+ * otherwise the club / hall filter keeps athletes of that place (with `place.candidates`, distribution only, also
+ * athletes with no hall yet). «Без группы» = isWithoutGroup.
  * Athletes who left a coach's groups or train in another club are never here (see formerAthletes).
  */
 export function trainingAthletes(collections: Collections, search: string, groupId: string, unassigned: boolean, includeInactive = false, role?: Role, place: PlaceFilter = {}): Entity[] {
