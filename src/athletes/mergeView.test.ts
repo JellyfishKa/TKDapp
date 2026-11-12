@@ -108,6 +108,10 @@ describe('merge view (0.9.0)', () => {
     expect(stackAfterMerge([{ name: 'athlete', athleteId: '12' }, merge], '12:40', '12')).toEqual([kept]);
     expect(stackAfterMerge([{ name: 'duplicates' }, merge], '12:40', '12')).toEqual([{ name: 'duplicates' }, kept]);
     expect(stackAfterMerge([{ name: 'athlete', athleteId: '7' }, merge], '12:40', '12')).toEqual([{ name: 'athlete', athleteId: '7' }, kept]);
+    // manual flow: card, picker, merge screen — both go; the picker of the kept record goes too
+    expect(stackAfterMerge([{ name: 'athlete', athleteId: 40 }, { name: 'mergePick', athleteId: 40 }, merge], '12:40', '12')).toEqual([kept]);
+    expect(stackAfterMerge([{ name: 'athlete', athleteId: '12' }, { name: 'mergePick', athleteId: '12' }, merge], '12:40', '12')).toEqual([kept]);
+    expect(stackAfterMerge([{ name: 'duplicates' }, { name: 'mergePick', athleteId: 12 }, merge], '12:40', '12')).toEqual([{ name: 'duplicates' }, kept]);
   });
   it('a pair already under review cannot be sent again by a coach', () => {
     const waiting = { ...PREVIEW2, canResolvePayments: false, review: { mergeId: '78', requestedBy: 'Тренер Иванова', requestedAt: null, choices: { fields: {}, charges: {}, entries: {} } } };

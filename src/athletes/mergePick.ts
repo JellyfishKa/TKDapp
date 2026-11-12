@@ -13,8 +13,11 @@ export type MergeCandidate = { id: string; name: string; birth: string; groups: 
 /** The server lets only the federation administrator merge any two records. */
 export const canMergeManually = (role: Role) => role === 'federation_admin';
 
-/** `<smaller id>:<larger id>` by number, as the server writes the pair and AthleteMergeScreen reads it. */
-export const mergePairId = (a: unknown, b: unknown): string => [Number(a), Number(b)].sort((x, y) => x - y).join(':');
+/** `<smaller id>:<larger id>` by number, as the server writes the pair and AthleteMergeScreen reads it; null for a non-numeric id (local records). */
+export function mergePairId(a: unknown, b: unknown): string | null {
+  const ids = [Number(a), Number(b)];
+  return ids.every(id => Number.isInteger(id) && id > 0) ? ids.sort((x, y) => x - y).join(':') : null;
+}
 
 /** Records on the phone only (local id, waiting to be sent) do not exist on the server yet and cannot be merged. */
 const notOnServer = (athlete: Entity) => athlete.pendingSync === true || asText(athlete.id).startsWith('local:');

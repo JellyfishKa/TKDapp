@@ -27,7 +27,7 @@ export function MergePickScreen({ athleteId, collections, accent, onPick, onBack
         <Text style={ui.strong}>{row.name}</Text>
         <Text style={ui.help}>{row.birth ? `родился(ась) ${row.birth}` : 'дата рождения не указана'}</Text>
         <Text style={ui.help}>{row.groups || 'не состоит в группах'}</Text>
-        <Btn testID={`merge-pick-${row.id}`} title="Выбрать" kind="primary" accent={accent} onPress={() => onPick(mergePairId(athleteId, row.id))} />
+        <Btn testID={`merge-pick-${row.id}`} title="Выбрать" kind="primary" accent={accent} onPress={() => { const pairId = mergePairId(athleteId, row.id); if (pairId) onPick(pairId); }} />
       </View>)}
       {more > 0 ? <Text style={ui.help}>Показаны первые {rows.length}. Ещё {more}: уточните поиск.</Text> : null}
     </ScrollView>

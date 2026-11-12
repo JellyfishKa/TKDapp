@@ -131,7 +131,10 @@ export function mergeConfirm(preview: MergePreview, view: MergeScreenView): { ti
  */
 export function stackAfterMerge(stack: Route[], pairId: string, keptId: string): Route[] {
   const next = stack.length && stack[stack.length - 1].name === 'athleteMerge' ? stack.slice(0, -1) : [...stack];
+  const inPair = (id: unknown) => pairId.split(':').includes(String(id));
+  // The manual flow adds «С какой записью объединить?» under the merge screen: it goes too, then the card under it.
+  if (next[next.length - 1]?.name === 'mergePick' && inPair((next[next.length - 1] as { athleteId: unknown }).athleteId)) next.pop();
   const top = next[next.length - 1];
-  if (top?.name === 'athlete' && pairId.split(':').includes(String(top.athleteId))) next.pop();
+  if (top?.name === 'athlete' && inPair(top.athleteId)) next.pop();
   return [...next, { name: 'athlete', athleteId: keptId }];
 }

@@ -27,6 +27,9 @@ describe('manual merge entry (0.9.1)', () => {
     expect(mergePairId('5', '12')).toBe('5:12');
     expect(mergePairId(5, 12)).toBe('5:12');
     expect(mergePairId(100, 9)).toBe('9:100');
+    expect(mergePairId('local:a1', 5)).toBeNull();
+    expect(mergePairId(5, '')).toBeNull();
+    expect(mergePairId(5, 5.5)).toBeNull();
   });
   it('list: without the athlete itself, anonymized and not yet synced records; sorted by name', () => {
     expect(mergeCandidates(c, 5, '').rows.map(r => r.id)).toEqual(['3', '12', '8']);
