@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Entity, Role, asText } from '../types';
-import { Button, Card, Chips, Field, makeStyles, Notice, ScreenHeader, Section, date, maskDateInput, space, type } from '../ui';
+import { Button, Card, Chips, Field, makeStyles, Notice, ScreenHeader, Section, date, maskDateInput, radius, space, touch, type } from '../ui';
+import { foregroundOn } from '../theme';
 import { OnCommand, useCommandRunner } from '../athletes/athleteUi';
 import {
   GRADES, PROFILE_FIELDS, ProfileKey, RegisterCollections, SEX_LABELS, SPORT_RANKS, completeness, currentGrade, field, fioOf, gradeHistory,
   missingText, sexFromPatronymic, splitFullName, validityState,
 } from './profileRules';
+import { ErrorSource, errorPlacement, gradeLine } from './gradeFormView';
 import { GradeForm, ProfileForm, buildGradeRecord, buildGradeVoid, buildProfileUpdate, canRecordGrade, canVoidGrade, editableFields, profileFormOf } from './profileCommands';
 
 export type AthleteProfileFormProps = {
@@ -27,6 +29,7 @@ export function AthleteProfileForm({ athlete, collections, role, accent, onComma
   const [grade, setGrade] = useState<GradeForm | null>(null);
   const [voiding, setVoiding] = useState<{ id: string; reason: string } | null>(null);
   const [notice, setNotice] = useState('');
+  const [errorSource, setErrorSource] = useState<ErrorSource>('other');
   const { busy, error, setError, run } = useCommandRunner(onCommand);
   const editable = editableFields(role);
   const can = (key: ProfileKey) => editable.includes(key);
@@ -35,6 +38,7 @@ export function AthleteProfileForm({ athlete, collections, role, accent, onComma
   const check = completeness(athlete, current);
   const suggestedSex = sexFromPatronymic(form.patronymic);
   const name = fioOf(athlete) || `№ ${asText(athlete.id)}`;
+  const shown = errorPlacement(error, errorSource);
   const pending = athlete.pendingSync === true;
 
   const set = (key: ProfileKey) => (value: string) => { setNotice(''); setError(''); setForm(prev => ({ ...prev, [key]: DATE_FIELDS.includes(key) ? maskDateInput(value) : value })); };
@@ -42,14 +46,17 @@ export function AthleteProfileForm({ athlete, collections, role, accent, onComma
   const nameEmpty = !form.lastName && !form.firstName && !form.patronymic;
 
   async function save() {
+    setErrorSource('profile');
     if (await run([buildProfileUpdate(athlete, form, role)])) setNotice('Сохранено на этом устройстве. Отправится на сервер, когда будет интернет.');
   }
   async function saveGrade() {
     if (!grade) return;
+    setErrorSource('grade');
     if (await run([buildGradeRecord(athlete.id, grade)])) { setGrade(null); setNotice(`Аттестация «${grade.grade}» записана.`); }
   }
   async function voidGrade(row: Entity) {
     if (!voiding) return;
+    setErrorSource('other');
     if (await run([buildGradeVoid(row, voiding.reason)])) { setVoiding(null); setNotice('Запись об аттестации отменена.'); }
   }
 
@@ -65,7 +72,7 @@ export function AthleteProfileForm({ athlete, collections, role, accent, onComma
       : <Notice tone="warning" title={missingText(check.missing)} detail={check.warnings.join('; ') || undefined} />}
     {pending ? <Notice tone="info" title="Изменения ждут отправки на сервер" /> : null}
     {notice ? <Notice tone="success" title={notice} /> : null}
-    {error ? <Notice tone="error" title={error} /> : null}
+    {shown.top ? <Notice tone="error" title={shown.top} /> : null}
     {!editable.length ? <Text style={s.help}>Изменять данные может руководитель клуба или администратор.</Text>
       : role === 'coach' ? <Text style={s.help}>Тренер записывает вес и аттестации. Паспорт, ФИО, пол и разряд меняет руководитель клуба.</Text> : null}
 
@@ -103,25 +110,32 @@ export function AthleteProfileForm({ athlete, collections, role, accent, onComma
       {text('insuranceValidUntil', { hint: `Страховка ${validityText[validityState(field(athlete, 'insuranceValidUntil'))]}` })}
     </Section>
     {editable.length ? <Button testID="profile-save" title={busy ? 'Сохраняем…' : 'Сохранить'} accent={accent} disabled={busy} onPress={() => void save()} /> : null}
+    {shown.profile ? <Notice tone="error" title={shown.profile} /> : null}
 
     <Section title="Аттестация" hint={current ? `Текущая: ${current}` : 'Аттестаций пока нет'}
       action={canRecordGrade(role) && !grade ? 'Записать аттестацию' : undefined} onAction={() => { setNotice(''); setError(''); setGrade({ ...emptyGrade }); }}>
       {grade ? <Card>
         <Chips label="Гуп / дан" value={grade.grade} onChange={value => setGrade({ ...grade, grade: value })}
           items={GRADES.map(item => ({ value: item, label: item, testID: `grade-option-${item}` }))} />
-        <Field testID="grade-exam-date" label="Дата аттестации" value={grade.examDate} placeholder="ДД.ММ.ГГГГ" keyboardType="number-pad"
-          onChangeText={value => setGrade({ ...grade, examDate: maskDateInput(value) })} />
+        <Pressable testID="grade-date-unknown" accessibilityRole="checkbox" accessibilityState={{ checked: grade.dateUnknown }} style={s.checkbox}
+          onPress={() => { setError(''); setGrade({ ...grade, dateUnknown: !grade.dateUnknown }); }}>
+          <View style={[s.box, grade.dateUnknown && { backgroundColor: accent, borderColor: accent }]}>{grade.dateUnknown ? <Text style={[s.tick, { color: foregroundOn(accent) }]}>✓</Text> : null}</View>
+          <Text style={s.checkboxText}>Дата неизвестна</Text>
+        </Pressable>
+        {grade.dateUnknown ? null : <Field testID="grade-exam-date" label="Дата аттестации" value={grade.examDate} placeholder="ДД.ММ.ГГГГ" keyboardType="number-pad"
+          onChangeText={value => setGrade({ ...grade, examDate: maskDateInput(value) })} />}
         <Field testID="grade-examiner" label="Кто принимал" value={grade.examiner} maxLength={255} onChangeText={value => setGrade({ ...grade, examiner: value })} />
         <Field testID="grade-note" label="Примечание" value={grade.note} maxLength={1000} onChangeText={value => setGrade({ ...grade, note: value })} />
         <View style={s.actions}>
           <Button testID="grade-save" title="Записать" accent={accent} disabled={busy} onPress={() => void saveGrade()} />
           <Button testID="grade-cancel" title="Отмена" kind="quiet" accent={accent} onPress={() => setGrade(null)} />
         </View>
+        {shown.grade ? <Notice tone="error" title={shown.grade} /> : null}
       </Card> : null}
       {history.map(row => {
         const id = asText(row.id); const voided = row.voided === true || !!field(row, 'voidedAt');
         return <View key={id} style={s.gradeRow} testID={`grade-row-${id}`}>
-          <Text style={[s.strong, voided && s.voided]}>{field(row, 'grade')} · {date(field(row, 'examDate'))}</Text>
+          <Text style={[s.strong, voided && s.voided]}>{gradeLine(field(row, 'grade'), field(row, 'examDate'))}</Text>
           <Text style={s.help}>{[field(row, 'examiner') && `принимал: ${field(row, 'examiner')}`, field(row, 'note'),
             field(row, 'recordedByName') && `записал(а): ${field(row, 'recordedByName')}`,
             voided && `отменено${field(row, 'voidReason') ? `: ${field(row, 'voidReason')}` : ''}`].filter(Boolean).join(' · ')}</Text>
@@ -157,5 +171,9 @@ const useStyles = makeStyles(({ colors }) => ({
   voided: { textDecorationLine: 'line-through', color: colors.muted },
   readOnly: { paddingVertical: space.s },
   gradeRow: { paddingVertical: space.s, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  checkbox: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: touch, paddingVertical: 8 },
+  box: { width: 28, height: 28, borderRadius: radius.s, borderWidth: 2, borderColor: colors.lineStrong, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  tick: { fontWeight: '800', fontSize: type.body },
+  checkboxText: { flex: 1, color: colors.ink, fontSize: type.body },
   actions: { flexDirection: 'row', gap: space.s, flexWrap: 'wrap' },
 }));
