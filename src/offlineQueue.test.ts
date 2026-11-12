@@ -191,4 +191,21 @@ describe('offline athlete register (0.3.0)', () => {
     expect(projectPending({ athleteGrades: [{ id: 15, grade: '7 гуп', voided: false }] }, [voiding]).athleteGrades?.[0])
       .toMatchObject({ voided: true, voidReason: 'Ошибка ввода', pendingSync: true });
   });
+
+  it('0.9.1: a dateless grade shows at once with examDate null', () => {
+    const record: Command = { id: 'g3', type: 'athlete.grade.record', payload: { athleteId: 7, grade: '7 гуп', examDate: null } };
+    expect(projectPending({ athleteGrades: [] }, [record], () => null, staff as never).athleteGrades)
+      .toEqual([expect.objectContaining({ id: localIdFor('g3'), grade: '7 гуп', examDate: null, pendingSync: true })]);
+  });
+
+  it('0.9.1: family.parents.set replaces the parents of the family and marks it pending', () => {
+    const families = [{ id: 7, version: 3, representativeName: 'Иванова Мария', phone: '+7 900 111-22-33', email: 'm@example.test',
+      otherParents: [{ fullName: 'Иванов Олег', phone: '+7 900 444-55-66', email: null }] }, { id: 8, representativeName: 'Другая Семья' }];
+    const command: Command = { id: 'fp1', type: 'family.parents.set', entityId: 7, baseVersion: 3, payload: { familyId: 7, parents: [
+      { fullName: 'Иванов Олег', phone: '+7 900 444-55-66', email: '' }, { fullName: '', phone: '+7 900 777-88-99', email: 'x@example.test' }, { fullName: 'Бабушка Тестова', phone: '', email: '' }] } };
+    const [changed, other] = projectPending({ families }, [command]).families || [];
+    expect(changed).toMatchObject({ id: 7, representativeName: 'Иванов Олег', phone: '+7 900 444-55-66', email: null, pendingSync: true });
+    expect(changed.otherParents).toEqual([{ fullName: '', phone: '+7 900 777-88-99', email: 'x@example.test' }, { fullName: 'Бабушка Тестова', phone: '', email: null }]);
+    expect(other).toEqual(families[1]);
+  });
 });

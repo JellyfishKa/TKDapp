@@ -70,16 +70,21 @@ export function buildProfileUpdate(athlete: Entity, form: ProfileForm, role: Rol
   return { ok: true, type: 'athlete.profile.update', payload, entity: athlete };
 }
 
-export type GradeForm = { grade: string; examDate: string; examiner: string; note: string };
+/** 0.9.1: `dateUnknown` records the grade without an exam date (examDate null); the typed date is then ignored. */
+export type GradeForm = { grade: string; examDate: string; dateUnknown: boolean; examiner: string; note: string };
 export function buildGradeRecord(athleteId: string | number, form: GradeForm, today = new Date()): Draft {
   if (!GRADES.includes(form.grade)) return { ok: false, error: 'Выберите гуп или дан' };
-  const iso = dateInputToIso(form.examDate);
-  if (iso === '') return { ok: false, error: 'Укажите дату аттестации' };
-  if (!iso) return { ok: false, error: dateInputError };
-  if (iso > localIso(today)) return { ok: false, error: 'Дата аттестации в будущем' };
-  if (iso < '1955-01-01') return { ok: false, error: 'Слишком ранняя дата аттестации' };
+  let examDate: string | null = null;
+  if (!form.dateUnknown) {
+    const iso = dateInputToIso(form.examDate);
+    if (iso === '') return { ok: false, error: 'Укажите дату аттестации' };
+    if (!iso) return { ok: false, error: dateInputError };
+    if (iso > localIso(today)) return { ok: false, error: 'Дата аттестации в будущем' };
+    if (iso < '1955-01-01') return { ok: false, error: 'Слишком ранняя дата аттестации' };
+    examDate = iso;
+  }
   const examiner = form.examiner.trim(); const note = form.note.trim();
-  return { ok: true, type: 'athlete.grade.record', payload: { athleteId, grade: form.grade, examDate: iso, ...(examiner ? { examiner } : {}), ...(note ? { note } : {}) } };
+  return { ok: true, type: 'athlete.grade.record', payload: { athleteId, grade: form.grade, examDate, ...(examiner ? { examiner } : {}), ...(note ? { note } : {}) } };
 }
 export function buildGradeVoid(grade: Entity, reason: string): Draft {
   const text = reason.trim();

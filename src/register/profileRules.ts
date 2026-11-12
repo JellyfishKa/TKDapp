@@ -89,10 +89,22 @@ export function sexCheck(athlete: Entity): 'ok' | 'check' | null {
 }
 
 // ---- grades ----
-/** Grade records of one athlete, newest exam first (voided ones included, flagged). */
+/** Server ids are numbers; a local 'local:…' record (not yet synced) is newer than any of them. */
+const idOrder = (row: Entity) => typeof row.id === 'number' || /^\d+$/.test(String(row.id)) ? Number(row.id) : Number.POSITIVE_INFINITY;
+/**
+ * Grade records of one athlete, newest first (voided ones included, flagged). Same order as the server (0.9.1):
+ * a dated record beats a dateless one, dates descending, then the higher id.
+ */
 export function gradeHistory(collections: RegisterCollections, athleteId: unknown): Entity[] {
   return (collections.athleteGrades || []).filter(row => sameId(row.athleteId ?? row.athlete_id, athleteId))
-    .sort((a, b) => field(b, 'examDate').localeCompare(field(a, 'examDate')) || Number(b.id) - Number(a.id));
+    .sort((a, b) => {
+      const dateA = field(a, 'examDate'); const dateB = field(b, 'examDate');
+      if (!dateA !== !dateB) return dateA ? -1 : 1;
+      const byDate = dateB.localeCompare(dateA);
+      if (byDate) return byDate;
+      const idA = idOrder(a); const idB = idOrder(b);
+      return idA === idB ? 0 : idB > idA ? 1 : -1;
+    });
 }
 const isVoided = (row: Entity) => row.voided === true || !!field(row, 'voidedAt');
 /** Current technical grade: the latest non-voided exam (same rule as the server). '' when none. */

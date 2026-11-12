@@ -1,5 +1,7 @@
 export type Role = 'coach' | 'club_leader' | 'federation_admin';
 export type Entity = { id: string | number; version?: number; [key: string]: unknown };
+/** 0.9.1: one parent of a family (parent #1 = representativeName/phone/email of the family row, the rest = `otherParents`). */
+export type Parent = { fullName: string; phone: string; email: string };
 export type CollectionName = 'clubs' | 'points' | 'groups' | 'schedules' | 'athletes' | 'families' | 'prices' | 'memberships' | 'lessons' | 'attendance' | 'charges' | 'settlements' | 'events' | 'eventEntries' | 'eventCategories' | 'performances' | 'paymentReceipts' | 'membershipPeriods' | 'staffGrants' | 'athleteGrades' | 'entryDisciplines' | 'eventApplicationSends' | 'eventDrawTemplates' | 'daysOff' | 'pdConsents' | 'protocolPlacements' | 'priceItems' | 'clubPrices' | 'parentLinks' | 'parentMessages' | 'lateEntryRequests' | 'athleteDuplicates';
 export type Collections = Partial<Record<CollectionName, Entity[]>>;
 export type Staff = { id: string | number; fullName: string; role: Role; groupIds: Array<string | number> };

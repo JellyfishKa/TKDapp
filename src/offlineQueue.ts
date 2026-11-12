@@ -261,6 +261,16 @@ export function projectPending(collections: Collections, commands: Command[], lo
       const familyId = command.payload.familyId ?? command.entityId;
       const changes = Object.fromEntries(FAMILY_KEYS.filter(key => key in command.payload).map(key => [key, command.payload[key] === '' ? null : command.payload[key]]));
       projected.families = (projected.families || []).map(family => sameId(family.id, familyId) ? { ...family, ...changes, pendingSync: true } : family);
+    } else if (command.type === 'family.parents.set') {
+      // 0.9.1: the whole parents list shows at once: parent #1 is the representative, the rest replace otherParents.
+      const familyId = command.payload.familyId ?? command.entityId;
+      const list = Array.isArray(command.payload.parents) ? command.payload.parents as Array<Record<string, unknown>> : [];
+      if (!list.length) continue;
+      const text = (value: unknown) => typeof value === 'string' ? value : '';
+      const [first, ...others] = list;
+      const changes = { representativeName: text(first.fullName), phone: text(first.phone), email: text(first.email) || null,
+        otherParents: others.map(item => ({ fullName: text(item.fullName), phone: text(item.phone), email: text(item.email) || null })) };
+      projected.families = (projected.families || []).map(family => sameId(family.id, familyId) ? { ...family, ...changes, pendingSync: true } : family);
     } else if (command.type === 'event.archive' || command.type === 'event.restore') {
       // 0.8.5: the tournament leaves (or comes back to) the list at once; the server's archivedAt replaces it after sync.
       projected.events = projectEventArchive(projected.events || [], command);

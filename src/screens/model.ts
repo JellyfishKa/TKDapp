@@ -92,6 +92,8 @@ export function commandLabel(type: string, payload?: Record<string, unknown>): s
     'lateEntry.request': 'Запрос «добавить после срока»',
     'lateEntry.decide': 'Решение по запросу «добавить после срока»',
     'parentMessage.read': 'Отметка «прочитано» у сообщения родителя',
+    // 0.9.1
+    'family.parents.set': 'Родители семьи',
   };
   return labels[type] || type;
 }

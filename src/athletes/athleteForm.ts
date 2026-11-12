@@ -1,4 +1,4 @@
-import { Collections, Entity, asText, sameId } from '../types';
+import { Collections, Entity, Parent, asText, sameId } from '../types';
 import { dateOnly } from './athleteStats';
 
 // Input parsing and command builders for athlete forms. Pure: the UI only renders the returned error text.
@@ -139,6 +139,42 @@ export function buildFamilyUpdate(family: Entity, draft: FamilyEditDraft): Comma
   }
   if (!Object.keys(changes).length) return { ok: false, error: 'Контакты не изменились' };
   return { ok: true, type: 'family.update', payload: { familyId: family.id, ...changes }, entity: family };
+}
+
+/** 0.9.1: all parents of a family, the representative first, then `otherParents` by position (more than 6 after a merge are kept). */
+export function familyParents(family: Entity): Parent[] {
+  const others = Array.isArray(family.otherParents) ? family.otherParents as Array<Record<string, unknown>> : [];
+  return [{ fullName: asText(family.representativeName), phone: asText(family.phone), email: asText(family.email) },
+    ...others.map(item => ({ fullName: asText(item?.fullName), phone: asText(item?.phone), email: asText(item?.email) }))];
+}
+const MAX_PARENTS = 6;
+const cleanText = (value: string, max = 255) => value.trim().replace(/\s+/g, ' ').slice(0, max);
+/** Last 10 digits of a phone (as the server's phoneKey): «+7 912…» and «8 912…» are one number. */
+const phoneKey = (phone: string) => phone.replace(/\D/g, '').slice(-10);
+
+/**
+ * 0.9.1 family.parents.set { familyId, parents } — the whole list at once, parent #1 first. Same rules and Russian
+ * messages as the server (backend services/familyParents.js cleanParents); entity = the family, so its version is baseVersion.
+ */
+export function buildParentsSet(family: Entity, parents: Parent[]): CommandDraft {
+  if (asText(family.id).startsWith('local:')) return { ok: false, error: 'Семья ещё не отправлена на сервер. Изменить контакты можно после отправки.' };
+  if (family.pendingSync === true) return { ok: false, error: 'Предыдущее изменение контактов ещё не отправлено' };
+  if (!parents.length) return { ok: false, error: 'Нужен хотя бы один родитель' };
+  if (parents.length > MAX_PARENTS) return { ok: false, error: `Не больше ${MAX_PARENTS} родителей — удалите лишних` };
+  const seen = new Set<string>();
+  const cleaned: Parent[] = [];
+  for (const item of parents) {
+    const fullName = cleanText(item.fullName); const phone = cleanText(item.phone, 50); const email = cleanText(item.email);
+    if (!fullName && !phone) return { ok: false, error: 'У каждого родителя укажите ФИО или телефон' };
+    if (fullName && (fullName.match(/\p{L}/gu) || []).length < 2) return { ok: false, error: 'Укажите ФИО родителя: не короче 2 букв' };
+    if (phone && phone.length < 5) return { ok: false, error: 'Укажите телефон: не короче 5 символов' };
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: 'Некорректный e-mail' };
+    const key = phoneKey(phone);
+    if (key && seen.has(key)) return { ok: false, error: 'Этот телефон уже указан у другого родителя' };
+    if (key) seen.add(key);
+    cleaned.push({ fullName, phone, email });
+  }
+  return { ok: true, type: 'family.parents.set', payload: { familyId: family.id, parents: cleaned }, entity: family };
 }
 
 export function buildAssignPoint(athlete: Entity, pointId: string | null): CommandDraft {

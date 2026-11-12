@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAssignPoint, buildAthleteUpdate, buildIntakeCommand, buildMembershipToggle, emailError, parseBirthDate, parseDateInput, phoneError, toDateInput } from './athleteForm';
+import { buildAssignPoint, buildAthleteUpdate, buildIntakeCommand, buildMembershipToggle, buildParentsSet, familyParents, emailError, parseBirthDate, parseDateInput, phoneError, toDateInput } from './athleteForm';
 import { maskDateInput } from '../ui/format';
 
 const today = new Date(2026, 9, 19);
@@ -97,5 +97,41 @@ describe('edit commands', () => {
     expect(buildMembershipToggle(collections, 101, 1, false).ok).toBe(false);
     expect(buildMembershipToggle(collections, 100, 1, false).ok).toBe(false);
     expect(buildMembershipToggle(collections, 102, 1, false).ok).toBe(false);
+  });
+});
+
+describe('0.9.1 parents of a family', () => {
+  const family = { id: 7, version: 3, representativeName: 'Иванова Мария', phone: '+7 900 111-22-33', email: 'm@example.test',
+    otherParents: [{ fullName: 'Иванов Олег', phone: '+7 900 444-55-66', email: null }] };
+  const p = (fullName: string, phone = '', email = '') => ({ fullName, phone, email });
+
+  it('familyParents: the representative first, then the others by position; all of them even above 6', () => {
+    expect(familyParents(family)).toEqual([p('Иванова Мария', '+7 900 111-22-33', 'm@example.test'), p('Иванов Олег', '+7 900 444-55-66', '')]);
+    expect(familyParents({ id: 1, representativeName: 'Тестова Анна', phone: '' })).toEqual([p('Тестова Анна')]);
+    const many = Array.from({ length: 8 }, (_, i) => ({ fullName: `Родитель Номер${i}`, phone: '', email: '' }));
+    expect(familyParents({ id: 1, representativeName: 'Тестова Анна', phone: '', otherParents: many })).toHaveLength(9);
+  });
+  it('builds family.parents.set with the cleaned list and the family as entity', () => {
+    const list = [p('  Иванова   Мария ', '+7 900 111-22-33'), p('', '8 900 555-66-77', ' o@example.test ')];
+    expect(buildParentsSet(family, list)).toEqual({ ok: true, type: 'family.parents.set', entity: family, payload: { familyId: 7, parents: [
+      { fullName: 'Иванова Мария', phone: '+7 900 111-22-33', email: '' }, { fullName: '', phone: '8 900 555-66-77', email: 'o@example.test' }] } });
+  });
+  it('mirrors the server rules and messages', () => {
+    const error = (list: ReturnType<typeof p>[]) => { const draft = buildParentsSet(family, list); return draft.ok ? null : draft.error; };
+    expect(error([])).toBe('Нужен хотя бы один родитель');
+    expect(error(Array.from({ length: 7 }, (_, i) => p(`Родитель Номер${i}`)))).toBe('Не больше 6 родителей — удалите лишних');
+    expect(error([p('', '', 'a@example.test')])).toBe('У каждого родителя укажите ФИО или телефон');
+    expect(error([p('Я')])).toBe('Укажите ФИО родителя: не короче 2 букв');
+    expect(error([p('Иванова Мария', '12')])).toBe('Укажите телефон: не короче 5 символов');
+    expect(error([p('Иванова Мария', '+7 900 111-22-33', 'bad')])).toBe('Некорректный e-mail');
+    expect(error([p('Иванова Мария', '+7 900 111-22-33'), p('Иванов Олег', '8 (900) 111-22-33')])).toBe('Этот телефон уже указан у другого родителя');
+  });
+  it('after a merge a family above 6 parents must be trimmed first (ruling R4)', () => {
+    const merged = { ...family, otherParents: Array.from({ length: 6 }, (_, i) => ({ fullName: `Родитель Номер${i}`, phone: '', email: null })) };
+    expect(buildParentsSet(merged, familyParents(merged))).toEqual({ ok: false, error: 'Не больше 6 родителей — удалите лишних' });
+  });
+  it('refuses a family not yet on the server or with a change still waiting', () => {
+    expect(buildParentsSet({ ...family, id: 'local:abc' }, [p('Иванова Мария')])).toMatchObject({ ok: false });
+    expect(buildParentsSet({ ...family, pendingSync: true }, [p('Иванова Мария')])).toMatchObject({ ok: false });
   });
 });

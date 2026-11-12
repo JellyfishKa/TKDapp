@@ -17,7 +17,7 @@ export type AthleteProfileFormProps = {
 };
 
 const DATE_FIELDS: readonly ProfileKey[] = ['sportRankDate', 'weightMeasuredOn', 'medicalValidUntil', 'insuranceValidUntil'];
-const emptyGrade: GradeForm = { grade: '', examDate: '', examiner: '', note: '' };
+const emptyGrade: GradeForm = { grade: '', examDate: '', dateUnknown: false, examiner: '', note: '' };
 const validityText = { missing: 'не указана', expired: 'просрочена', soon: 'скоро закончится', ok: 'действует' } as const;
 
 /** Athlete register profile: the draw-sheet data and the «Аттестация» history. Editors change everything; coaches the weight and grades. */

@@ -125,11 +125,11 @@ describe('commands', () => {
     expect(buildProfileUpdate(full, { ...base, lastName: 'Тест0в' }, 'federation_admin', today)).toMatchObject({ ok: false, error: /Фамилия/ });
   });
   it('grade record and void', () => {
-    expect(buildGradeRecord(5, { grade: '6 гуп', examDate: '01.06.2026', examiner: ' Мастер ', note: '' }, today))
+    expect(buildGradeRecord(5, { grade: '6 гуп', examDate: '01.06.2026', dateUnknown: false, examiner: ' Мастер ', note: '' }, today))
       .toEqual({ ok: true, type: 'athlete.grade.record', payload: { athleteId: 5, grade: '6 гуп', examDate: '2026-06-01', examiner: 'Мастер' } });
-    expect(buildGradeRecord(5, { grade: '', examDate: '01.06.2026', examiner: '', note: '' }, today)).toMatchObject({ ok: false });
-    expect(buildGradeRecord(5, { grade: '6 гуп', examDate: '', examiner: '', note: '' }, today)).toEqual({ ok: false, error: 'Укажите дату аттестации' });
-    expect(buildGradeRecord(5, { grade: '6 гуп', examDate: '01.01.2027', examiner: '', note: '' }, today)).toMatchObject({ ok: false, error: /будущем/ });
+    expect(buildGradeRecord(5, { grade: '', examDate: '01.06.2026', dateUnknown: false, examiner: '', note: '' }, today)).toMatchObject({ ok: false });
+    expect(buildGradeRecord(5, { grade: '6 гуп', examDate: '', dateUnknown: false, examiner: '', note: '' }, today)).toEqual({ ok: false, error: 'Укажите дату аттестации' });
+    expect(buildGradeRecord(5, { grade: '6 гуп', examDate: '01.01.2027', dateUnknown: false, examiner: '', note: '' }, today)).toMatchObject({ ok: false, error: /будущем/ });
     expect(buildGradeVoid({ id: 9 }, ' Ошибка ')).toEqual({ ok: true, type: 'athlete.grade.void', payload: { gradeId: 9, reason: 'Ошибка' } });
     expect(buildGradeVoid({ id: 9 }, 'x')).toMatchObject({ ok: false });
     // A grade recorded offline (local id, still pending) cannot be voided before the sync.
@@ -137,5 +137,27 @@ describe('commands', () => {
     expect(canVoidGrade('coach', { id: 9, recordedBy: 3 }, 3)).toBe(true);
     expect(canVoidGrade('coach', { id: 9, recordedBy: 4 }, 3)).toBe(false);
     expect(canVoidGrade('club_leader', { id: 9, recordedBy: 4 })).toBe(true);
+  });
+});
+
+describe('0.9.1 grade without a date', () => {
+  it('dateUnknown sends examDate null and ignores the typed date', () => {
+    expect(buildGradeRecord(5, { grade: '6 гуп', examDate: '', dateUnknown: true, examiner: '', note: '' }, today))
+      .toEqual({ ok: true, type: 'athlete.grade.record', payload: { athleteId: 5, grade: '6 гуп', examDate: null } });
+    expect(buildGradeRecord(5, { grade: '6 гуп', examDate: '99.99.9999', dateUnknown: true, examiner: '', note: '' }, today))
+      .toMatchObject({ ok: true, payload: { examDate: null } });
+    expect(buildGradeRecord(5, { grade: '', examDate: '', dateUnknown: true, examiner: '', note: '' }, today)).toMatchObject({ ok: false });
+  });
+  it('currentGrade: a dated record beats a dateless one, then date, then higher id', () => {
+    const of = (rows: Array<Record<string, unknown>>) => currentGrade({ athleteGrades: rows.map(row => ({ athleteId: 5, ...row })) } as never, 5);
+    expect(of([{ id: 9, grade: '5 гуп', examDate: null }, { id: 1, grade: '8 гуп', examDate: '2025-05-01' }])).toBe('8 гуп');
+    expect(of([{ id: 1, grade: '8 гуп', examDate: '2025-05-01' }, { id: 2, grade: '7 гуп', examDate: '2025-12-20' }, { id: 3, grade: '5 гуп', examDate: null }])).toBe('7 гуп');
+    expect(of([{ id: 2, grade: '8 гуп', examDate: null }, { id: 3, grade: '7 гуп', examDate: null }])).toBe('7 гуп');
+    expect(of([{ id: 2, grade: '8 гуп', examDate: '2026-01-01' }, { id: 10, grade: '7 гуп', examDate: '2026-01-01' }])).toBe('7 гуп');
+    // Ids compare as numbers (10 after 9), not as text.
+    expect(of([{ id: 9, grade: '8 гуп', examDate: null }, { id: 10, grade: '7 гуп', examDate: null }])).toBe('7 гуп');
+    // A voided record never counts; a local (not yet synced) record is the newest of its date.
+    expect(of([{ id: 4, grade: '5 гуп', examDate: null, voided: true }, { id: 3, grade: '6 гуп', examDate: null }])).toBe('6 гуп');
+    expect(of([{ id: 3, grade: '8 гуп', examDate: '2026-01-01' }, { id: 'local:x', grade: '7 гуп', examDate: '2026-01-01' }])).toBe('7 гуп');
   });
 });
