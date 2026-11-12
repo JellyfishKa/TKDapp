@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { getSession, saveSession, sessionEpoch } from './local';
 import { refreshToken } from './api';
@@ -8,6 +8,7 @@ import { Entity, asText } from './types';
 import { foregroundOn } from './theme';
 import { EVENT_DESCRIPTION_MAX, EVENT_LOCATION_MAX, EVENT_ORGANIZER_MAX, eventDatesUpdate } from './events/federationEvents';
 import { checkOrganizerEmails } from './events/sendRules';
+import { eventChangedNotice, registrationDeadlineProblem, versionChangeAction } from './events/eventEditRules';
 import { EVENT_LEVELS, EVENT_LEVEL_LABELS, EventLevel, eventLevelOf, festivalDisciplinesOf } from './events/eventLevel';
 import { DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode } from './events/entryRules';
 import { FEATURE_OFF_TEXT, featureOn } from './license';
@@ -64,7 +65,12 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   const [festival, setFestival] = useState<DisciplineCode[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => {
+  const [changed, setChanged] = useState(false);
+  const seeded = useRef<{ id: unknown; version: unknown } | null>(null);
+  const camp = asText(event.type) === 'camp';
+  const seed = () => {
+    seeded.current = { id: event.id, version: event.version };
+    setChanged(false);
     setLevel(eventLevelOf(event) ?? ''); setFestival(festivalDisciplinesOf(event));
     setRegion(asText(event.region)); setDepartment(asText(event.department)); setDrawSheetTitle(asText(event.drawSheetTitle));
     setTitle(asText(event.title)); setLocation(asText(event.location)); setOrganizer(asText(event.organizer));
@@ -73,12 +79,20 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
     setDeadline(isoToDateInput(event.registrationDeadline));
     setStartsOn(isoToDateInput(event.startsOn ?? event.starts_on)); setEndsOn(isoToDateInput(event.endsOn ?? event.ends_on));
     setPaymentRequired(event.paymentRequired === true);
+  };
+  useEffect(() => {
+    // A newer version of the same event must not wipe what is being typed (web fix 3): keep it and say the event changed.
+    const action = versionChangeAction(seeded.current, event, editing);
+    if (action === 'keep') { seeded.current = { id: event.id, version: event.version }; setChanged(true); }
+    else if (action === 'seed') seed();
   }, [event.id, event.version]);
   async function save() {
     if (busy) return;
     // 0.8.3: a plain YYYY-MM-DD is the end of that day in Moscow on the server (no device-timezone instant).
     const deadlineDay = dateInputToIso(deadline);
     if (title.trim().length < 2 || deadlineDay === null) { setError('Проверьте название и срок подачи заявок: дата пишется как ДД.ММ.ГГГГ, например 15.11.2026.'); return; }
+    const deadlineProblem = registrationDeadlineProblem(deadlineDay || '', dateInputToIso(startsOn) || '');
+    if (deadlineProblem) { setError(deadlineProblem); return; }
     if (location.trim().length > EVENT_LOCATION_MAX || organizer.trim().length > EVENT_ORGANIZER_MAX || description.trim().length > EVENT_DESCRIPTION_MAX) { setError('Слишком длинный текст: место и организатор — не больше 500 символов, описание — не больше 10000.'); return; }
     const emails = checkOrganizerEmails(organizerEmail, organizerEmailCc);
     if (canEditOrganizerEmail && !emails.ok) { setError('Проверьте почту организатора.'); return; }
@@ -90,7 +104,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
         ...dates.changes, level: level || null, festivalDisciplines: festival,
         ...(isAdmin ? { region: region.trim() || null, department: department.trim() || null, drawSheetTitle: drawSheetTitle.trim() || null } : {}),
         ...(canEditOrganizerEmail && emails.ok ? { organizerEmail: emails.organizerEmail, organizerEmailCc: emails.organizerEmailCc } : {}) });
-      setEditing(false);
+      setEditing(false); setChanged(false);
     } catch (e) { setError(asText((e as Error).message)); }
     finally { setBusy(false); }
   }
@@ -106,10 +120,11 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   const emailCheck = checkOrganizerEmails(organizerEmail, organizerEmailCc);
   // 0.8.0: Excel files are a feature of the individual tariff.
   const excelOn = featureOn(useLicense().license, 'excelReports');
-  return <UiThemeProvider accent={accent}><Section title="Турнир: сведения и файлы" hint="Здесь можно поправить название, даты, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
-    {canEdit ? <Button title={editing ? 'Скрыть сведения' : 'Изменить сведения о турнире'} kind="outline" disabled={busy} onPress={() => setEditing(!editing)} />
+  return <UiThemeProvider accent={accent}><Section title={camp ? "Сборы: сведения и файлы" : "Турнир: сведения и файлы"} hint="Здесь можно поправить название, даты, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
+    {canEdit ? <Button title={editing ? 'Скрыть сведения' : camp ? 'Изменить сведения о сборах' : 'Изменить сведения о турнире'} kind="outline" disabled={busy} onPress={() => { if (!editing) seed(); setEditing(!editing); }} />
       : <Text style={s.help}>Это турнир федерации: сведения о нём меняет администратор федерации.</Text>}
     {editing && canEdit ? <>
+      {changed ? <Notice tone="info" title={eventChangedNotice(event)} /> : null}
       <Field label="Название" value={title} onChangeText={setTitle} />
       <Field testID="event-starts-on" label="Дата начала" value={startsOn} onChangeText={text => setStartsOn(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="25.10.2026"
         error={startsOn.trim() && !dateInputToIso(startsOn) ? dateInputError : undefined} hint="Результаты на турнире можно отмечать с этого дня." />

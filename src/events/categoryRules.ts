@@ -3,7 +3,7 @@ import { EVENT_ARCHIVED_TEXT, isEventArchived } from '../archive';
 import { Sex, field, sexOf } from '../register/profileRules';
 import { Collections, Command, Entity, Role, asText, sameId } from '../types';
 import { isLocalId, parseWeightCategory } from './entryRules';
-import { canManageEvent } from './federationEvents';
+import { canEditEvent } from './federationEvents';
 
 // Weight categories of a tournament (TKDsite migration 040): the масоги categories entries pick from, per sex and age.
 // Offline commands event.category.create {eventId, weightCategory, sex, ageFrom, ageTo, name?} / event.category.update
@@ -66,7 +66,7 @@ export function categoryProblem(form: CategoryForm): string | null {
 
 /** Who edits the categories: whoever edits the tournament itself (a federation tournament — the administrator). */
 export function canEditCategories(role: Role | string, event: Entity | undefined): boolean {
-  return !!event && asText(event.type) === 'competition' && canManageEvent(role, event) && !isEventArchived(event);
+  return !!event && asText(event.type) === 'competition' && canEditEvent(role, event) && !isEventArchived(event);
 }
 
 const fields = (form: CategoryForm) => ({
@@ -78,7 +78,7 @@ export function categoryRefusal(role: Role | string, event: Entity | undefined):
   if (!event) return 'Турнир не найден.';
   if (isEventArchived(event)) return EVENT_ARCHIVED_TEXT;
   if (asText(event.type) !== 'competition') return 'Категории есть только у соревнований.';
-  if (!canManageEvent(role, event)) return 'Категории турнира федерации меняет администратор федерации.';
+  if (!canEditEvent(role, event)) return 'Категории турнира федерации меняет администратор федерации.';
   if (isLocalId(event.id)) return 'Турнир ещё не отправлен на сервер. Дождитесь отправки и повторите.';
   return null;
 }

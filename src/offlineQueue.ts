@@ -202,6 +202,16 @@ export function projectPending(collections: Collections, commands: Command[], lo
       const entryId = command.payload.entryId ?? command.entityId;
       if (entryId == null) continue;
       projected.eventEntries = (projected.eventEntries || []).map(entry => sameId(entry.id, entryId) ? { ...entry, status: 'withdrawn', pendingSync: true } : entry);
+    } else if (command.type === 'event.entry.guardianConfirm') {
+      // 0.9.1: the coach confirms for the parent. A tournament entry becomes guardian_confirmed; a camp entry becomes
+      // confirmed or waitlisted by the seats, which only the server knows, so its status stays until the sync.
+      const entryId = command.payload.entryId ?? command.entityId;
+      if (entryId == null) continue;
+      projected.eventEntries = (projected.eventEntries || []).map(entry => {
+        if (!sameId(entry.id, entryId)) return entry;
+        const event = (projected.events || []).find(row => sameId(row.id, entry.eventId ?? entry.event_id));
+        return String(event?.type ?? '') === 'camp' ? { ...entry, pendingSync: true } : { ...entry, status: 'guardian_confirmed', pendingSync: true };
+      });
     } else if (command.type === 'event.entry.disciplines.set') {
       // Replaces the entry's discipline set at once (application list, draw-sheet checks); the snapshot replaces it after sync.
       const entryId = command.payload.entryId ?? command.entityId;

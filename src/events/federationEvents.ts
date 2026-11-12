@@ -14,9 +14,29 @@ export function isFederationEvent(event: Entity | undefined): boolean {
   return clubId == null || clubId === '';
 }
 
-/** Who may edit the event, its categories and organizer template: everyone as before for club events, only the administrator for federation ones (server 403). */
-export function canManageEvent(role: Role | string, event: Entity | undefined): boolean {
+/** Who is asking: a bare role (enough for the edit rule) or the staff profile (the archive rule needs `id` and, when known, `clubIds`). */
+export type StaffLike = { role: Role | string; id?: unknown; clubIds?: unknown };
+
+/** Mirrors the server's canEditEvent (0.9.0; event.update, categories, organizer template): federation events only the administrator, club events every staff member. */
+export function canEditEvent(staff: StaffLike | Role | string, event: Entity | undefined): boolean {
+  const role = typeof staff === 'string' ? staff : staff.role;
   return role === 'federation_admin' || !isFederationEvent(event);
+}
+
+/**
+ * Mirrors the server's canArchiveEvent (0.9.1; event.archive / event.restore): the administrator every event; a club
+ * leader the events of his clubs (when the profile lists them; otherwise the server decides); a coach the club events he
+ * created. A federation tournament only the administrator.
+ */
+export function canArchiveEvent(staff: StaffLike, event: Entity | undefined): boolean {
+  if (staff.role === 'federation_admin') return true;
+  if (!event || isFederationEvent(event)) return false;
+  if (staff.role === 'club_leader') {
+    const clubs = Array.isArray(staff.clubIds) ? staff.clubIds.map(asText).filter(Boolean) : [];
+    return !clubs.length || clubs.includes(asText(event.clubId ?? event.club_id));
+  }
+  const creator = event.createdBy ?? event.created_by;
+  return staff.role === 'coach' && creator != null && staff.id != null && sameId(creator, staff.id);
 }
 
 /** Clubs of the signed-in leader: `clubIds` when the profile carries them, otherwise the clubs the server sent. */

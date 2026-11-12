@@ -63,7 +63,10 @@ describe('club leader removal (coach.club.set { assigned: false })', () => {
 
 describe('tournament archive (event.archive / event.restore)', () => {
   const open = { id: 5, version: 2, clubId: 4, type: 'competition', title: 'Кубок', startsOn: '2026-10-01', archivedAt: null };
-  const archived = { id: 6, version: 4, clubId: 4, type: 'competition', title: 'Первенство', startsOn: '2026-09-01', archivedAt: '2026-10-20T10:00:00Z' };
+  const archived = { id: 6, version: 4, clubId: 4, createdBy: 3, type: 'competition', title: 'Первенство', startsOn: '2026-09-01', archivedAt: '2026-10-20T10:00:00Z' };
+  const admin = { id: 1, role: 'federation_admin' as const, groupIds: [] };
+  const leader = { id: 2, role: 'club_leader' as const, groupIds: [] };
+  const coach = { id: 3, role: 'coach' as const, groupIds: [] };
   const federation = { id: 9, version: 1, type: 'competition', title: 'Чемпионат федерации', clubId: null };
 
   it('hides archived tournaments unless «Показать архив» is on', () => {
@@ -74,16 +77,18 @@ describe('tournament archive (event.archive / event.restore)', () => {
     expect(visibleEvents([open, archived], true)).toEqual([open, archived]);
   });
   it('archives and restores with the event as the version entity (baseVersion = event.version)', () => {
-    expect(buildEventArchive('club_leader', open, true)).toEqual({ ok: true, type: 'event.archive', payload: { eventId: 5 }, entity: open });
-    expect(buildEventArchive('coach', archived, false)).toEqual({ ok: true, type: 'event.restore', payload: { eventId: 6 }, entity: archived });
-    expect(buildEventArchive('club_leader', archived, true)).toEqual({ ok: false, error: 'Турнир уже в архиве.' });
-    expect(buildEventArchive('club_leader', open, false)).toEqual({ ok: false, error: 'Турнир не в архиве.' });
+    expect(buildEventArchive(leader, open, true)).toEqual({ ok: true, type: 'event.archive', payload: { eventId: 5 }, entity: open });
+    expect(buildEventArchive(coach, archived, false)).toEqual({ ok: true, type: 'event.restore', payload: { eventId: 6 }, entity: archived });
+    expect(buildEventArchive(leader, archived, true)).toEqual({ ok: false, error: 'Турнир уже в архиве.' });
+    expect(buildEventArchive(leader, open, false)).toEqual({ ok: false, error: 'Турнир не в архиве.' });
   });
-  it('only those who can edit the tournament (canManageEvent); not before it reaches the server', () => {
-    expect(buildEventArchive('club_leader', federation, true).ok).toBe(false);
-    expect(buildEventArchive('federation_admin', federation, true).ok).toBe(true);
-    expect(buildEventArchive('club_leader', { ...open, id: 'local:e1' }, true).ok).toBe(false);
-    expect(buildEventArchive('club_leader', { ...open, pendingSync: true }, true).ok).toBe(false);
+  it('only those who may archive it (canArchiveEvent); not before it reaches the server', () => {
+    expect(buildEventArchive(leader, federation, true).ok).toBe(false);
+    expect(buildEventArchive(admin, federation, true).ok).toBe(true);
+    expect(buildEventArchive(coach, open, true).ok).toBe(false);
+    expect(buildEventArchive(coach, { ...open, createdBy: 3 }, true).ok).toBe(true);
+    expect(buildEventArchive(leader, { ...open, id: 'local:e1' }, true).ok).toBe(false);
+    expect(buildEventArchive(leader, { ...open, pendingSync: true }, true).ok).toBe(false);
   });
   it('projects archivedAt at once and clears it on restore', () => {
     const now = new Date('2026-10-24T08:00:00Z');

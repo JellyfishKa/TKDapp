@@ -3,8 +3,8 @@
 // the server closes new entries and results until it is brought back. Pure rules, unit-tested.
 import type { CommandDraft } from '../athletes/athleteForm';
 import { isEventArchived } from '../archive';
-import { Command, Entity, Role, asText, sameId } from '../types';
-import { canManageEvent } from './federationEvents';
+import { Command, Entity, asText, sameId } from '../types';
+import { StaffLike, canArchiveEvent, isFederationEvent } from './federationEvents';
 
 export { isEventArchived };
 
@@ -13,9 +13,10 @@ export function visibleEvents(events: readonly Entity[], showArchive: boolean): 
   return showArchive ? [...events] : events.filter(event => !isEventArchived(event));
 }
 
-/** «Убрать турнир в архив» / «Вернуть из архива» for those who can edit the tournament (canManageEvent). */
-export function buildEventArchive(role: Role | string, event: Entity, archive: boolean): CommandDraft {
-  if (!canManageEvent(role, event)) return { ok: false, error: 'Турнир федерации убирает в архив и возвращает только администратор федерации.' };
+/** «Убрать в архив» / «Вернуть из архива» for tournaments and camps, for those who may archive them (canArchiveEvent). */
+export function buildEventArchive(staff: StaffLike, event: Entity, archive: boolean): CommandDraft {
+  if (isFederationEvent(event) && staff.role !== 'federation_admin') return { ok: false, error: 'Турнир федерации убирает в архив и возвращает только администратор федерации.' };
+  if (!canArchiveEvent(staff, event)) return { ok: false, error: 'Убрать в архив и вернуть может руководитель клуба или тренер, который создал это мероприятие.' };
   if (asText(event.id).startsWith('local:')) return { ok: false, error: 'Турнир ещё не отправлен на сервер. Дождитесь отправки и попробуйте снова.' };
   if (event.pendingSync === true) return { ok: false, error: 'Предыдущее изменение турнира ещё не отправлено.' };
   if (archive && isEventArchived(event)) return { ok: false, error: 'Турнир уже в архиве.' };

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { EventTools } from '../EventTools';
-import { canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
+import { canEditEvent, entryCandidates, eventOwnerLine, isFederationEvent, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
 import { buildEventArchive, isEventArchived, visibleEvents } from '../events/eventArchive';
 import { resultsOpen } from '../events/resultRules';
 import { eventLevelLabel, festivalDisciplinesOf } from '../events/eventLevel';
@@ -51,10 +51,10 @@ export function EventsScreen({ data, add, openForm, selectedCompetition, onSelec
   const camps = (collections.events || []).filter(e => e.type === 'camp');
   const selectedEventEntity = competitions.find(c => id(c) === selectedCompetition) || competitions[0];
   const archived = isEventArchived(selectedEventEntity);
-  const canManage = !!selectedEventEntity && canManageEvent(data.staff.role, selectedEventEntity);
-  const archiveDraft = selectedEventEntity ? buildEventArchive(data.staff.role, selectedEventEntity, !archived) : null;
+  const canManage = !!selectedEventEntity && canEditEvent(data.staff, selectedEventEntity);
+  const archiveDraft = selectedEventEntity ? buildEventArchive(data.staff, selectedEventEntity, !archived) : null;
   function toggleArchive(event: Entity, archive: boolean) {
-    const draft = buildEventArchive(data.staff.role, event, archive);
+    const draft = buildEventArchive(data.staff, event, archive);
     if (!draft.ok) return;
     const send = () => { add(draft.type, draft.payload, draft.entity).catch(noop); };
     if (archive) confirmAction('Убрать турнир в архив?', `«${entityName(event)}» пропадёт из списка турниров. Новые заявки и результаты будут закрыты. Заявку и результаты можно будет посмотреть в архиве, вернуть турнир можно в любой момент.`, 'Убрать в архив', send);

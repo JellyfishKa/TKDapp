@@ -8,7 +8,7 @@ import { readPickedFileBase64 } from '../fileRead';
 import { withSession } from '../EventTools';
 import { downloadXlsx, shareXlsx } from '../reports';
 import { Collections, Entity, Role, Staff, asText, entityName, sameId } from '../types';
-import { canManageEvent, ownClubIds, sendClubChoice } from './federationEvents';
+import { canEditEvent, ownClubIds, sendClubChoice } from './federationEvents';
 import { ProtocolPanel } from './ProtocolPanel';
 import { Button, Chips, makeStyles, Notice, Section, confirmAction, date, dateTime, space, type } from '../ui';
 import { showAlert } from '../ui/dialog';
@@ -44,7 +44,7 @@ export function OrganizerPanel({ event, collections, role, accent, notSynced, st
   const choice = sendClubChoice({ role, event, applicationClubs: clubs, ownClubs, chosen: clubId });
   const chosenClub = choice.clubId ? clubs.find(club => club.id === choice.clubId) || ownClubs.find(club => club.id === choice.clubId) : undefined;
   const scope = clubApplication(collections, event.id, choice.sheetClubId);
-  const manage = canManageEvent(role, event);
+  const manage = canEditEvent(role, event);
   const sends = eventSends(collections, event);
   const organizerEmail = asText(event.organizerEmail ?? event.organizer_email).trim();
   const organizerEmailCc = asText(event.organizerEmailCc ?? event.organizer_email_cc).trim();

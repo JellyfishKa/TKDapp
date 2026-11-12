@@ -233,6 +233,20 @@ export function buildEntryWithdraw(collections: Collections, entry: Entity, cont
   return { ok: true, type: 'event.entry.withdraw', payload: { entryId: entry.id }, entity: entry };
 }
 
+/**
+ * «Родитель подтвердил» (0.9.1): the coach / leader / administrator confirms for a parent who has not answered:
+ * `event.entry.guardianConfirm` { entryId } with the entry's version. Only from 'invited' (the server refuses the rest).
+ * Tournament → guardian_confirmed; camp → confirmed or waitlisted by the seats, decided on the server.
+ */
+export function buildGuardianConfirm(entry: Entity, context: { event?: Entity }): CommandDraft {
+  if (isLocalId(entry.id)) return { ok: false, error: 'Заявка ещё не отправлена на сервер. Обновите данные при интернете и попробуйте снова.' };
+  if (isEventArchived(context.event)) return { ok: false, error: EVENT_ARCHIVED_TEXT };
+  const status = asText(entry.status);
+  if (status === 'guardian_declined' || status === 'declined') return { ok: false, error: 'Родитель отказался от участия: подтвердить за него нельзя.' };
+  if (status !== 'invited') return { ok: false, error: 'Подтвердить за родителя можно только заявку, которая ждёт его ответа.' };
+  return { ok: true, type: 'event.entry.guardianConfirm', payload: { entryId: entry.id }, entity: entry };
+}
+
 // ---- server check (GET /api/mobile/events/:eventId/draw-sheet/check) ----
 export type DrawSheetCheckRow = { entryId: string; athleteId: string; fullName: string; problems: string[] };
 /** `eventProblems`: header problems of the sheet (venue, region, too many rows); optional in the contract. */

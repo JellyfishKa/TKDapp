@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Collections } from '../types';
 import { NO_ATHLETE_CLUB, athleteClubIds, entryProblems, entryRowProblems } from './entryRules';
-import { FEDERATION_EVENT_LABEL, buildEventCreate, canManageEvent, entryCandidates, eventOwnerLine, isFederationEvent, ownClubIds, sendClubChoice } from './federationEvents';
+import { FEDERATION_EVENT_LABEL, buildEventCreate, canArchiveEvent, canEditEvent, entryCandidates, eventOwnerLine, isFederationEvent, ownClubIds, sendClubChoice } from './federationEvents';
 import { NO_CLUB, applicationClubs, clubApplication, federationSummary, inClubRow } from './sendRules';
 
 // Federation tournament 7 (club_id NULL) and club event 8 of club 1 «Сокол».
@@ -44,11 +44,25 @@ describe('1. federation tournament label and rights', () => {
     expect(FEDERATION_EVENT_LABEL).toBe('Турнир федерации');
     expect(eventOwnerLine(collections, clubEvent)).toBe('Клуб: Сокол');
   });
-  it('lets only the administrator manage a federation tournament', () => {
-    expect(canManageEvent('federation_admin', federationEvent)).toBe(true);
-    expect(canManageEvent('club_leader', federationEvent)).toBe(false);
-    expect(canManageEvent('coach', federationEvent)).toBe(false);
-    expect(canManageEvent('club_leader', clubEvent)).toBe(true);
+  it('edit rule: only the administrator edits a federation tournament; club events are editable by all staff', () => {
+    expect(canEditEvent('federation_admin', federationEvent)).toBe(true);
+    expect(canEditEvent('club_leader', federationEvent)).toBe(false);
+    expect(canEditEvent({ role: 'coach', id: 3 }, federationEvent)).toBe(false);
+    expect(canEditEvent('club_leader', clubEvent)).toBe(true);
+    expect(canEditEvent(coach, { ...clubEvent, createdBy: 99 })).toBe(true);
+  });
+  it('archive rule: admin all; leader his clubs; coach only club events he created; federation events admin only', () => {
+    expect(canArchiveEvent(admin, federationEvent)).toBe(true);
+    expect(canArchiveEvent(admin, clubEvent)).toBe(true);
+    expect(canArchiveEvent(leader, clubEvent)).toBe(true);
+    expect(canArchiveEvent({ ...leader, clubIds: [1] }, clubEvent)).toBe(true);
+    expect(canArchiveEvent({ ...leader, clubIds: [2] }, clubEvent)).toBe(false);
+    expect(canArchiveEvent(leader, federationEvent)).toBe(false);
+    expect(canArchiveEvent(coach, { ...clubEvent, createdBy: 3 })).toBe(true);
+    expect(canArchiveEvent(coach, { ...clubEvent, created_by: '3' })).toBe(true);
+    expect(canArchiveEvent(coach, { ...clubEvent, createdBy: 4 })).toBe(false);
+    expect(canArchiveEvent(coach, clubEvent)).toBe(false);
+    expect(canArchiveEvent(coach, { ...federationEvent, createdBy: 3 })).toBe(false);
   });
 });
 

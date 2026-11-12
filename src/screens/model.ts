@@ -55,6 +55,7 @@ export function commandLabel(type: string, payload?: Record<string, unknown>): s
     'event.entry.create': 'Заявка спортсмена',
     'event.entry.verify': 'Проверка заявки',
     'event.entry.withdraw': 'Снятие спортсмена с заявки',
+    'event.entry.guardianConfirm': 'Подтверждение за родителя',
     'event.entry.disciplines.set': 'Дисциплины и весовая категория в заявке',
     'event.performance.create': 'Новое выступление',
     'event.performance.result': 'Результат выступления',
