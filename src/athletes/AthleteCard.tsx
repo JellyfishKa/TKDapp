@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { BackHandler } from '../backHandler';
-import { Collections, Entity, Role, asText, entityName, sameId } from '../types';
+import { Collections, Entity, Parent, Role, asText, entityName, sameId } from '../types';
 import { live, nameWithArchive } from '../archive';
 import { formatReceiptAmount, receiptAmount } from '../websitePayments';
 import { ScreenHeader, StatusChip, dateTime, maskDateInput, periodLabel, serviceLabel, useUiTheme } from '../ui';
 import { athletePaymentStatus, toneChips } from '../paymentStatus';
-import { buildAssignPoint, buildAthleteUpdate, buildFamilyUpdate, buildMembershipToggle, toDateInput } from './athleteForm';
+import { buildAssignPoint, buildAthleteUpdate, buildMembershipToggle, buildParentsSet, familyParents, toDateInput } from './athleteForm';
+import { addParent, canAddParent, moveToFirst, removeParent, rowActions, updateParent } from './parentsEditor';
 import {
   ageLabel, ageOn, athleteBalance, athleteCoaches, athleteEvents, athleteGroups, athletePoint, athleteStatus, attendanceByMonth, canEditAthletes,
   familyOf, familyTitle, formatKopecks, formatRuDate, groupCoaches, groupsOfPoint, isFormerForCoach, lastVisits, membershipHistory, monthLabel, paymentsByMonth,
@@ -45,8 +46,8 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   const [historyOpen, setHistoryOpen] = useState(false); const [allPayments, setAllPayments] = useState(false); const [allAttendance, setAllAttendance] = useState(false);
   const [name, setName] = useState(''); const [birth, setBirth] = useState(''); const [status, setStatus] = useState<'active' | 'inactive'>('active'); const [inactiveFrom, setInactiveFrom] = useState('');
   const [reason, setReason] = useState(''); const [notice, setNotice] = useState('');
-  /** 0.8.5: «Изменить контакты» of the parents. */
-  const [familyName, setFamilyName] = useState(''); const [familyPhone, setFamilyPhone] = useState(''); const [familyEmail, setFamilyEmail] = useState('');
+  /** 0.9.1: «Изменить контакты» — the edited list of parents (the first one is used for documents). */
+  const [parentsDraft, setParentsDraft] = useState<Parent[]>([]);
   /** Receipt being voided (administrator) and the reason typed for it. */
   const [voiding, setVoiding] = useState(''); const [voidReason, setVoidReason] = useState('');
   const nav = useNavigation();
@@ -84,15 +85,14 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   const settlements = athleteSettlements(billing, athlete.id);
   const purchases = equipmentPurchases(collections, athlete.id);
   const monthStatus = athletePaymentStatus(collections, athlete.id, currentPeriod());
-  const phone = asText(family?.phone).trim(); const tel = phoneHref(phone);
+  const parents = family ? familyParents(family) : [];
   const pending = athlete.pendingSync === true;
   // Technical grade (latest valid exam) and sport rank («НЕТ» = no rank) shown under the name.
   const rank = field(athlete, 'sportRank');
   const grading = [currentGrade(collections, athlete.id), rank && rank !== 'НЕТ' ? rank : ''].filter(Boolean).join(' · ');
 
-  async function call() {
-    if (!tel) return;
-    try { await Linking.openURL(tel); } catch { setError('Не удалось открыть звонок. Наберите номер вручную: ' + phone); }
+  async function call(href: string, number: string) {
+    try { await Linking.openURL(href); } catch { setError('Не удалось открыть звонок. Наберите номер вручную: ' + number); }
   }
   function openDetails() {
     setName(entityName(athlete!)); setBirth(toDateInput(athlete!.birthDate)); setStatus(inactive ? 'inactive' : 'active');
@@ -106,12 +106,11 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
     else await send();
   }
   function openFamily() {
-    setFamilyName(asText(family?.representativeName).trim()); setFamilyPhone(asText(family?.phone).trim()); setFamilyEmail(asText(family?.email).trim());
-    setError(''); setMode('family');
+    setParentsDraft(family ? familyParents(family) : []); setError(''); setMode('family');
   }
   async function saveFamily() {
     if (!family) return;
-    if (await run([buildFamilyUpdate(family, { representativeName: familyName, phone: familyPhone, email: familyEmail })])) { setMode('view'); setNotice('Контакты родителей сохранены.'); }
+    if (await run([buildParentsSet(family, parentsDraft)])) { setMode('view'); setNotice('Контакты родителей сохранены.'); }
   }
   async function toggleGroup(group: Entity, active: boolean) {
     const send = async () => { if (await run([buildMembershipToggle(collections, group.id, athlete!.id, active)])) setNotice(active ? `Добавлен в группу «${entityName(group)}».` : `Убран из группы «${entityName(group)}».`); };
@@ -284,18 +283,26 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
       </Section>
 
       <Section title="Родители">
-        {family ? <><Text style={ui.text}>{familyTitle(family)}</Text><Text style={ui.help}>{phone || 'Телефон не указан'}</Text>
-          {asText(family.email).trim() ? <Text style={ui.help}>{asText(family.email).trim()}</Text> : null}
+        {family ? <>{parents.map((parent, index) => { const parentTel = phoneHref(parent.phone.trim()); return <View key={index} style={ui.row}>
+            <Text style={ui.text}>{parent.fullName.trim() || 'Имя не указано'}</Text><Text style={ui.help}>{parent.phone.trim() || 'Телефон не указан'}</Text>
+            {parent.email.trim() ? <Text style={ui.help}>{parent.email.trim()}</Text> : null}
+            {parentTel ? <Btn kind={index === 0 ? 'primary' : 'outline'} accent={accent} title={`Позвонить ${parent.phone.trim()}`} accessibilityLabel={`Позвонить родителю по номеру ${parent.phone.trim()}`} onPress={() => void call(parentTel, parent.phone.trim())} /> : null}</View>; })}
           {family.pendingSync === true ? <Text style={ui.help}>Новые контакты ждут отправки на сервер.</Text> : null}
-          {tel ? <Btn kind="primary" accent={accent} title={`Позвонить ${phone}`} accessibilityLabel={`Позвонить родителю по номеру ${phone}`} onPress={() => void call()} /> : null}
           {family.id != null ? <Text style={ui.help}>{parentBotLine(collections, family.id, license)}</Text> : null}
           {/* 0.8.5: the administrator and the athlete's club leader fix the parents' name, phone and e-mail (also offline). */}
           {editor && mode === 'family' ? <View testID="family-edit-form" style={ui.card}>
-            <Field testID="family-edit-name" label="Родитель или представитель" value={familyName} onChangeText={setFamilyName} autoCapitalize="words" placeholder="Иванова Мария" maxLength={255} />
-            <Field testID="family-edit-phone" label="Телефон" value={familyPhone} onChangeText={setFamilyPhone} keyboardType="phone-pad" placeholder="+7 900 123-45-67" maxLength={32} />
-            <Field testID="family-edit-email" label="E-mail родителя (необязательно)" value={familyEmail} onChangeText={setFamilyEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="ivanova@mail.ru" maxLength={254} />
+            {parentsDraft.map((parent, index) => { const actions = rowActions(editor, parentsDraft.length, index); return <View key={index} style={ui.card}>
+              <Text style={ui.label}>{index === 0 ? 'Родитель 1 (первый)' : `Родитель ${index + 1}`}</Text>
+              <Field testID={`family-edit-name-${index}`} label="ФИО" value={parent.fullName} onChangeText={text => setParentsDraft(updateParent(parentsDraft, index, 'fullName', text))} autoCapitalize="words" placeholder="Иванова Мария" maxLength={255} />
+              <Field testID={`family-edit-phone-${index}`} label="Телефон" value={parent.phone} onChangeText={text => setParentsDraft(updateParent(parentsDraft, index, 'phone', text))} keyboardType="phone-pad" placeholder="+7 900 123-45-67" maxLength={32} />
+              <Field testID={`family-edit-email-${index}`} label="E-mail (необязательно)" value={parent.email} onChangeText={text => setParentsDraft(updateParent(parentsDraft, index, 'email', text))} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="ivanova@mail.ru" maxLength={254} />
+              {actions.canMoveFirst ? <Btn testID={`family-edit-first-${index}`} kind="outline" accent={accent} title="Сделать первым" onPress={() => setParentsDraft(moveToFirst(parentsDraft, index))} /> : null}
+              {actions.canRemove ? <Btn testID={`family-edit-remove-${index}`} kind="danger" accent={accent} title="Удалить" accessibilityLabel={`Удалить родителя ${index + 1}`}
+                onPress={() => confirmAction('Удалить родителя?', `${parent.fullName.trim() || parent.phone.trim() || `Родитель ${index + 1}`} будет убран из списка после сохранения.`, 'Удалить', () => setParentsDraft(removeParent(parentsDraft, index)))} /> : null}
+            </View>; })}
+            {canAddParent(parentsDraft) ? <Btn testID="family-edit-add" kind="outline" accent={accent} title="Добавить родителя" onPress={() => setParentsDraft(addParent(parentsDraft))} /> : null}
             {error ? <Text style={ui.error}>{error}</Text> : null}
-            <Btn testID="family-edit-save" kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Сохранить контакты'} disabled={busy} onPress={() => void saveFamily()} />
+            <Btn testID="family-edit-save" kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Сохранить'} disabled={busy} onPress={() => void saveFamily()} />
             <Btn kind="quiet" accent={accent} title="Отмена" onPress={() => { setError(''); setMode('view'); }} />
           </View> : null}
           {editor && mode !== 'family' && !isAnonymized(athlete) && !asText(family.id).startsWith('local:') ? <Btn testID="family-edit-open" accent={accent}
