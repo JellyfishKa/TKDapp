@@ -5,6 +5,7 @@ import { live, nameWithArchive } from '../archive';
 import { chargeAmountText, chargeDiscount } from '../ui/format';
 import { localPaymentMonth, monthlyReceipts, receiptPeriod, reviewReceipts, sumReceiptAmounts } from '../websitePayments';
 import { homeHall, isWithoutGroup, nameMatches, placeState } from './placement';
+import { familyParents } from './athleteForm';
 
 // Pure read-only helpers for the athlete card, intake wizard and the "Не распределены" list.
 // Collections arrive camelCase after sync; every field is treated as untrusted (missing, string ids, malformed dates).
@@ -365,7 +366,11 @@ function phoneMatches(phone: unknown, search: string): boolean {
   // A number typed from the start with 8 («8900…») is the same as «7900…».
   return digits.includes(query) || (query.startsWith('8') && digits.startsWith(`7${query.slice(1)}`));
 }
-/** Families whose representative name, any athlete name or phone (digits, 8/+7 alike) matches the query. */
+/** 0.9.1 every parent of a family as one line: «Тестова Анна, +7 900…; Тестов Борис, 8 900…». */
+export function familyParentsText(family: Entity): string {
+  return familyParents(family).map(parent => [parent.fullName.trim(), parent.phone.trim()].filter(Boolean).join(', ')).filter(Boolean).join('; ');
+}
+/** Families where the name or phone (digits, 8/+7 alike) of any parent, or any athlete name, matches the query. */
 export function searchFamilies(collections: Collections, search: string, limit = 20): FamilyMatch[] {
   const query = search.trim().toLocaleLowerCase('ru');
   if (query.length < 2) return [];
@@ -373,8 +378,11 @@ export function searchFamilies(collections: Collections, search: string, limit =
   const result: FamilyMatch[] = [];
   for (const family of collections.families || []) {
     const children = athletes.filter(a => sameId(a.familyId, family.id));
-    const representative = asText(family.representativeName || family.name).toLocaleLowerCase('ru');
-    if (representative.includes(query) || children.some(child => matches(child, query)) || phoneMatches(family.phone, search)) result.push({ family, athletes: children });
+    // 0.9.1: parents #2.. (otherParents) count too; parent #1 keeps the old `name` fallback.
+    const [first, ...others] = familyParents(family);
+    const parents = [{ ...first, fullName: first.fullName || asText(family.name) }, ...others];
+    const parentMatches = parents.some(parent => parent.fullName.toLocaleLowerCase('ru').includes(query) || phoneMatches(parent.phone, search));
+    if (parentMatches || children.some(child => matches(child, query))) result.push({ family, athletes: children });
     if (result.length >= limit) break;
   }
   return result;

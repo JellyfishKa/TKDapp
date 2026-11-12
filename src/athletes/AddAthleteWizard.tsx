@@ -4,7 +4,7 @@ import { BackHandler } from '../backHandler';
 import { Collections, Role, asText, entityName, sameId } from '../types';
 import { live } from '../archive';
 import { FamilyChoice, buildIntakeCommand, emailError, nameError, parseBirthDate, phoneError } from './athleteForm';
-import { canEditAthletes, familyTitle, groupCoaches, groupsOfPoint, pointsOfClub, searchFamilies } from './athleteStats';
+import { canEditAthletes, familyParentsText, familyTitle, groupCoaches, groupsOfPoint, pointsOfClub, searchFamilies } from './athleteStats';
 import { ScreenHeader, maskDateInput, useUiTheme } from '../ui';
 import { Btn, Chip, Field, OnCommand, useUi, useCommandRunner } from './athleteUi';
 
@@ -121,7 +121,7 @@ export function AddAthleteWizard({ collections, role, accent, onCommand, onDone,
           {families.map(({ family, athletes }) => { const selected = sameId(family.id, familyId); return <Pressable key={asText(family.id)} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => setFamilyId(asText(family.id))}
             style={[ui.card, { borderWidth: 2, borderColor: selected ? accent : 'transparent' }]}>
             <Text style={ui.strong}>{selected ? '✓ ' : ''}{familyTitle(family)}</Text>
-            <Text style={ui.help}>{[asText(family.phone), athletes.length ? `Дети: ${athletes.map(a => entityName(a)).join(', ')}` : ''].filter(Boolean).join(' · ')}</Text>
+            <Text style={ui.help}>{[familyParentsText(family), athletes.length ? `Дети: ${athletes.map(a => entityName(a)).join(', ')}` : ''].filter(Boolean).join(' · ')}</Text>
           </Pressable>; })}
         </> : <>
           <Field label="Родитель или представитель" value={representative} onChangeText={setRepresentative} autoCapitalize="words" placeholder="Иванова Мария" error={fieldErrors.representative} />

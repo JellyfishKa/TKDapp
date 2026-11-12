@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Collections } from '../types';
 import {
   ageLabel, ageOn, athleteBalance, athleteCoaches, athleteEvents, athleteGroups, athletePoint, attendanceByMonth, canEditAthletes, chargeLine,
-  dateOnly, filterAthletes, formatKopecks, formatRuDate, groupCoaches, kopecks, lastVisits, membershipHistory, monthLabel, paymentsByMonth,
+  dateOnly, familyParentsText, filterAthletes, formatKopecks, formatRuDate, groupCoaches, kopecks, lastVisits, membershipHistory, monthLabel, paymentsByMonth,
   isFormerForCoach, performanceLabel, phoneDigits, phoneHref, pointsByClub, searchFamilies, unassignedAthletes,
 } from './athleteStats';
 
@@ -245,6 +245,20 @@ describe('family search by phone and former members', () => {
     expect(searchFamilies(collections, '8912').map(m => m.family.id)).toEqual([6]);
     expect(searchFamilies(collections, '12')).toEqual([]);
     expect(searchFamilies(collections, 'петров').map(m => m.family.id)).toEqual([6]);
+  });
+  it('0.9.1: finds a family by any parent (name or phone of parents #2..) and shows every parent', () => {
+    const several: Collections = {
+      families: [{ id: 9, representativeName: 'Тестова Анна', phone: '+7 900 111-22-33',
+        otherParents: [{ fullName: 'Тестов Борис', phone: '8 900 444-55-66', email: null }, { fullName: 'Тестова Вера', phone: null, email: null }] }],
+      athletes: [{ id: 3, fullName: 'Тестов Глеб', familyId: 9 }],
+    };
+    expect(searchFamilies(several, 'борис').map(m => m.family.id)).toEqual([9]);
+    expect(searchFamilies(several, 'вера').map(m => m.family.id)).toEqual([9]);
+    expect(searchFamilies(several, '900 444').map(m => m.family.id)).toEqual([9]);
+    expect(searchFamilies(several, '+7 900 444 55').map(m => m.family.id)).toEqual([9]);
+    expect(searchFamilies(several, 'семёнов')).toEqual([]);
+    expect(familyParentsText(several.families![0])).toBe('Тестова Анна, +7 900 111-22-33; Тестов Борис, 8 900 444-55-66; Тестова Вера');
+    expect(familyParentsText({ id: 1, representativeName: 'Тестова Анна', phone: '+7 900 111-22-33' })).toBe('Тестова Анна, +7 900 111-22-33');
   });
   it('treats an athlete without an active membership as former only for coaches', () => {
     expect(isFormerForCoach(collections, collections.athletes![1], 'coach')).toBe(true);
