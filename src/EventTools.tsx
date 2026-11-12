@@ -8,7 +8,7 @@ import { Entity, asText } from './types';
 import { foregroundOn } from './theme';
 import { EVENT_DESCRIPTION_MAX, EVENT_LOCATION_MAX, EVENT_ORGANIZER_MAX, eventDatesUpdate } from './events/federationEvents';
 import { checkOrganizerEmails } from './events/sendRules';
-import { EventFormKey, EventFormValues, eventChangedNotice, eventFormOf, mergeEventForm, registrationDeadlineProblem, versionChangeAction } from './events/eventEditRules';
+import { EventFormKey, EventFormValues, eventChangedNotice, eventEditFields, eventFormOf, mergeEventForm, registrationDeadlineProblem, versionChangeAction } from './events/eventEditRules';
 import { EVENT_LEVELS, EVENT_LEVEL_LABELS, EventLevel, eventLevelOf, festivalDisciplinesOf } from './events/eventLevel';
 import { DISCIPLINES, DISCIPLINE_LABELS, DisciplineCode } from './events/entryRules';
 import { FEATURE_OFF_TEXT, featureOn } from './license';
@@ -69,6 +69,8 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   const [changed, setChanged] = useState(false);
   const seeded = useRef<{ id: unknown; version: unknown } | null>(null);
   const camp = asText(event.type) === 'camp';
+  // 0.9.1: a camp has no level, festival, obligatory payment, organizer e-mail or draw sheet.
+  const fields = eventEditFields({ camp, isAdmin, canEditOrganizerEmail });
   const touched = useRef<Set<EventFormKey>>(new Set());
   const fresh = (): EventFormValues => eventFormOf(event, eventLevelOf(event) ?? '', festivalDisciplinesOf(event), isoToDateInput as (value: unknown) => string);
   const apply = (f: EventFormValues) => {
@@ -101,7 +103,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
     if (deadlineProblem) { setError(deadlineProblem); return; }
     if (location.trim().length > EVENT_LOCATION_MAX || organizer.trim().length > EVENT_ORGANIZER_MAX || description.trim().length > EVENT_DESCRIPTION_MAX) { setError('Слишком длинный текст: место и организатор — не больше 500 символов, описание — не больше 10000.'); return; }
     const emails = checkOrganizerEmails(organizerEmail, organizerEmailCc);
-    if (canEditOrganizerEmail && !emails.ok) { setError('Проверьте почту организатора.'); return; }
+    if (fields.organizerEmail && !emails.ok) { setError('Проверьте почту организатора.'); return; }
     const dates = eventDatesUpdate(event, startsOn, endsOn);
     if (!dates.ok) { setError(dates.error); return; }
     if (saving.current) return;
@@ -110,8 +112,8 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
     try {
       await onUpdate({ eventId: event.id, title: title.trim(), location: location.trim(), organizer: organizer.trim(), description: description.trim(), registrationDeadline: deadlineDay || null, paymentRequired,
         ...dates.changes, level: level || null, festivalDisciplines: festival,
-        ...(isAdmin ? { region: region.trim() || null, department: department.trim() || null, drawSheetTitle: drawSheetTitle.trim() || null } : {}),
-        ...(canEditOrganizerEmail && emails.ok ? { organizerEmail: emails.organizerEmail, organizerEmailCc: emails.organizerEmailCc } : {}) });
+        ...(fields.drawSheetHeader ? { region: region.trim() || null, department: department.trim() || null, drawSheetTitle: drawSheetTitle.trim() || null } : {}),
+        ...(fields.organizerEmail && emails.ok ? { organizerEmail: emails.organizerEmail, organizerEmailCc: emails.organizerEmailCc } : {}) });
       setEditing(false); setChanged(false);
     } catch (e) { setError(asText((e as Error).message)); }
     finally { saving.current = false; setBusy(false); }
@@ -139,11 +141,12 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
       {changed ? <Notice tone="info" title={eventChangedNotice(event)} /> : null}
       <Field label="Название" value={title} onChangeText={edit('title', setTitle)} />
       <Field testID="event-starts-on" label="Дата начала" value={startsOn} onChangeText={text => edit('startsOn', setStartsOn)(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="25.10.2026"
-        error={startsOn.trim() && !dateInputToIso(startsOn) ? dateInputError : undefined} hint="Результаты на турнире можно отмечать с этого дня." />
+        error={startsOn.trim() && !dateInputToIso(startsOn) ? dateInputError : undefined} hint={fields.startHint} />
       <Field testID="event-ends-on" label="Дата окончания" value={endsOn} onChangeText={text => edit('endsOn', setEndsOn)(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="26.10.2026"
-        error={endsOn.trim() && dateInputToIso(endsOn) === null ? dateInputError : undefined} hint="Если турнир идёт один день, оставьте пустым." />
-      <Chips<EventLevel | 'none'> label="Уровень турнира" value={level || 'none'} onChange={value => edit('level', setLevel)(value === 'none' ? '' : value)}
-        items={[{ value: 'none', label: 'Не указан', testID: 'event-level-none' }, ...EVENT_LEVELS.map(value => ({ value, label: EVENT_LEVEL_LABELS[value], testID: `event-level-${value}` }))]} />
+        error={endsOn.trim() && dateInputToIso(endsOn) === null ? dateInputError : undefined} hint={fields.endHint} />
+      {fields.level ? <Chips<EventLevel | 'none'> label="Уровень турнира" value={level || 'none'} onChange={value => edit('level', setLevel)(value === 'none' ? '' : value)}
+        items={[{ value: 'none', label: 'Не указан', testID: 'event-level-none' }, ...EVENT_LEVELS.map(value => ({ value, label: EVENT_LEVEL_LABELS[value], testID: `event-level-${value}` }))]} /> : null}
+      {fields.festival ? <>
       <Text style={s.label}>Фестиваль (четвёрки) в дисциплинах</Text>
       <Text style={s.help}>Сначала спортсмены выступают четвёрками: медаль фестиваля получает каждый, в основную часть выходит только 1 место. Обычно это туль.</Text>
       <View style={s.wrap}>
@@ -156,27 +159,28 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
           </Pressable>;
         })}
       </View>
+      </> : null}
       <Field label="Место проведения" value={location} onChangeText={edit('location', setLocation)} maxLength={EVENT_LOCATION_MAX} />
       <Field label="Организатор" value={organizer} onChangeText={edit('organizer', setOrganizer)} maxLength={EVENT_ORGANIZER_MAX} />
       <Field label="Принимаем заявки до" value={deadline} onChangeText={text => edit('deadline', setDeadline)(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="15.11.2026" error={deadline.trim() && dateInputToIso(deadline) === null ? dateInputError : undefined} hint="День.месяц.год, например 15.11.2026. Если срока нет, оставьте пустым." />
       <Field label="Описание" value={description} onChangeText={edit('description', setDescription)} multiline maxLength={EVENT_DESCRIPTION_MAX} />
-      {canEditOrganizerEmail ? <>
+      {fields.organizerEmail ? <>
         <Field testID="event-organizer-email" label="Почта организатора" value={organizerEmail} onChangeText={edit('organizerEmail', setOrganizerEmail)} keyboardType="email-address" maxLength={255} placeholder="org@example.ru"
           error={emailCheck.ok ? undefined : emailCheck.emailError} hint="Сюда уйдёт заявка кнопкой «Отправить организатору» на экране «2. Лист жеребьёвки»." />
         <Field testID="event-organizer-cc" label="Копия" value={organizerEmailCc} onChangeText={edit('organizerEmailCc', setOrganizerEmailCc)} keyboardType="email-address" maxLength={500} placeholder="Необязательно"
           error={emailCheck.ok ? undefined : emailCheck.ccError} hint="Ещё адреса через запятую, например судейская коллегия. Можно оставить пустым." />
       </> : null}
-      {isAdmin ? <>
+      {fields.drawSheetHeader ? <>
         <Field testID="event-draw-title" label="Название для листа жеребьёвки" value={drawSheetTitle} onChangeText={edit('drawSheetTitle', setDrawSheetTitle)} maxLength={255} hint="Если пусто, в лист попадёт название турнира." />
         <Field testID="event-region" label="Регион" value={region} onChangeText={edit('region', setRegion)} maxLength={255} placeholder="Республика Мордовия" hint="Пишется в шапке листа жеребьёвки." />
         <Field testID="event-department" label="Ведомство по умолчанию" value={department} onChangeText={edit('department', setDepartment)} maxLength={255} placeholder="СамФСО" hint="Для спортсменов, у которых ведомство не указано в профиле." />
       </> : null}
-      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: paymentRequired }} aria-checked={paymentRequired} onPress={() => edit('paymentRequired', setPaymentRequired)(!paymentRequired)} style={s.checkbox}>
+      {fields.paymentRequired ? <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: paymentRequired }} aria-checked={paymentRequired} onPress={() => edit('paymentRequired', setPaymentRequired)(!paymentRequired)} style={s.checkbox}>
         <View style={[s.box, paymentRequired && { backgroundColor: accent, borderColor: accent }]}>{paymentRequired ? <Text style={[s.tick, { color: foregroundOn(accent) }]}>✓</Text> : null}</View>
         <Text style={s.checkboxText}>Оплата обязательна: без неё спортсмен не попадёт в рабочий список</Text>
-      </Pressable>
+      </Pressable> : null}
       <Button title="Сохранить изменения" large disabled={busy} onPress={() => void save()} />
-      <Text style={s.help}>Сохранить можно и без интернета: изменения уйдут на сервер позже. Если турнир успели изменить в другом месте, вы увидите обе версии в разделе «Ещё».</Text>
+      <Text style={s.help}>Сохранить можно и без интернета: изменения уйдут на сервер позже. Если {camp ? 'сборы' : 'турнир'} успели изменить в другом месте, вы увидите обе версии в разделе «Ещё».</Text>
     </> : null}
     <Button title="Список заявок в Excel" kind="outline" icon="report" disabled={busy || notSynced || !excelOn} onPress={() => void exportXlsx('application')} />
     {camp ? null : <Button title="Итоги турнира в Excel" kind="outline" icon="report" disabled={busy || notSynced || !excelOn} onPress={() => void exportXlsx('results')} />}

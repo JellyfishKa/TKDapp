@@ -85,6 +85,19 @@ export function eventCardLine(collections: Collections, event: Entity): string {
   return `в заявке ${lists.participants.length}, ждут ответа ${lists.waiting.length}`;
 }
 
+/**
+ * 0.9.1 the server keeps who confirmed for the parent (guardian_confirmed_by, a staff id): the row says so, with the
+ * name from the snapshot (guardian_confirmed_by_name) or staffGrants, so staff see the parent did not answer in the bot.
+ * '' when the parent did.
+ */
+export function guardianConfirmedByText(entry: Entity, collections: Collections): string {
+  const staffId = entry.guardianConfirmedBy ?? entry.guardian_confirmed_by;
+  if (staffId == null || asText(staffId) === '') return '';
+  const name = asText(entry.guardianConfirmedByName ?? entry.guardian_confirmed_by_name).trim()
+    || asText((collections.staffGrants || []).find(grant => sameId(grant.staffId ?? grant.staff_id, staffId))?.staffName).trim();
+  return name ? `подтвердил(а) ${name}` : 'подтвердил тренер';
+}
+
 export type EntryActions = { confirm: boolean; verify: boolean; withdraw: boolean };
 const NONE: EntryActions = { confirm: false, verify: false, withdraw: false };
 

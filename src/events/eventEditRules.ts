@@ -21,6 +21,25 @@ export function eventFormHasText(form: { name: string; start: string; end: strin
   return Object.values(form).some(value => value.trim() !== '');
 }
 
+export type EventEditFields = {
+  level: boolean; festival: boolean; paymentRequired: boolean; organizerEmail: boolean; drawSheetHeader: boolean;
+  startHint: string; endHint: string;
+};
+
+/**
+ * Which fields «Изменить сведения» shows. A camp has no tournament level, festival, obligatory payment, organizer
+ * e-mail or draw sheet, so those stay hidden there; e-mail needs canEditOrganizerEmail, the draw-sheet header the administrator.
+ */
+export function eventEditFields(input: { camp: boolean; isAdmin: boolean; canEditOrganizerEmail: boolean }): EventEditFields {
+  const tournament = !input.camp;
+  return {
+    level: tournament, festival: tournament, paymentRequired: tournament,
+    organizerEmail: tournament && input.canEditOrganizerEmail, drawSheetHeader: tournament && input.isAdmin,
+    startHint: tournament ? 'Результаты на турнире можно отмечать с этого дня.' : 'Первый день сборов.',
+    endHint: tournament ? 'Если турнир идёт один день, оставьте пустым.' : 'Последний день сборов. Если сборы идут один день, оставьте пустым.',
+  };
+}
+
 export function eventChangedNotice(event: Entity): string {
   return `${asText(event.type) === 'camp' ? 'Сборы' : 'Турнир'} изменили на другом устройстве. Проверьте поля перед сохранением.`;
 }

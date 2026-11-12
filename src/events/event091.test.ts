@@ -3,7 +3,8 @@ import { projectPending } from '../offlineQueue';
 import { commandLabel } from '../screens/model';
 import type { Collections, Command } from '../types';
 import { buildEntryWithdraw, buildGuardianConfirm } from './entryRules';
-import { eventChangedNotice, eventFormOf, mergeEventForm, registrationDeadlineProblem, versionChangeAction } from './eventEditRules';
+import { eventChangedNotice, eventEditFields, eventFormOf, mergeEventForm, registrationDeadlineProblem, versionChangeAction } from './eventEditRules';
+import { guardianConfirmedByText } from './eventList';
 
 // 0.9.1 task 10. Synthetic data only.
 const tournament = { id: 7, type: 'competition', title: 'Кубок Тестовой области', clubId: 1, startsOn: '2026-10-25', registrationDeadline: '2026-10-20', version: 3 };
@@ -93,5 +94,37 @@ describe('mergeEventForm', () => {
   it('no notice when nothing touched differs from the new server value', () => {
     expect(mergeEventForm(typed, new Set(['title']), at({ title: 'Кубок области', location: 'Рузаевка' })).notice).toBe(false);
     expect(mergeEventForm(old, new Set(), at({ title: 'Новое', location: 'Саранск' }))).toMatchObject({ notice: false, form: { title: 'Новое' } });
+  });
+});
+
+describe('0.9.1 final review: camp edit form fields', () => {
+  it('a camp form hides the tournament-only fields and says «сборы» in the date hints', () => {
+    const camp = eventEditFields({ camp: true, isAdmin: true, canEditOrganizerEmail: true });
+    expect(camp).toMatchObject({ level: false, festival: false, paymentRequired: false, organizerEmail: false, drawSheetHeader: false });
+    expect(camp.startHint).toBe('Первый день сборов.');
+    expect(camp.endHint).toContain('сбор');
+    expect(`${camp.startHint} ${camp.endHint}`).not.toMatch(/турнир|Результат/);
+  });
+  it('a tournament form keeps its fields; e-mail and the draw-sheet header follow the role', () => {
+    expect(eventEditFields({ camp: false, isAdmin: true, canEditOrganizerEmail: true })).toMatchObject({
+      level: true, festival: true, paymentRequired: true, organizerEmail: true, drawSheetHeader: true,
+      startHint: 'Результаты на турнире можно отмечать с этого дня.' });
+    expect(eventEditFields({ camp: false, isAdmin: false, canEditOrganizerEmail: true })).toMatchObject({ organizerEmail: true, drawSheetHeader: false });
+    expect(eventEditFields({ camp: false, isAdmin: false, canEditOrganizerEmail: false })).toMatchObject({ organizerEmail: false, drawSheetHeader: false });
+  });
+});
+
+describe('0.9.1 final review: who confirmed for the parent', () => {
+  const grants = { staffGrants: [{ id: 'g1', staffId: 12, staffName: 'Тренеров Иван', groupId: 7 }] } as Collections;
+  it('says the staff member confirmed, by name when the app knows it', () => {
+    expect(guardianConfirmedByText({ id: 1, guardianConfirmedBy: 12 }, grants)).toBe('подтвердил(а) Тренеров Иван');
+    expect(guardianConfirmedByText({ id: 1, guardianConfirmedBy: '40' }, grants)).toBe('подтвердил тренер');
+    expect(guardianConfirmedByText({ id: 1, guardian_confirmed_by: 40 }, {})).toBe('подтвердил тренер');
+    // The server's snapshot carries the name (guardian_confirmed_by_name → guardianConfirmedByName); it wins.
+    expect(guardianConfirmedByText({ id: 1, guardianConfirmedBy: 40, guardianConfirmedByName: 'Руководитель Ольга' }, grants)).toBe('подтвердил(а) Руководитель Ольга');
+  });
+  it('says nothing when the parent answered in the bot', () => {
+    expect(guardianConfirmedByText({ id: 1, guardianConfirmedBy: null }, grants)).toBe('');
+    expect(guardianConfirmedByText({ id: 1 }, grants)).toBe('');
   });
 });

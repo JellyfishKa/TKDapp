@@ -13,7 +13,7 @@ import { Button, confirmAction, date, Empty, id, makeStyles, Notice, radius, Row
 import { showAlert } from '../ui/dialog';
 import { buildEventArchive } from './eventArchive';
 import { eventLevelLabel, festivalDisciplinesOf } from './eventLevel';
-import { archivePending, campSeats, competitionEntries, entryActions, eventHeaderLines, eventMenu, pendingEntryIds, remapEventRoute } from './eventList';
+import { archivePending, campSeats, competitionEntries, entryActions, eventHeaderLines, eventMenu, guardianConfirmedByText, pendingEntryIds, remapEventRoute } from './eventList';
 import { DISCIPLINE_LABELS, buildEntryWithdraw, buildGuardianConfirm, canEditApplication, deadlinePassed } from './entryRules';
 import { entryCandidates, eventOwnerLine } from './federationEvents';
 import { LateEntryPanel } from './LateEntryPanel';
@@ -172,7 +172,7 @@ function EntryRow({ entry, event, data, actions, extra }: { entry: Entity; event
   const sending = entry.pendingSync === true || actions.once.busy(id(entry));
   return <View testID={`entry-${id(entry)}`} style={s.entry}>
     <Text style={s.entryName}>{actions.nameOf(entry)}</Text>
-    <Text style={s.entryStatus}>{[entryStatusLabel(entry.status, entry.withdrawnReason), sending ? 'ждёт отправки' : ''].filter(Boolean).join(' · ')}</Text>
+    <Text style={s.entryStatus}>{[entryStatusLabel(entry.status, entry.withdrawnReason), guardianConfirmedByText(entry, data.collections), sending ? 'ждёт отправки' : ''].filter(Boolean).join(' · ')}</Text>
     {extra ? <Text style={s.entryStatus}>{extra}</Text> : null}
     {allowed.verify ? <Button testID={`entry-verify-${id(entry)}`} title="Проверить заявку" icon="check" onPress={() => actions.verify(entry)} /> : null}
     {allowed.confirm ? <Button testID={`entry-confirm-${id(entry)}`} title="Родитель подтвердил" icon="check" kind="outline" onPress={() => actions.confirmForParent(entry)} /> : null}
