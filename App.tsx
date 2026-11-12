@@ -23,6 +23,7 @@ import { AuthScreen, InviteScreen, LoadingScreen, OtherTabScreen } from './src/s
 import { distributionFocusFor } from './src/athletes/DistributionScreen';
 import { resetTrainingFilters } from './src/athletes/filterMemory';
 import { EntryForms } from './src/screens/EntryForms';
+import type { EventKind } from './src/events/eventList';
 import { AppUpdateBanner } from './src/AppUpdateBanner';
 import { LicenseContext } from './src/licenseContext';
 import { selectAttendance, unsentCount } from './src/screens/model';
@@ -111,8 +112,8 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
   const [formOpenCount, setFormOpenCount] = useState(0);
   const [selectedGroup, setSelectedGroup] = useState('');
   const [selectedLesson, setSelectedLesson] = useState('');
-  const [selectedCompetition, setSelectedCompetition] = useState('');
-  const [selectedCamp, setSelectedCamp] = useState('');
+  /** 0.9.1 «Турниры | Сборы»; an opened event is the route `event`. */
+  const [eventsKind, setEventsKind] = useState<EventKind>('competition');
   /** 0.8.7: sign-in from a new device waits for the second factor («Подтвердите вход»). */
   const [challenge, setChallenge] = useState<{ challenge: LoginChallenge; deviceId: string } | null>(null);
   /** 0.8.7: the server refused this old version at sign-in (426). */
@@ -300,7 +301,7 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
         {Platform.OS === 'web' ? null : <View style={{ paddingHorizontal: 12 }}><AppUpdateBanner base={server || null} refreshKey={sync.updateCheckKey} /></View>}
         <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={[s.page, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]} refreshControl={<RefreshControl refreshing={syncing} onRefresh={() => void refresh(data)} tintColor={accent} colors={[accent]} />} keyboardShouldPersistTaps="handled">
           {tabContent(tab, { data, nav, server, add, openForm, refresh, setTab, setSelectedGroup, setSelectedLesson, openAddAthlete,
-            selectedCompetition, setSelectedCompetition, selectedCamp, setSelectedCamp })}
+            eventsKind, setEventsKind })}
         </ScrollView>
         <BottomNav items={navItems(data.conflicts.length)} active={tab} onChange={setTab} />
       </View>
@@ -309,7 +310,8 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
 
       <EntryForms form={form} openCount={formOpenCount} init={formInit} onClose={() => setForm(null)} collections={collections}
         selectedGroupEntity={attendanceView.selectedGroupEntity} groupRoster={attendanceView.groupRoster} selectedClubId={selectedClubId(collections, attendanceView.selectedGroupEntity)} role={data.staff.role}
-        onSelectGroup={selectGroup} add={add} onLessonQueued={setSelectedLesson} />
+        onSelectGroup={selectGroup} add={add} onLessonQueued={setSelectedLesson}
+        onEventQueued={(eventId, kind) => { setEventsKind(kind); nav.navigate({ name: 'event', eventId }); }} />
       {/* 0.8.7: «Вход в ваш аккаунт с нового устройства… Это вы?» */}
       <LoginRequestPrompt checkKey={sync.loginCheckKey} />
     </View>

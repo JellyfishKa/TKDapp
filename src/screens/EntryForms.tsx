@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { localIdFor } from '../offlineQueue';
@@ -6,8 +6,9 @@ import { nextFullHour, usualLessonMinutes } from '../lessonRules';
 import { eligibleIndividualAthlete } from '../training';
 import { Collections, Entity, Role, entityName, sameId } from '../types';
 import { buildEventCreate, FEDERATION_EVENT_LABEL } from '../events/federationEvents';
+import { eventFormHasText } from '../events/eventEditRules';
 import { live } from '../archive';
-import { useBlockStyles, Button, Chips, chargeLabel, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputOf, dateTimeInputToDate, disciplineLabel, Field, id, isoToDateInput, makeStyles, maskDateInput, ScreenHeader, space, TimePicker } from '../ui';
+import { useBlockStyles, Button, Chips, chargeLabel, confirmAction, dateInputError, dateInputToIso, dateTimeInputError, dateTimeInputOf, dateTimeInputToDate, disciplineLabel, Field, id, isoToDateInput, makeStyles, maskDateInput, ScreenHeader, space, TimePicker } from '../ui';
 import { localClockOf, localDayOf } from '../ui/timePick';
 import { webForm } from '../ui/webLayout';
 import type { AddCommand, FormInit, FormKind } from './shared';
@@ -27,6 +28,8 @@ type Props = {
   onSelectGroup: (groupId: string) => void;
   add: AddCommand;
   onLessonQueued: (localLessonId: string) => void;
+  /** 0.9.1: a created tournament / camp opens its screen at once (by its `local:` id until the sync). */
+  onEventQueued?: (localEventId: string, kind: 'competition' | 'camp') => void;
 };
 
 const titles: Record<FormKind, string> = {
@@ -62,7 +65,7 @@ function dayChoices(now = new Date()): Array<{ key: string; value: string; label
 /** add() already tells the person when saving failed; the form has closed by then, so there is nothing more to do. */
 const noop = () => {};
 
-export function EntryForms({ form, openCount, init, onClose, collections, selectedGroupEntity, groupRoster, selectedClubId, onSelectGroup, add, onLessonQueued, role }: Props) {
+export function EntryForms({ form, openCount, init, onClose, collections, selectedGroupEntity, groupRoster, selectedClubId, onSelectGroup, add, onLessonQueued, onEventQueued, role }: Props) {
   const blockStyles = useBlockStyles();
   const s = useStyles();
   const insets = useSafeAreaInsets();
@@ -93,8 +96,10 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   const [settlementMethod, setSettlementMethod] = useState<'cash' | 'transfer'>('cash');
 
   // Same per-open resets the single-file App did before `setForm(...)`.
+  const saved = useRef(false);
   useEffect(() => {
     if (!form) return;
+    saved.current = false;
     setError('');
     if (form === 'individualLesson') setIndividualAthlete('');
     // 0.8.5: a manual lesson starts prefilled (today, next full hour, the group's usual length) on every opening.
@@ -112,6 +117,8 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   const durations = [...new Set([usualLessonMinutes(collections, selectedGroupEntity?.id), 45, 60, 90, 120, lessonMinutes])].sort((a, b) => a - b);
 
   function save() {
+    // A double tap on «Сохранить» must not create the tournament (or lesson, payment) twice before the form closes (spec 5.4).
+    if (saved.current) return;
     if (form === 'lesson' || form === 'individualLesson') {
       const start = lessonStartDate; const end = lessonEndDate;
       if (!start || !end) { setError(dateTimeInputError); return; }
@@ -135,8 +142,10 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
       if (endsOn === null || (endsOn && endsOn < startsOn)) { setError(endsOn === null ? dateInputError : 'Дата окончания не может быть раньше даты начала.'); return; }
       const built = buildEventCreate({ form: form === 'camp' ? 'camp' : 'competition', role: role || '', scope: eventScope, defaultClubId: selectedClubId, title: eventName.trim(), startsOn, endsOn: endsOn || startsOn, location: eventPlace.trim(), capacity: Number(eventCapacity) });
       if (!built.ok) { setError(built.error); return; }
-      add('event.create', built.payload).catch(noop);
+      const kind = form === 'camp' ? 'camp' : 'competition';
+      add('event.create', built.payload, undefined, commandId => onEventQueued?.(localIdFor(commandId), kind)).catch(noop);
     }
+    saved.current = true;
     setError(''); onClose();
   }
 
@@ -146,10 +155,17 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   const performanceEntryEntity = (collections.eventEntries || []).find(e => sameId(e.id, performanceEntry));
   const performanceAthlete = (collections.athletes || []).find(a => sameId(a.id, performanceEntryEntity?.athleteId));
   const performanceEvent = (collections.events || []).find(e => sameId(e.id, performanceEntryEntity?.eventId));
-  return <Modal visible={!!form} animationType="slide" onRequestClose={onClose}>
+  /** Esc (web), Android «Назад» and the header arrow: a half-typed tournament / camp is not dropped without asking (web fix 10). */
+  function leave() {
+    const close = () => { setError(''); onClose(); };
+    if ((form === 'competition' || form === 'camp') && eventFormHasText({ name: eventName, start: eventStart, end: eventEnd, place: eventPlace, capacity: eventCapacity })) {
+      confirmAction(form === 'camp' ? 'Закрыть «Новые сборы»?' : 'Закрыть «Новый турнир»?', 'Введённое не сохранится.', 'Закрыть', close);
+    } else close();
+  }
+  return <Modal visible={!!form} animationType="slide" onRequestClose={leave}>
     <KeyboardAvoidingView style={s.modal} behavior="padding">
       <ScrollView contentContainerStyle={[s.content, webForm, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
-        {form ? <ScreenHeader title={titles[form]} purpose={purposes[form]} onBack={() => { setError(''); onClose(); }} /> : null}
+        {form ? <ScreenHeader title={titles[form]} purpose={purposes[form]} onBack={leave} /> : null}
 
         {(form === 'lesson' || form === 'individualLesson') ? <>
           {groupChips}

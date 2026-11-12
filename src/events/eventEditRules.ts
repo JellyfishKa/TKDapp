@@ -16,6 +16,11 @@ export function versionChangeAction(seeded: { id: unknown; version?: unknown } |
   return editing ? 'keep' : 'seed';
 }
 
+/** «Новый турнир» / «Новые сборы»: something was typed, so Esc (or Android «Назад») asks before dropping it (web fix 10). */
+export function eventFormHasText(form: { name: string; start: string; end: string; place: string; capacity: string }): boolean {
+  return Object.values(form).some(value => value.trim() !== '');
+}
+
 export function eventChangedNotice(event: Entity): string {
   return `${asText(event.type) === 'camp' ? 'Сборы' : 'Турнир'} изменили на другом устройстве. Проверьте поля перед сохранением.`;
 }

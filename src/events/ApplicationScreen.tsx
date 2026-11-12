@@ -28,13 +28,22 @@ export type ApplicationScreenProps = {
   onChanged?: () => Promise<void>;
   /** Only this club's entries (from «Общая заявка федерации»; NO_CLUB = athletes without a club). */
   clubId?: string;
+  /**
+   * 0.9.1 step of the event screen: 'entries' = «1. Заявка» (the athletes and their disciplines, no file block);
+   * 'sheet' = «2. Лист жеребьёвки» (everything). Unset = the whole screen under its old title.
+   */
+  part?: 'entries' | 'sheet';
 };
+
+const PART_TITLES = { entries: '1. Заявка', sheet: '2. Лист жеребьёвки' } as const;
 
 const OFFLINE = 'Нет интернета. Проверка на сервере и лист жеребьёвки работают только с интернетом. Заявку можно заполнять и без него.';
 type Filter = 'all' | 'problems';
 
 /** «Заявка и лист жеребьёвки»: every athlete of the event's application with what the judges would reject, and the XLSX download. */
-export function ApplicationScreen({ eventId, collections, role, accent, onBack, onOpenEntry, staff, onCommand, onChanged, clubId }: ApplicationScreenProps) {
+export function ApplicationScreen({ eventId, collections, role, accent, onBack, onOpenEntry, staff, onCommand, onChanged, clubId, part }: ApplicationScreenProps) {
+  const title = part ? PART_TITLES[part] : 'Заявка и лист жеребьёвки';
+  const sheet = part !== 'entries';
   const { colors } = useUiTheme();
   const s = useStyles();
   const [filter, setFilter] = useState<Filter>('all');
@@ -88,18 +97,20 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
   }
 
   if (!event) return <ScrollView style={s.screen} contentContainerStyle={s.content}>
-    <ScreenHeader title="Заявка и лист жеребьёвки" onBack={onBack} />
+    <ScreenHeader title={title} onBack={onBack} />
     <Empty title="Турнир не найден" detail="Вернитесь назад и обновите данные." />
   </ScrollView>;
 
   const deadline = asText(event.registrationDeadline);
   return <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-    <ScreenHeader title="Заявка и лист жеребьёвки" purpose={[entityName(event), clubName, deadline ? `заявки до ${date(deadline)}` : ''].filter(Boolean).join(', ')} onBack={onBack} />
+    <ScreenHeader title={title} purpose={[entityName(event), clubName, deadline ? `заявки до ${date(deadline)}` : ''].filter(Boolean).join(', ')} onBack={onBack} />
     {deadlinePassed(event) ? <Notice tone="warning" title="Срок подачи заявок истёк"
       detail={role === 'federation_admin' ? 'Вы администратор федерации и можете менять заявку.' : 'Заявку можно посмотреть и скачать, но изменить её может только администратор федерации.'} /> : null}
 
     <Text testID="application-ready" style={s.counter}>Готово {ready} из {rows.length}</Text>
     <ApplicationSize eventId={eventId} />
+    {consentWarning && !sheet ? <View testID="application-consent-warning"><Notice tone="warning" title={consentWarning.title} detail={consentWarning.detail} /></View> : null}
+    {sheet ? <>
     <Button testID="application-download" title={busy === 'download' ? 'Готовим файл…' : 'Скачать лист жеребьёвки'} icon="report" large accent={accent}
       disabled={!!busy || notSynced || !rows.length} onPress={() => void download()} accessibilityHint="Файл Excel для судейской коллегии. Нужен интернет." />
     <Text testID="application-template-note" style={s.help}>{templateNote(templateInfo(event, collections))}</Text>
@@ -113,11 +124,12 @@ export function ApplicationScreen({ eventId, collections, role, accent, onBack, 
     {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
 
     {role !== 'coach' && !clubId ? <OrganizerPanel event={event} collections={collections} role={role} accent={accent} notSynced={notSynced} staff={staff} onCommand={onCommand} onChanged={onChanged} /> : null}
+    </> : null}
 
     <Section title="Спортсмены в заявке" count={rows.length} hint={rows.length ? 'Нажмите на спортсмена, чтобы выбрать дисциплины и весовую категорию.' : undefined}>
       {rows.length ? <Chips<Filter> value={filter} onChange={setFilter}
         items={[{ value: 'all', label: `Все (${rows.length})`, testID: 'application-filter-all' }, { value: 'problems', label: `С ошибками (${rows.length - ready})`, testID: 'application-filter-problems' }]} /> : null}
-      {!rows.length ? <Empty title="В заявке пока нет спортсменов" detail="Добавьте спортсменов на вкладке «Турниры» кнопкой «Добавить спортсмена в заявку»." />
+      {!rows.length ? <Empty title="В заявке пока нет спортсменов" detail="Добавьте спортсменов на экране турнира кнопкой «Добавить спортсмена в заявку»." />
         : !visible.length ? <Text style={s.help}>Ошибок нет: все спортсмены готовы.</Text>
         : visible.map(row => {
           const fromServer = serverProblems(row);

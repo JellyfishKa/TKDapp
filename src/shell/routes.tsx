@@ -11,6 +11,7 @@ import { ClientErrorsScreen } from '../ClientErrorsScreen';
 import { describeProblem } from '../errors';
 import { ApplicationScreen } from '../events/ApplicationScreen';
 import { EntryEditorScreen } from '../events/EntryEditorScreen';
+import { EventScreen } from '../events/EventScreen';
 import { FederationApplicationScreen } from '../events/FederationApplicationScreen';
 import { ResultsScreen } from '../events/ResultsScreen';
 import { saveProfile } from '../local';
@@ -101,7 +102,9 @@ const screens: RouteScreens = {
     const athlete = (data.collections.athletes || []).find(row => sameId(row.id, route.athleteId));
     return athlete ? <AthleteProfileForm key={String(route.athleteId)} athlete={athlete} collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} staffId={data.staff.id} onBack={nav.back} /> : null;
   },
-  application: (route, { data, accent, add, refresh, nav }) => <ApplicationScreen key={`${String(route.eventId)}:${route.clubId || ''}`} eventId={route.eventId} clubId={route.clubId} collections={data.collections} role={data.staff.role} accent={accent} onBack={nav.back}
+  // Keyed by the event: nothing typed or opened on one event's screen shows on another's (web fix 5).
+  event: (route, { data, add, nav }) => <EventScreen key={String(route.eventId)} eventId={route.eventId} data={data} add={add} nav={nav} />,
+  application: (route, { data, accent, add, refresh, nav }) => <ApplicationScreen key={`${String(route.eventId)}:${route.clubId || ''}:${route.part || ''}`} eventId={route.eventId} clubId={route.clubId} part={route.part} collections={data.collections} role={data.staff.role} accent={accent} onBack={nav.back}
     onOpenEntry={entryId => nav.navigate({ name: 'entryEditor', entryId })} staff={data.staff} onCommand={add} onChanged={async () => { await refresh(data); }} />,
   federationApplication: (route, { data, accent, add, nav }) => <FederationApplicationScreen key={String(route.eventId)} eventId={route.eventId} collections={data.collections} accent={accent} federationName={data.federation.name}
     staff={data.staff} onCommand={add} onBack={nav.back} onOpenClub={clubId => nav.navigate({ name: 'application', eventId: route.eventId, clubId })} />,

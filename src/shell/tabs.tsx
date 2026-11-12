@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Navigation } from '../navigation';
 import { AthletesScreen } from '../screens/AthletesScreen';
+import type { EventKind } from '../events/eventList';
 import { EventsScreen } from '../screens/EventsScreen';
 import { MoreScreen } from '../screens/MoreScreen';
 import { PaymentsScreen } from '../screens/PaymentsScreen';
@@ -24,10 +25,9 @@ export type TabContext = {
   setSelectedGroup: (groupId: string) => void;
   setSelectedLesson: (lessonId: string) => void;
   openAddAthlete: () => void;
-  selectedCompetition: string;
-  setSelectedCompetition: (id: string) => void;
-  selectedCamp: string;
-  setSelectedCamp: (id: string) => void;
+  /** «Турниры | Сборы» of the events tab (an opened event is a route of its own since 0.9.1). */
+  eventsKind: EventKind;
+  setEventsKind: (kind: EventKind) => void;
 };
 
 /** The content of the open tab (the other four places stay empty). */
@@ -44,7 +44,7 @@ export function tabContent(tab: Tab, ctx: TabContext): React.ReactNode {
       onOpenEvents={() => ctx.setTab('events')} />} /> : null}
     {tab === 'athletes' ? <AthletesScreen data={data} onAthletePress={a => nav.navigate({ name: 'athlete', athleteId: a.id })} onAddAthlete={ctx.openAddAthlete} onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })}
       onOpenDuplicates={() => nav.navigate({ name: 'duplicates' })} onOpenDistribution={() => nav.navigate({ name: 'distribution' })} /> : null}
-    {tab === 'events' ? <EventsScreen data={data} add={add} openForm={openForm} selectedCompetition={ctx.selectedCompetition} onSelectCompetition={ctx.setSelectedCompetition} selectedCamp={ctx.selectedCamp} onSelectCamp={ctx.setSelectedCamp} /> : null}
+    {tab === 'events' ? <EventsScreen data={data} openForm={openForm} kind={ctx.eventsKind} onKind={ctx.setEventsKind} /> : null}
     {tab === 'payments' ? <PaymentsScreen data={data} add={add} openForm={openForm} onChanged={async () => { await ctx.refresh(data); }} /> : null}
     {tab === 'more' ? <MoreScreen data={data} navigate={nav.navigate} server={ctx.server} /> : null}
   </>;

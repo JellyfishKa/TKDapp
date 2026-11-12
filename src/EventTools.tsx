@@ -44,8 +44,9 @@ function exportFile(path: string, label: string): Promise<void> {
   return withSession((base, token) => shareXlsx(base, token, path, label));
 }
 
-export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOrganizerEmail = isAdmin, canEdit = true }: { event: Entity; accent: string; onUpdate: (payload: EventUpdate) => Promise<void>; isAdmin?: boolean; canEditOrganizerEmail?: boolean;
-  /** false for a federation tournament seen by a non-administrator (the server answers 403). */ canEdit?: boolean }) {
+export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOrganizerEmail = isAdmin, canEdit = true, readOnlyText }: { event: Entity; accent: string; onUpdate: (payload: EventUpdate) => Promise<void>; isAdmin?: boolean; canEditOrganizerEmail?: boolean;
+  /** false for a federation tournament seen by a non-administrator (the server answers 403). */ canEdit?: boolean;
+  /** Why the event cannot be edited, when it is not the federation rule (e.g. it is in the archive). */ readOnlyText?: string }) {
   const s = useStyles();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
@@ -90,6 +91,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
       setChanged(merged.notice);
     } else if (action === 'seed') seed();
   }, [event.id, event.version]);
+  const saving = useRef(false);
   async function save() {
     if (busy) return;
     // 0.8.3: a plain YYYY-MM-DD is the end of that day in Moscow on the server (no device-timezone instant).
@@ -102,6 +104,8 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
     if (canEditOrganizerEmail && !emails.ok) { setError('Проверьте почту организатора.'); return; }
     const dates = eventDatesUpdate(event, startsOn, endsOn);
     if (!dates.ok) { setError(dates.error); return; }
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true); setError('');
     try {
       await onUpdate({ eventId: event.id, title: title.trim(), location: location.trim(), organizer: organizer.trim(), description: description.trim(), registrationDeadline: deadlineDay || null, paymentRequired,
@@ -110,15 +114,19 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
         ...(canEditOrganizerEmail && emails.ok ? { organizerEmail: emails.organizerEmail, organizerEmailCc: emails.organizerEmailCc } : {}) });
       setEditing(false); setChanged(false);
     } catch (e) { setError(asText((e as Error).message)); }
-    finally { setBusy(false); }
+    finally { saving.current = false; setBusy(false); }
   }
+  // A double tap must not start a second download before the busy state reaches the buttons (spec 5.4).
+  const exporting = useRef(false);
   async function exportXlsx(kind: 'application' | 'results') {
+    if (exporting.current) return;
+    exporting.current = true;
     setBusy(true); setError('');
     try {
       if (!Number.isSafeInteger(Number(event.id))) throw new Error('Сначала обновите данные: турнир ещё не отправлен на сервер');
       await exportFile(`/api/mobile/events/${event.id}/export?kind=${kind}`, `event-${event.id}-${kind}`);
     } catch (e) { setError(asText((e as Error).message)); }
-    finally { setBusy(false); }
+    finally { exporting.current = false; setBusy(false); }
   }
   const notSynced = !Number.isSafeInteger(Number(event.id));
   const emailCheck = checkOrganizerEmails(organizerEmail, organizerEmailCc);
@@ -126,7 +134,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
   const excelOn = featureOn(useLicense().license, 'excelReports');
   return <UiThemeProvider accent={accent}><Section title={camp ? "Сборы: сведения и файлы" : "Турнир: сведения и файлы"} hint="Здесь можно поправить название, даты, место и срок заявок или получить файлы Excel, чтобы отправить их в мессенджер.">
     {canEdit ? <Button title={editing ? 'Скрыть сведения' : camp ? 'Изменить сведения о сборах' : 'Изменить сведения о турнире'} kind="outline" disabled={busy} onPress={() => { if (!editing) seed(); setEditing(!editing); }} />
-      : <Text style={s.help}>Это турнир федерации: сведения о нём меняет администратор федерации.</Text>}
+      : <Text style={s.help}>{readOnlyText || 'Это турнир федерации: сведения о нём меняет администратор федерации.'}</Text>}
     {editing && canEdit ? <>
       {changed ? <Notice tone="info" title={eventChangedNotice(event)} /> : null}
       <Field label="Название" value={title} onChangeText={edit('title', setTitle)} />
@@ -171,7 +179,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
       <Text style={s.help}>Сохранить можно и без интернета: изменения уйдут на сервер позже. Если турнир успели изменить в другом месте, вы увидите обе версии в разделе «Ещё».</Text>
     </> : null}
     <Button title="Список заявок в Excel" kind="outline" icon="report" disabled={busy || notSynced || !excelOn} onPress={() => void exportXlsx('application')} />
-    <Button title="Итоги турнира в Excel" kind="outline" icon="report" disabled={busy || notSynced || !excelOn} onPress={() => void exportXlsx('results')} />
+    {camp ? null : <Button title="Итоги турнира в Excel" kind="outline" icon="report" disabled={busy || notSynced || !excelOn} onPress={() => void exportXlsx('results')} />}
     {!excelOn ? <Text style={s.help}>{FEATURE_OFF_TEXT}</Text> : null}
     {notSynced ? <Text style={s.help}>Файлы станут доступны, когда турнир отправится на сервер.</Text> : null}
     {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
