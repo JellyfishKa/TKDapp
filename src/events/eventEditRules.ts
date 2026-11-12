@@ -19,3 +19,35 @@ export function versionChangeAction(seeded: { id: unknown; version?: unknown } |
 export function eventChangedNotice(event: Entity): string {
   return `${asText(event.type) === 'camp' ? 'Сборы' : 'Турнир'} изменили на другом устройстве. Проверьте поля перед сохранением.`;
 }
+
+export type EventFormValues = {
+  title: string; location: string; organizer: string; description: string; deadline: string; startsOn: string; endsOn: string;
+  organizerEmail: string; organizerEmailCc: string; region: string; department: string; drawSheetTitle: string;
+  level: string; festival: string[]; paymentRequired: boolean;
+};
+export type EventFormKey = keyof EventFormValues;
+
+/** The form's values as seeded from an event. */
+export function eventFormOf(event: Entity, level: string, festival: string[], dateInput: (value: unknown) => string): EventFormValues {
+  return {
+    title: asText(event.title), location: asText(event.location), organizer: asText(event.organizer), description: asText(event.description),
+    deadline: dateInput(event.registrationDeadline), startsOn: dateInput(event.startsOn ?? event.starts_on), endsOn: dateInput(event.endsOn ?? event.ends_on),
+    organizerEmail: asText(event.organizerEmail ?? event.organizer_email), organizerEmailCc: asText(event.organizerEmailCc ?? event.organizer_email_cc),
+    region: asText(event.region), department: asText(event.department), drawSheetTitle: asText(event.drawSheetTitle),
+    level, festival, paymentRequired: event.paymentRequired === true,
+  };
+}
+
+/**
+ * A newer version of the event arrived while the form is open: fields the user did not touch take the new server
+ * value, touched ones keep the typed value. `notice` is true only when a touched field differs from the new value.
+ */
+export function mergeEventForm(form: EventFormValues, touched: ReadonlySet<EventFormKey>, next: EventFormValues): { form: EventFormValues; notice: boolean } {
+  const merged = { ...next } as Record<string, unknown>;
+  let notice = false;
+  for (const key of touched) {
+    merged[key] = form[key];
+    if (JSON.stringify(form[key]) !== JSON.stringify(next[key])) notice = true;
+  }
+  return { form: merged as EventFormValues, notice };
+}

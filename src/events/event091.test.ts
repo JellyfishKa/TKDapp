@@ -3,7 +3,7 @@ import { projectPending } from '../offlineQueue';
 import { commandLabel } from '../screens/model';
 import type { Collections, Command } from '../types';
 import { buildEntryWithdraw, buildGuardianConfirm } from './entryRules';
-import { eventChangedNotice, registrationDeadlineProblem, versionChangeAction } from './eventEditRules';
+import { eventChangedNotice, eventFormOf, mergeEventForm, registrationDeadlineProblem, versionChangeAction } from './eventEditRules';
 
 // 0.9.1 task 10. Synthetic data only.
 const tournament = { id: 7, type: 'competition', title: 'Кубок Тестовой области', clubId: 1, startsOn: '2026-10-25', registrationDeadline: '2026-10-20', version: 3 };
@@ -76,5 +76,22 @@ describe('EventTools rules', () => {
   it('notice names a tournament or a camp', () => {
     expect(eventChangedNotice(tournament)).toBe('Турнир изменили на другом устройстве. Проверьте поля перед сохранением.');
     expect(eventChangedNotice(camp)).toBe('Сборы изменили на другом устройстве. Проверьте поля перед сохранением.');
+  });
+});
+
+describe('mergeEventForm', () => {
+  const at = (event: Record<string, unknown>) => eventFormOf({ id: 7, ...event }, '', [], value => String(value ?? ''));
+  const old = at({ title: 'Кубок', location: 'Саранск' });
+  const typed = { ...old, title: 'Кубок области' };
+  it('untouched field takes the new value, touched field keeps the typed one', () => {
+    const next = at({ title: 'Кубок (другой)', location: 'Рузаевка' });
+    const merged = mergeEventForm(typed, new Set(['title']), next);
+    expect(merged.form.title).toBe('Кубок области');
+    expect(merged.form.location).toBe('Рузаевка');
+    expect(merged.notice).toBe(true);
+  });
+  it('no notice when nothing touched differs from the new server value', () => {
+    expect(mergeEventForm(typed, new Set(['title']), at({ title: 'Кубок области', location: 'Рузаевка' })).notice).toBe(false);
+    expect(mergeEventForm(old, new Set(), at({ title: 'Новое', location: 'Саранск' }))).toMatchObject({ notice: false, form: { title: 'Новое' } });
   });
 });
