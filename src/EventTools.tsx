@@ -163,7 +163,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
         <Field testID="event-region" label="Регион" value={region} onChangeText={edit('region', setRegion)} maxLength={255} placeholder="Республика Мордовия" hint="Пишется в шапке листа жеребьёвки." />
         <Field testID="event-department" label="Ведомство по умолчанию" value={department} onChangeText={edit('department', setDepartment)} maxLength={255} placeholder="СамФСО" hint="Для спортсменов, у которых ведомство не указано в профиле." />
       </> : null}
-      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: paymentRequired }} onPress={() => edit('paymentRequired', setPaymentRequired)(!paymentRequired)} style={s.checkbox}>
+      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: paymentRequired }} aria-checked={paymentRequired} onPress={() => edit('paymentRequired', setPaymentRequired)(!paymentRequired)} style={s.checkbox}>
         <View style={[s.box, paymentRequired && { backgroundColor: accent, borderColor: accent }]}>{paymentRequired ? <Text style={[s.tick, { color: foregroundOn(accent) }]}>✓</Text> : null}</View>
         <Text style={s.checkboxText}>Оплата обязательна: без неё спортсмен не попадёт в рабочий список</Text>
       </Pressable>

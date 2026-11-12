@@ -26,7 +26,7 @@ export function TimePicker({ label, value, onChange, hint, testID = 'time' }: Pr
   const [allHours, setAllHours] = useState(false);
   const clock = parseClock(value);
   const chip = (key: string, text: string, chosen: boolean, onPress: () => void, a11y: string) => <Pressable key={key} testID={`${testID}-${key}`}
-    accessibilityRole="radio" accessibilityState={{ checked: chosen }} accessibilityLabel={a11y} onPress={onPress}
+    accessibilityRole="radio" accessibilityState={{ checked: chosen }} aria-checked={chosen} accessibilityLabel={a11y} onPress={onPress}
     style={({ pressed }) => [s.chip, chosen && { backgroundColor: accent, borderColor: accent }, pressed && { opacity: .8 }]}>
     <Text style={[s.chipText, chosen && { color: foregroundOn(accent) }]}>{text}</Text>
   </Pressable>;

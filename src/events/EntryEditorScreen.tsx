@@ -90,7 +90,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
           // 0.8.x ITF admission: масоги is not offered to an athlete who is not admitted (an entry that has it keeps it).
           const refusal = blockedFor(code);
           const locked = !!refusal && !chosen;
-          return <Pressable key={code} testID={`entry-discipline-${code}`} accessibilityRole="checkbox" accessibilityState={{ checked: chosen, disabled: !editable || locked }} disabled={!editable || locked}
+          return <Pressable key={code} testID={`entry-discipline-${code}`} accessibilityRole="checkbox" accessibilityState={{ checked: chosen, disabled: !editable || locked }} aria-checked={chosen} disabled={!editable || locked}
             accessibilityHint={locked ? refusal! : undefined}
             onPress={() => toggle(code)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }, (!editable || locked) && s.disabled]}>
             <Text style={[s.chipText, chosen && { color: foregroundOn(accent) }]}>{chosen ? '✓ ' : ''}{DISCIPLINE_LABELS[code]}</Text>

@@ -116,7 +116,8 @@ export function DeviceVerification({ server, challenge, deviceId, onSignedIn, on
           <Text style={s.lead}>{state.method === 'email'
             ? `Мы отправили письмо с кодом на ${challenge.emailHint || 'вашу почту'}. Код действует 10 минут.`
             : 'Откройте приложение-аутентификатор и введите 6 цифр для TKDapp.'}</Text>
-          <Field testID="verify-code" label="Код из 6 цифр" value={code} onChangeText={value => setCode(cleanCode(value))} keyboardType="number-pad" maxLength={6} />
+          <Field testID="verify-code" label="Код из 6 цифр" value={code} onChangeText={value => setCode(cleanCode(value))} keyboardType="number-pad" maxLength={6}
+            onSubmit={() => { if (!busy && codeComplete(code)) void submit(); }} />
           <Button testID="verify-submit" title={busy ? 'Проверяем…' : 'Подтвердить'} large onPress={() => void submit()} disabled={busy || !codeComplete(code)} />
           {state.method === 'email' ? <Button testID="verify-resend" title={resendIn > 0 ? `Отправить ещё раз (через ${resendIn} с)` : 'Отправить ещё раз'} kind="quiet"
             onPress={() => void resend()} disabled={busy || resendIn > 0} /> : null}

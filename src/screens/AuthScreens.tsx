@@ -42,7 +42,8 @@ export function InviteScreen(p: InviteProps) {
     <Text style={s.server}>Федерация: {p.server}</Text>
     <Field label="Код приглашения" value={p.inviteCode} onChangeText={p.setInviteCode} passwordField hint="Длинный код из сообщения. Удобнее скопировать и вставить." />
     <Field label="Новый пароль" value={p.password} onChangeText={p.setPassword} passwordField secureTextEntry={!p.showPassword} />
-    <Field label="Повторите пароль" value={p.confirmation} onChangeText={p.setConfirmation} passwordField secureTextEntry={!p.showPassword} />
+    <Field label="Повторите пароль" value={p.confirmation} onChangeText={p.setConfirmation} passwordField secureTextEntry={!p.showPassword}
+      onSubmit={() => { if (!p.busy && p.inviteCode.trim().length === 64 && !p.passwordError) p.onSubmit(); }} />
     <Button title={p.showPassword ? 'Скрыть пароли' : 'Показать пароли'} kind="quiet" onPress={p.toggleShowPassword} />
     <Text accessibilityLiveRegion="polite" style={p.passwordError ? blockStyles.error : s.ok}>{p.passwordError || 'Пароли совпадают.'}</Text>
     <Button title={p.busy ? 'Создаём учётную запись…' : 'Создать учётную запись'} large onPress={p.onSubmit} disabled={p.busy || p.inviteCode.trim().length !== 64 || !!p.passwordError} />
@@ -87,7 +88,7 @@ export function AuthScreen(p: AuthProps) {
       <Button title="Сканировать QR-код" kind="outline" onPress={p.onScan} />
     </> : p.phase === 'login' ? <>
       <Field label="Электронная почта" value={p.email} onChangeText={p.setEmail} keyboardType="email-address" testID="login-email" />
-      <Field label="Пароль" value={p.password} onChangeText={p.setPassword} secureTextEntry testID="login-password" />
+      <Field label="Пароль" value={p.password} onChangeText={p.setPassword} secureTextEntry testID="login-password" onSubmit={() => { if (!p.busy) p.onSignIn(); }} />
       <Button testID="login-submit" title={p.busy ? 'Входим…' : 'Войти'} large onPress={p.onSignIn} disabled={p.busy} />
       <Button title="У меня есть код приглашения" kind="outline" onPress={p.onInvite} />
       <Button title="Другая федерация" kind="quiet" onPress={p.onOtherServer} />

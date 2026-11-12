@@ -21,9 +21,11 @@ type FieldProps = {
   /** Address field: URL keyboard, no capitals, no autocorrect (Gboard otherwise rewrites `http://` to `https://`). */
   urlField?: boolean;
   testID?: string;
+  /** Enter on the keyboard (web) / «done» (phone): the same submit as the form's button. Give it to the last field only. */
+  onSubmit?: () => void;
 };
 
-export function Field({ label, value, onChangeText, placeholder, hint, error, secureTextEntry, passwordField, keyboardType, maxLength, multiline, urlField, testID }: FieldProps) {
+export function Field({ label, value, onChangeText, placeholder, hint, error, secureTextEntry, passwordField, keyboardType, maxLength, multiline, urlField, testID, onSubmit }: FieldProps) {
   const { colors } = useUiTheme();
   const s = useStyles();
   return <View style={s.field}>
@@ -45,6 +47,8 @@ export function Field({ label, value, onChangeText, placeholder, hint, error, se
       autoComplete={urlField ? 'off' : undefined}
       textContentType={urlField ? 'URL' : undefined}
       multiline={multiline}
+      returnKeyType={onSubmit && !multiline ? 'done' : undefined}
+      onSubmitEditing={onSubmit && !multiline ? onSubmit : undefined}
     />
     {error ? <Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text> : hint ? <Text style={s.hint}>{hint}</Text> : null}
   </View>;

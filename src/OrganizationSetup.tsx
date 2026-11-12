@@ -115,7 +115,7 @@ export function OrganizationSetup({ role, collections, accent, onChanged }: Prop
     }).then(ok => { if (ok) { setAdding(''); setForm(emptyForm); } });
   }
 
-  function fields(kind: OrgKind, group?: Entity) {
+  function fields(kind: OrgKind, group?: Entity, submit?: () => void) {
     if (kind === 'schedule') return <>
       <Chips label="День недели" items={weekdayItems} value={String(form.weekday)} onChange={value => patch({ weekday: Number(value) })} />
       {/* 0.8.x: the start is picked from hour and minute chips instead of typed as text. */}
@@ -126,8 +126,8 @@ export function OrganizationSetup({ role, collections, accent, onChanged }: Prop
     </>;
     const halls = group ? hallsForMove(collections, group) : [];
     return <>
-      <Field testID="org-field-name" label="Название" value={form.name} onChangeText={name => patch({ name })} maxLength={255} />
-      {kind === 'point' ? <Field testID="org-field-address" label="Адрес зала" value={form.address} onChangeText={address => patch({ address })} maxLength={500} /> : null}
+      <Field testID="org-field-name" label="Название" value={form.name} onChangeText={name => patch({ name })} maxLength={255} onSubmit={kind === 'point' ? undefined : submit} />
+      {kind === 'point' ? <Field testID="org-field-address" label="Адрес зала" value={form.address} onChangeText={address => patch({ address })} maxLength={500} onSubmit={submit} /> : null}
       {group && halls.length > 1 ? <Chips label="Зал группы" items={halls.map(p => ({ value: asText(p.id), label: entityName(p), testID: `org-move-${asText(p.id)}` }))} value={form.pointId} onChange={pointId => patch({ pointId })} /> : null}
     </>;
   }
@@ -136,7 +136,7 @@ export function OrganizationSetup({ role, collections, accent, onChanged }: Prop
     const key = nodeKey(kind, parentId);
     if (adding !== key) return <Button testID={`org-add-${key}`} title={addTitle[kind]} kind="quiet" disabled={busy} onPress={() => startAdd(kind, parentId)} />;
     return <View style={s.form}>
-      {fields(kind)}
+      {fields(kind, undefined, () => { if (!busy) create(kind, parentId); })}
       <Button testID="org-create" title={busy ? 'Сохраняем…' : 'Создать'} disabled={busy} onPress={() => create(kind, parentId)} />
       <Button title="Отмена" kind="quiet" disabled={busy} onPress={() => setAdding('')} />
     </View>;

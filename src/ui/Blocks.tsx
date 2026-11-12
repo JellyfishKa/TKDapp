@@ -80,7 +80,7 @@ export function Chips<T extends string>({ items, value, onChange, label }: { ite
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
       {items.map(item => {
         const chosen = item.value === value;
-        return <Pressable key={item.value} testID={item.testID} accessibilityRole="radio" accessibilityState={{ checked: chosen }} onPress={() => onChange(item.value)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}>
+        return <Pressable key={item.value} testID={item.testID} accessibilityRole="radio" accessibilityState={{ checked: chosen }} aria-checked={chosen} onPress={() => onChange(item.value)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}>
           <Text style={[s.chipText, chosen && { color: foregroundOn(accent) }]}>{item.label}</Text>
         </Pressable>;
       })}

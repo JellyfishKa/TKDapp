@@ -70,7 +70,7 @@ export function WeightCategoriesPanel({ event, collections, role, accent, onComm
       items={[{ value: 'any', label: 'Все', testID: 'category-sex-any' }, { value: 'm', label: 'Юноши / мужчины', testID: 'category-sex-m' }, { value: 'f', label: 'Девушки / женщины', testID: 'category-sex-f' }]} />
     <View style={s.row}>
       <View style={s.half}><Field testID="category-age-from" label="Возраст от" value={form.ageFrom} onChangeText={ageFrom => patch({ ageFrom: ageFrom.replace(/\D/g, '') })} keyboardType="numeric" maxLength={2} placeholder="12" /></View>
-      <View style={s.half}><Field testID="category-age-to" label="до (лет)" value={form.ageTo} onChangeText={ageTo => patch({ ageTo: ageTo.replace(/\D/g, '') })} keyboardType="numeric" maxLength={2} placeholder="13" /></View>
+      <View style={s.half}><Field testID="category-age-to" label="до (лет)" value={form.ageTo} onChangeText={ageTo => patch({ ageTo: ageTo.replace(/\D/g, '') })} keyboardType="numeric" maxLength={2} placeholder="13" onSubmit={() => { if (!busy && !problem) void save(); }} /></View>
     </View>
     <Text style={s.help}>Возраст — по году рождения: год турнира минус год рождения. Пусто — для любого возраста.</Text>
     {ageRangeError(form.ageFrom, form.ageTo) ? <Text testID="category-age-range-error" accessibilityRole="alert" style={s.help}>{ageRangeError(form.ageFrom, form.ageTo)}</Text> : null}
