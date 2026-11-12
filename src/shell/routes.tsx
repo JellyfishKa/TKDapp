@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, ScrollView, View, ViewStyle } from 'react-native'
 import type { EdgeInsets } from 'react-native-safe-area-context';
 import { AboutScreen } from '../AboutScreen';
 import { AppVersionAdmin } from '../AppVersionAdmin';
-import { AddAthleteWizard, AthleteCard, AthleteMergeScreen, DuplicatesScreen, UnassignedAthletes, pendingNewAthletes } from '../athletes';
+import { AddAthleteWizard, AthleteCard, AthleteMergeScreen, DuplicatesScreen, MergePickScreen, UnassignedAthletes, pendingNewAthletes } from '../athletes';
 import { mergeOutcome } from '../athletes/mergeRules';
 import { stackAfterMerge } from '../athletes/mergeView';
 import { ClientErrorsScreen } from '../ClientErrorsScreen';
@@ -120,6 +120,8 @@ const screens: RouteScreens = {
       else nav.back();
       showAlert('Готово', mergeOutcome(result));
     }} />,
+  mergePick: (route, { data, accent, nav }) => <MergePickScreen key={String(route.athleteId)} athleteId={route.athleteId} collections={data.collections} accent={accent} onBack={nav.back}
+    onPick={pairId => nav.navigate({ name: 'athleteMerge', pairId })} />,
   license: (_route, { data, nav }) => <LicenseScreen license={data.license || null} onBack={nav.back} />,
   about: (_route, { data, server, syncing, nav }) => <AboutScreen data={data} server={server} syncing={syncing} onBack={nav.back} />,
   clientErrors: (_route, { server, nav }) => <ClientErrorsScreen base={server} onBack={nav.back} />,
@@ -132,7 +134,7 @@ export function renderRoute(route: Route, ctx: RouteContext): React.ReactNode {
 }
 
 /** Route screens that bring their own ScrollView and header; the overlay must not wrap them in another one. */
-const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'federationApplication', 'entryEditor', 'results', 'duplicates', 'athleteMerge']);
+const selfScrollingRoutes = new Set<Route['name']>(['athlete', 'addAthlete', 'unassigned', 'staff', 'reports', 'attendance', 'register', 'athleteProfile', 'application', 'federationApplication', 'entryEditor', 'results', 'duplicates', 'athleteMerge', 'mergePick']);
 
 /** The open route over the tabs, or nothing when no route is open. */
 export function routeOverlay(ctx: RouteContext, insets: EdgeInsets, s: { overlay: ViewStyle; page: ViewStyle }): React.ReactNode {

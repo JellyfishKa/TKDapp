@@ -15,6 +15,7 @@ import {
 } from './athleteStats';
 import { AssignPicker } from './AssignPicker';
 import { DuplicateNotice } from './DuplicateNotice';
+import { canMergeManually } from './mergePick';
 import { athleteHall, liveGroups, placeState } from './placement';
 import { useNavigation } from '../navigation';
 import { athleteSettlements, currentPeriod, methodLabel } from '../monthlyPayments';
@@ -181,6 +182,8 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
       </Section> : null}
       {editor && mode !== 'details' && !isAnonymized(athlete) ? <Btn testID="athlete-details-edit" accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
       {editor && pending ? <Text style={ui.help}>Предыдущее изменение ещё не отправлено. Изменить данные или зал снова можно, когда оно уйдёт на сервер.</Text> : null}
+      {canMergeManually(role) && !isAnonymized(athlete) && !pending && !asText(athlete.id).startsWith('local:')
+        ? <Btn testID="athlete-merge-pick" accent={accent} title="Объединить с другой записью" onPress={() => nav.navigate({ name: 'mergePick', athleteId: athlete.id })} /> : null}
       {onOpenProfile && !former ? <Btn testID="athlete-card-profile" accent={accent} title="Профиль и аттестация" accessibilityLabel={`Профиль и аттестация: ${entityName(athlete)}`} onPress={() => onOpenProfile(athlete.id)} /> : null}
 
       <Section title="Зал и группы">

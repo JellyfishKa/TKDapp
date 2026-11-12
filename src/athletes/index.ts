@@ -7,6 +7,7 @@ export type { UnassignedAthletesProps } from './UnassignedAthletes';
 export { AssignPicker } from './AssignPicker';
 export { DuplicatesScreen } from './DuplicatesScreen';
 export { AthleteMergeScreen } from './AthleteMergeScreen';
+export { MergePickScreen } from './MergePickScreen';
 export type { OnCommand } from './athleteUi';
 export * from './athleteStats';
 export * from './athleteForm';

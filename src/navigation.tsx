@@ -69,6 +69,8 @@ export type Route =
   | { name: 'duplicates' }
   /** «Объединение записей» (0.9.0) of one pair, online only; `reviewId` = the administrator decides a double payment. */
   | { name: 'athleteMerge'; pairId: string; reviewId?: string }
+  /** «С какой записью объединить?» (0.9.1, administrator): picks the second record by name, then opens athleteMerge. */
+  | { name: 'mergePick'; athleteId: string | number }
   /** «Тариф» (0.8.0): plan, usage against the limits, features. */
   | { name: 'license' }
   | { name: 'staff' }
