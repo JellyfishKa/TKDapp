@@ -29,7 +29,8 @@ export function AthletesScreen({ data, onAthletePress, onAddAthlete, onOpenUnass
     {editor ? <View style={{ marginTop: 8 }}>
       <Button title="Добавить спортсмена" icon="plus" large onPress={onAddAthlete} />
       <Button testID="athletes-distribute" title="Распределить по группам" kind="outline" onPress={onOpenDistribution} />
-      <Row icon="athletes" title={`Без группы: ${unassigned}`} subtitle={waiting ? `Назначить спортсменам зал и группу · ещё ${waiting} ${plural(waiting, ['ждёт', 'ждут', 'ждут'])} отправки` : 'Назначить спортсменам зал и группу'} onPress={onOpenUnassigned} />
+      {/* 0.9.1 (R10): not «Без группы», that is the filter button of the list below. */}
+      <Row icon="athletes" testID="athletes-unassigned" title={`Назначить зал и группу: ${unassigned}`} subtitle={waiting ? `Спортсмены, у которых ещё нет группы · ещё ${waiting} ${plural(waiting, ['ждёт', 'ждут', 'ждут'])} отправки` : 'Спортсмены, у которых ещё нет группы'} onPress={onOpenUnassigned} />
     </View> : null}
     {duplicates ? <Row icon="warning" testID="athletes-duplicates" title={duplicates.title} subtitle={duplicates.subtitle} onPress={onOpenDuplicates} /> : null}
     <AthleteList pending={pending} collections={data.collections} staff={data.staff} accent={accent} onAthletePress={onAthletePress} />

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Collections } from '../types';
-import { ListFilters, emptyListHint, listAthletes, listTitle } from './athleteList';
-import { inPlace } from './placement';
+import { ListFilters, emptyListHint, listAthletes, listTitle, waitingInList } from './athleteList';
+import { PendingAthlete, inPlace } from './placement';
 import { trainingAthletes } from '../training';
 
 // 0.9.1 «Спортсмены»: the filters really filter, the header names what is shown (synthetic names only).
@@ -62,6 +62,29 @@ describe('0.9.1 «Спортсмены» list filters', () => {
     expect(ids(listAthletes(data, { ...none, unassigned: true }, 'coach'))).toEqual(['1', '2', '3', '4']);
     // «Без группы» wins over a group left chosen.
     expect(ids(listAthletes(data, { ...none, unassigned: true, groupId: '100' }, 'federation_admin'))).toEqual(['5', '7']);
+  });
+});
+
+describe('0.9.1 «Спортсмены» athletes waiting to be sent', () => {
+  const pending: PendingAthlete[] = [
+    { commandId: 'a:0', name: 'Новый Без Зала', pointId: '', groupId: '' },
+    { commandId: 'b:0', name: 'Новый Северный', pointId: '10', groupId: '' },
+    { commandId: 'c:0', name: 'Новый В Группе', pointId: '10', groupId: '100' },
+    { commandId: 'd:0', name: 'Новый Клуб Б', pointId: '20', groupId: '' },
+  ];
+  const names = (rows: PendingAthlete[]) => rows.map(row => row.name);
+  it('follow the hall and club filters like the list: no hall → not under a hall or club', () => {
+    expect(names(waitingInList(data, pending, none, 'club_leader'))).toEqual(['Новый Без Зала', 'Новый Северный', 'Новый В Группе', 'Новый Клуб Б']);
+    expect(names(waitingInList(data, pending, { ...none, pointId: '10' }, 'club_leader'))).toEqual(['Новый Северный', 'Новый В Группе']);
+    expect(names(waitingInList(data, pending, { ...none, clubId: '2' }, 'federation_admin'))).toEqual(['Новый Клуб Б']);
+    expect(names(waitingInList(data, pending, { ...none, clubId: '1' }, 'federation_admin'))).toEqual(['Новый Северный', 'Новый В Группе']);
+  });
+  it('«Без группы» keeps those without a group; a group, «Не занимаются» or a coach show none; search by name', () => {
+    expect(names(waitingInList(data, pending, { ...none, unassigned: true }, 'club_leader'))).toEqual(['Новый Без Зала', 'Новый Северный', 'Новый Клуб Б']);
+    expect(waitingInList(data, pending, { ...none, groupId: '100' }, 'club_leader')).toEqual([]);
+    expect(waitingInList(data, pending, { ...none, inactive: true }, 'club_leader')).toEqual([]);
+    expect(waitingInList(data, pending, none, 'coach')).toEqual([]);
+    expect(names(waitingInList(data, pending, { ...none, search: 'северный' }, 'club_leader'))).toEqual(['Новый Северный']);
   });
 });
 

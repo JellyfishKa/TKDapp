@@ -6,9 +6,9 @@ appId: ru.tkdapp.staff
 - tapOn:
     id: nav-athletes
 - extendedWaitUntil:
-    visible: "Поиск спортсмена для распределения"
+    visible: "Найти спортсмена"
     timeout: 10000
-- tapOn: "Поиск спортсмена для распределения"
+- tapOn: "Найти спортсмена"
 - inputText: ${NAME}
 - hideKeyboard
 - extendedWaitUntil:

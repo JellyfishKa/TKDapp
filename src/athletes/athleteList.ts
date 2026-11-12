@@ -1,6 +1,7 @@
-import { Collections, Entity, Role } from '../types';
+import { Collections, Entity, Role, sameId } from '../types';
 import { trainingAthletes } from '../training';
 import { athleteStatus } from './athleteStats';
+import { PendingAthlete, nameMatches } from './placement';
 
 // 0.9.1 «Спортсмены» (spec 2026-11-12-091 §6): the list with filters that really filter. Group distribution is
 // its own screen (DistributionScreen); this file holds the pure rules so they are tested without React Native.
@@ -18,6 +19,24 @@ export function listAthletes(collections: Collections, filters: ListFilters, rol
   const rows = trainingAthletes(collections, filters.search, unassigned ? '' : filters.groupId, unassigned, filters.inactive, role,
     { clubId: filters.clubId, pointId: filters.pointId });
   return filters.inactive ? rows.filter(athlete => athleteStatus(athlete) === 'inactive') : rows;
+}
+
+/**
+ * Athletes added on this phone and not sent yet, under the same filters as the list: editors only, none under a
+ * group or «Не занимаются» (they are in no group yet), a hall / club filter only with their own hall (no hall → not
+ * there, as in the list), «Без группы» only without a group, the search matches their name.
+ */
+export function waitingInList(collections: Collections, pending: readonly PendingAthlete[], filters: ListFilters, role?: Role): PendingAthlete[] {
+  if (role === 'coach' || filters.groupId && !filters.unassigned || filters.inactive) return [];
+  return pending.filter(item => {
+    if (filters.unassigned && item.groupId) return false;
+    if (filters.pointId && !sameId(item.pointId, filters.pointId)) return false;
+    if (filters.clubId) {
+      const hall = item.pointId ? (collections.points || []).find(point => sameId(point.id, item.pointId)) : undefined;
+      if (!hall || !sameId(hall.clubId, filters.clubId)) return false;
+    }
+    return nameMatches({ id: item.commandId, fullName: item.name }, filters.search);
+  });
 }
 
 /** What the header names: the chosen filter's own words (names of the chosen group / hall / club). */

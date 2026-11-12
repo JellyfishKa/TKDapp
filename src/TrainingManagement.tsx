@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { Collections, Entity, Staff, asText, entityName, sameId } from './types';
 import { athleteStatus } from './athletes/athleteStats';
-import { ListFilters, emptyListHint, listAthletes, listTitle } from './athletes/athleteList';
+import { ListFilters, emptyListHint, listAthletes, listTitle, waitingInList } from './athletes/athleteList';
 import { useRemembered } from './athletes/filterMemory';
 import { PendingAthlete, liveGroups, offeredOrAll } from './athletes/placement';
 import { StaffOption, SubstituteCandidate, formerAthletes, substituteCandidates, trainingPlaces } from './training';
@@ -84,7 +84,7 @@ export function AthleteList({ collections, staff, accent, onAthletePress, pendin
   const inactiveHidden = inactiveOn ? 0 : listAthletes(collections, { ...filters, inactive: true }, staff.role).length;
   const nameOf = (items: Entity[], id: string) => { const found = id ? items.find(item => sameId(item.id, id)) : undefined; return found ? entityName(found) : ''; };
   const named = { search, unassigned: filters.unassigned, inactive: inactiveOn, groupName: filters.unassigned ? '' : nameOf(groups, groupId), hallName: nameOf(points, pointId), clubName: nameOf(allClubs, clubId) };
-  const waiting = editor && !groupId && !inactiveOn ? pending.filter(item => (!pointId || !item.pointId || sameId(item.pointId, pointId)) && (!filters.unassigned || !item.groupId)) : [];
+  const waiting = waitingInList(collections, pending, filters, staff.role);
   const empty = emptyListHint(named, (collections.athletes || []).length > 0, inactiveHidden);
   return <UiThemeProvider accent={accent}><View>
     <TextInput testID="athletes-search" accessibilityLabel="Найти спортсмена" placeholder="Найти: фамилия или имя" placeholderTextColor={colors.faint} value={search} onChangeText={setSearch} style={[s.input, { marginTop: 12 }]} />

@@ -23,11 +23,11 @@ env:
 - assertNotVisible: "Добавить спортсмена.*"  # editors-only quick action
 - tapOn: "Спортсмены"
 - extendedWaitUntil:
-    visible: "Ваши спортсмены: 11"
+    visible: "Все: 11"
     timeout: 10000
-- assertVisible: "Состав групп меняет руководитель клуба или администратор.*"
+- assertNotVisible: "Распределить по группам"   # editors-only distribution
 - assertNotVisible: "Добавить спортсмена"
-- assertNotVisible: "Без группы.*"
+- assertNotVisible: "(Без группы|Назначить зал и группу).*"   # editors-only filter and row
 - assertNotVisible: "Старшие"
 - assertNotVisible: "Начинающие"
 # Former member of «Младшие».
@@ -43,21 +43,21 @@ env:
 - assertVisible: 'Лебедев Роман\. Больше не занимается в ваших группах'
 # Search: a group-1 athlete is found, a group-2 athlete is not.
 - scrollUntilVisible:
-    element: "Поиск спортсмена для распределения"
+    element: "Найти спортсмена"
     direction: UP
     timeout: 20000
-- tapOn: "Поиск спортсмена для распределения"
+- tapOn: "Найти спортсмена"
 - inputText: "Иванов"
 - hideKeyboard
 - extendedWaitUntil:
-    visible: "Ваши спортсмены: 2"
+    visible: "Найдено: 2"
     timeout: 5000
-- tapOn: "Поиск спортсмена для распределения"
+- tapOn: "Найти спортсмена"
 - eraseText: 20
 - inputText: "Кузнецов"
 - hideKeyboard
 - extendedWaitUntil:
-    visible: "Ваши спортсмены: 0"
+    visible: "Найдено: 0"
     timeout: 5000
 - assertVisible: "Никого не найдено"
 - assertNotVisible: "Кузнецов(а)? (Иван|Алиса).*"   # group-2 athletes (the search box itself shows «Кузнецов»)
