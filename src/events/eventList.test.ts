@@ -3,7 +3,7 @@ import type { Collections, Command, Entity } from '../types';
 import type { Route } from '../navigation';
 import { eventFormHasText } from './eventEditRules';
 import {
-  campSeats, competitionEntries, entryActions, eventCardLine, eventDates, eventHeaderLines, eventMenu, listEvents, pendingEntryIds, remapEventRoute,
+  archivePending, campSeats, competitionEntries, entryActions, eventCardLine, eventDates, eventHeaderLines, eventMenu, listEvents, pendingEntryIds, remapEventRoute,
 } from './eventList';
 
 // Demo data only.
@@ -146,6 +146,13 @@ describe('busy lock and new events', () => {
       { id: 'd', type: 'athlete.update', payload: { athleteId: 7 } },
     ];
     expect([...pendingEntryIds(outbox, ['c'])].sort()).toEqual(['4', '5']);
+  });
+  it('archive / restore of the event is locked while its command waits to be sent', () => {
+    const outbox: Command[] = [{ id: 'a', type: 'event.archive', payload: { eventId: 7 }, entityId: 7 }, { id: 'b', type: 'event.restore', payload: { eventId: 8 } }];
+    expect(archivePending(outbox, 7)).toBe(true);
+    expect(archivePending(outbox, '8')).toBe(true);
+    expect(archivePending(outbox, 8, ['b'])).toBe(false);
+    expect(archivePending(outbox, 9)).toBe(false);
   });
   it('a created event opened by its local id moves to the server id after the sync', () => {
     const stack: Route[] = [{ name: 'event', eventId: 'local:x' }, { name: 'application', eventId: 'local:x' }];

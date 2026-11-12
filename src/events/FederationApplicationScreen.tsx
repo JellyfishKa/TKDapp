@@ -89,7 +89,7 @@ export function FederationApplicationScreen({ eventId, collections, accent, fede
   async function send() {
     if (busy || !event) return;
     if (!organizerEmail) {
-      setError('У турнира не указана почта организатора. Укажите её на вкладке «Турниры» → «Изменить сведения о турнире» → «Почта организатора». Если вы только что её сохранили, дождитесь отправки изменений на сервер.');
+      setError('У турнира не указана почта организатора. Откройте турнир → «Ещё действия» → «Изменить сведения о турнире» → «Почта организатора». Если вы только что её сохранили, дождитесь отправки изменений на сервер.');
       return;
     }
     start('send');
@@ -144,7 +144,7 @@ export function FederationApplicationScreen({ eventId, collections, accent, fede
       disabled={!!busy || notSynced} onPress={() => void refresh()} accessibilityHint="Сводка по клубам с сервера. Нужен интернет." />
 
     <Section title="Клубы" count={summary.clubs.length} hint={summary.clubs.length ? 'Нажмите на клуб, чтобы открыть его спортсменов.' : undefined}>
-      {!summary.clubs.length ? <Empty title="В заявке пока нет спортсменов" detail="Клубы добавляют спортсменов на вкладке «Турниры» кнопкой «Добавить спортсмена в заявку»." />
+      {!summary.clubs.length ? <Empty title="В заявке пока нет спортсменов" detail="Клубы добавляют спортсменов на экране турнира кнопкой «Добавить спортсмена в заявку»." />
         : summary.clubs.map(club => <Pressable key={club.clubId} testID={`federation-club-row-${club.clubId}`} accessibilityRole="button" accessibilityHint="Открыть спортсменов клуба"
           onPress={() => onOpenClub(club.clubId)} style={({ pressed }) => [s.row, pressed && { backgroundColor: colors.page }]}>
           <Text style={s.name}>{club.name}</Text>

@@ -13,7 +13,7 @@ import { Button, confirmAction, date, Empty, id, makeStyles, Notice, radius, Row
 import { showAlert } from '../ui/dialog';
 import { buildEventArchive } from './eventArchive';
 import { eventLevelLabel, festivalDisciplinesOf } from './eventLevel';
-import { campSeats, competitionEntries, entryActions, eventHeaderLines, eventMenu, pendingEntryIds, remapEventRoute } from './eventList';
+import { archivePending, campSeats, competitionEntries, entryActions, eventHeaderLines, eventMenu, pendingEntryIds, remapEventRoute } from './eventList';
 import { DISCIPLINE_LABELS, buildEntryWithdraw, buildGuardianConfirm, canEditApplication, deadlinePassed } from './entryRules';
 import { entryCandidates, eventOwnerLine } from './federationEvents';
 import { LateEntryPanel } from './LateEntryPanel';
@@ -80,7 +80,11 @@ type ViewProps = { event: Entity; data: AppData; add: AddCommand; nav: Navigatio
 /** Pieces both screens share: names, the lock, the row buttons with their confirmations, archive / restore. */
 function useEventActions({ event, data, add }: ViewProps) {
   const collections = data.collections;
-  const once = useOnce(pendingEntryIds(data.outbox, data.applied));
+  const pending = pendingEntryIds(data.outbox, data.applied);
+  if (archivePending(data.outbox, event.id, data.applied)) pending.add('archive');
+  const once = useOnce(pending);
+  const latest = useRef(event);
+  latest.current = event;
   const camp = asText(event.type) === 'camp';
   const athleteName = (athleteId: unknown) => {
     const athlete = (collections.athletes || []).find(row => sameId(row.id, athleteId));
@@ -111,7 +115,11 @@ function useEventActions({ event, data, add }: ViewProps) {
     const draft = buildEventArchive(data.staff, event, archive);
     if (!draft.ok) { showAlert('Не получилось', draft.error); return; }
     const what = camp ? 'сборы' : 'турнир';
-    const go = () => once.run('archive', () => add(draft.type, draft.payload, draft.entity));
+    // Built again from the newest event on «Убрать в архив»: a second dialog opened by a fast double tap finds it sent.
+    const go = () => {
+      const fresh = buildEventArchive(data.staff, latest.current, archive);
+      if (fresh.ok) once.run('archive', () => add(fresh.type, fresh.payload, fresh.entity));
+    };
     if (archive) confirmAction(`Убрать ${what} в архив?`, `«${entityName(event)}» пропадёт из списка. Новые заявки${camp ? '' : ' и результаты'} будут закрыты. Посмотреть ${camp ? 'записи' : 'заявку и результаты'} можно в архиве, вернуть — в любой момент.`, 'Убрать в архив', go);
     else confirmAction(`Вернуть ${what} из архива?`, `«${entityName(event)}» снова появится в списке, заявки${camp ? '' : ' и результаты'} откроются.`, 'Вернуть', go, false);
   }
@@ -151,7 +159,7 @@ function EventHeader({ event, data, extra, onRestore, busy }: { event: Entity; d
 function Fold({ title, count, testID, children, startOpen = false }: { title: string; count?: number; testID?: string; children: React.ReactNode; startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
   return <View style={{ marginTop: space.m }}>
-    <Row testID={testID} title={count === undefined ? title : `${title}: ${count}`} right={open ? 'Скрыть' : 'Показать'} rightIsAction onPress={() => setOpen(value => !value)} />
+    <Row testID={testID} title={count === undefined ? title : `${title}: ${count}`} right={open ? 'Скрыть' : 'Показать'} rightIsAction expanded={open} onPress={() => setOpen(value => !value)} />
     {open ? <View>{children}</View> : null}
   </View>;
 }

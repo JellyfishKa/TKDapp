@@ -133,7 +133,7 @@ export function EventBilling({ collections, accent, onChanged, role, onCommand }
             })}
           </> : null}
         </>
-        : <Empty title="Пока нет заявок" detail="Сначала подайте заявку спортсмена на соревнование или сборы в разделе «Турниры» и обновите данные. После этого здесь можно выставить счёт." />}
+        : <Empty title="Пока нет заявок" detail="Сначала подайте заявку спортсмена на соревнование или сборы на экране турнира или сборов (раздел «Турниры») и обновите данные. После этого здесь можно выставить счёт." />}
       {error ? <Notice tone="error" title="Не получилось" detail={error} /> : null}
     </Section>
   </View></UiThemeProvider>;

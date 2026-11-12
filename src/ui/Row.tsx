@@ -20,10 +20,12 @@ type RowProps = {
   rightTone?: StatusTone;
   accessibilityHint?: string;
   testID?: string;
+  /** A row that folds a list open / shut: read out as expanded or collapsed (aria-expanded on the web). */
+  expanded?: boolean;
 };
 
 /** List row. Tappable rows show a chevron and get a 56 dp minimum height. */
-export function Row({ title, subtitle, right, onPress, selected, icon, badge, rightIsAction, rightTone, accessibilityHint, testID }: RowProps) {
+export function Row({ title, subtitle, right, onPress, selected, icon, badge, rightIsAction, rightTone, accessibilityHint, testID, expanded }: RowProps) {
   const s = useStyles();
   const { accent, colors } = useUiTheme();
   const label = [title, subtitle, right, badge ? `${badge}` : ''].filter(Boolean).join(', ');
@@ -32,7 +34,8 @@ export function Row({ title, subtitle, right, onPress, selected, icon, badge, ri
     accessibilityRole={onPress ? 'button' : undefined}
     accessibilityLabel={label}
     accessibilityHint={accessibilityHint}
-    accessibilityState={selected ? { selected: true } : undefined}
+    accessibilityState={selected || expanded !== undefined ? { ...(selected ? { selected: true } : {}), ...(expanded !== undefined ? { expanded } : {}) } : undefined}
+    aria-expanded={expanded}
     onPress={onPress}
     disabled={!onPress}
     style={({ pressed }) => [s.row, selected && { backgroundColor: tint(accent, .1), borderColor: tint(accent, .45) }, pressed && { backgroundColor: colors.page }]}>

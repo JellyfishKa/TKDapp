@@ -248,7 +248,7 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
             <Text style={s.name}>{row.name}</Text>
             {row.lines.length ? <Text style={[s.badge, row.done ? s.badgeDone : s.badgeTodo]}>{row.done ? '✓ Готово' : `${row.marked} из ${row.lines.length}`}</Text> : null}
           </View>
-          {!row.lines.length ? <Text style={s.help}>В заявке не выбраны дисциплины. Выберите их в «Заявка и лист жеребьёвки».</Text> : null}
+          {!row.lines.length ? <Text style={s.help}>В заявке не выбраны дисциплины. Выберите их в «1. Заявка» на экране турнира.</Text> : null}
           {isLocalId(row.entry.id) ? <Text style={s.help}>Заявка ещё не отправлена на сервер: итог можно будет отметить после отправки.</Text> : null}
           {row.lines.map(line => renderLine(row, line))}
         </View>)}

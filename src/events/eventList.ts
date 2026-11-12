@@ -122,6 +122,12 @@ export function pendingEntryIds(outbox: readonly Command[], applied: readonly st
     .map(command => asText(command.payload.entryId ?? command.entityId)).filter(Boolean));
 }
 
+/** An event.archive / event.restore of this event still waits to be sent: the archive buttons stay locked. */
+export function archivePending(outbox: readonly Command[], eventId: unknown, applied: readonly string[] = []): boolean {
+  return outbox.some(command => (command.type === 'event.archive' || command.type === 'event.restore') && !applied.includes(command.id)
+    && sameId(command.payload.eventId ?? command.entityId, eventId));
+}
+
 /** A created event is opened by its local id; once the server answered, the open screens move to the server id. */
 export function remapEventRoute(stack: readonly Route[], localId: string, serverId: string): Route[] {
   return stack.map(route => 'eventId' in route && asText(route.eventId) === localId ? { ...route, eventId: serverId } as Route : route);

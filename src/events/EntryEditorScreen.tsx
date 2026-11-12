@@ -64,7 +64,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   function askWithdraw() {
     if (busy) return;
     if (!withdraw.ok) { setError(withdraw.error); return; }
-    confirmAction('Убрать из заявки?', `${name} пропадёт из заявки, листа жеребьёвки и «Результатов». Вернуть можно: снова добавьте спортсмена в заявку на вкладке «Турниры».`, 'Убрать',
+    confirmAction('Убрать из заявки?', `${name} пропадёт из заявки, листа жеребьёвки и «Результатов». Вернуть можно: снова добавьте спортсмена в заявку на экране турнира.`, 'Убрать',
       () => void run([withdraw]).then(done => { if (done) onBack(); }));
   }
 
@@ -81,7 +81,7 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
     {blocked ? <Notice tone="warning" title={blocked} detail="До начала турнира дисциплины такого спортсмена не меняются." /> : null}
     {local ? <Notice tone="info" title="Заявка ещё не на сервере" detail="Дисциплины можно выбрать, когда заявка отправится. Обновите данные при интернете." /> : null}
     {entry.pendingSync === true ? <Notice tone="info" title="Изменения ждут отправки на сервер" /> : null}
-    {withdrawn ? <Notice tone="warning" title="Снят с заявки" detail="Спортсмена нет в заявке и листе жеребьёвки. Чтобы вернуть его, добавьте спортсмена в заявку на вкладке «Турниры»." /> : null}
+    {withdrawn ? <Notice tone="warning" title="Снят с заявки" detail="Спортсмена нет в заявке и листе жеребьёвки. Чтобы вернуть его, добавьте спортсмена в заявку на экране турнира." /> : null}
 
     <Section title="Дисциплины" hint="Нажмите, чтобы выбрать или снять. Можно выбрать несколько.">
       <View style={s.wrap}>
