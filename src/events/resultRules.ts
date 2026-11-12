@@ -148,10 +148,27 @@ export type ResultRow = { entry: Entity; athleteId: string; name: string; sex: S
   /** Lines with an outcome; `done` = every line has one (rows without disciplines are never «to mark»). */
   marked: number; done: boolean };
 
+/**
+ * Entries of «Результатов»: the same as «Участники» on the tournament card (verified, and paid when the tournament takes
+ * payment) plus any entry that already has a recorded place or outcome, so a recorded result never disappears.
+ */
+export function resultEntries(collections: EntryCollections, eventId: unknown): Entity[] {
+  const event = (collections.events || []).find(row => sameId(row.id, eventId));
+  const charges = collections.charges || [];
+  const recorded = new Set((collections.performances || []).map(row => asText(row.entryId ?? row.entry_id)));
+  return applicationEntries(collections, eventId).filter(entry => {
+    if (recorded.has(asText(entry.id))) return true;
+    if (asText(entry.status) !== 'verified') return false;
+    if (event?.paymentRequired !== true) return true;
+    const open = charges.filter(charge => sameId(charge.eventEntryId ?? charge.event_entry_id, entry.id) && asText(charge.status) === 'open');
+    return open.length > 0 && open.every(charge => Number(charge.paidKopecks ?? charge.paid_kopecks ?? 0) >= Number(charge.amountKopecks ?? charge.amount_kopecks ?? 0));
+  });
+}
+
 /** Entries of the tournament on the phone (already the staff member's scope) with their disciplines and results, by name. */
 export function resultRows(collections: EntryCollections, eventId: unknown): ResultRow[] {
   const event = (collections.events || []).find(row => sameId(row.id, eventId));
-  return applicationEntries(collections, eventId).map(entry => {
+  return resultEntries(collections, eventId).map(entry => {
     const athleteId = entry.athleteId ?? entry.athlete_id;
     const athlete = (collections.athletes || []).find(row => sameId(row.id, athleteId));
     const registered = entryDisciplines(collections, entry.id).map(item => item.discipline);

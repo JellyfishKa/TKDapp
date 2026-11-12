@@ -53,6 +53,12 @@ export function categoryFormOf(row: Entity): CategoryForm {
   return { weightCategory: weight, sex: sex ?? '', ageFrom: ageFrom == null ? '' : String(ageFrom), ageTo: ageTo == null ? '' : String(ageTo) };
 }
 
+/** Age «от» above «до»: the reason the category cannot be saved (null when the range is fine or one side is empty). */
+export function ageRangeError(ageFrom: string, ageTo: string): string | null {
+  const from = ageFrom.trim(), to = ageTo.trim();
+  return from && to && Number(to) < Number(from) ? 'Возраст «от» больше, чем «до»' : null;
+}
+
 /** What is wrong with the form (same checks as the server), null when it can be saved. */
 export function categoryProblem(form: CategoryForm): string | null {
   const weight = form.weightCategory.trim();
@@ -60,7 +66,8 @@ export function categoryProblem(form: CategoryForm): string | null {
   if (weight.length > 32) return 'Весовая категория слишком длинная.';
   const ages = [form.ageFrom, form.ageTo].map(value => value.trim());
   for (const value of ages) if (value && (!/^\d+$/.test(value) || Number(value) < 3 || Number(value) > 99)) return 'Возраст — целое число лет от 3 до 99.';
-  if (ages[0] && ages[1] && Number(ages[1]) < Number(ages[0])) return 'Возраст «до» меньше возраста «от».';
+  const range = ageRangeError(ages[0], ages[1]);
+  if (range) return range;
   return null;
 }
 

@@ -253,7 +253,9 @@ export type DrawSheetCheckRow = { entryId: string; athleteId: string; fullName: 
 export type DrawSheetCheck = { rows: DrawSheetCheckRow[]; ok: number; total: number; eventProblems: string[] };
 /** Accepts camelCase (contract) and snake_case keys. */
 export function normalizeDrawSheetCheck(raw: unknown): DrawSheetCheck {
-  const body = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const outer = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  // The server answers `{ success, data: {...} }`; an older shape had the fields at the top.
+  const body = (outer.data && typeof outer.data === 'object' && !Array.isArray(outer.data) ? outer.data : outer) as Record<string, unknown>;
   const rows = (Array.isArray(body.rows) ? body.rows : []).map(item => {
     const row = (item || {}) as Record<string, unknown>;
     return {

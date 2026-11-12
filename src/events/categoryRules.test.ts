@@ -53,7 +53,7 @@ describe('weight categories of a tournament', () => {
     expect(categoryProblem(EMPTY_CATEGORY)).toBe('Укажите весовую категорию, например -42 кг.');
     expect(categoryProblem({ ...EMPTY_CATEGORY, weightCategory: 'x'.repeat(33) })).toBe('Весовая категория слишком длинная.');
     expect(categoryProblem({ weightCategory: '-42', sex: '', ageFrom: '2', ageTo: '' })).toBe('Возраст — целое число лет от 3 до 99.');
-    expect(categoryProblem({ weightCategory: '-42', sex: '', ageFrom: '14', ageTo: '12' })).toBe('Возраст «до» меньше возраста «от».');
+    expect(categoryProblem({ weightCategory: '-42', sex: '', ageFrom: '14', ageTo: '12' })).toBe('Возраст «от» больше, чем «до»');
     expect(categoryProblem({ weightCategory: '-42', sex: 'm', ageFrom: '12', ageTo: '13' })).toBeNull();
   });
   it('editors as for the tournament: a federation tournament only by the administrator; archived and camps read-only', () => {

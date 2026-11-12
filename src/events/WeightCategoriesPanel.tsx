@@ -5,7 +5,7 @@ import { Collections, Entity, Role, asText, entityName } from '../types';
 import { Button, Chips, Field, makeStyles, Notice, Section, confirmAction, date, radius, touch, type } from '../ui';
 import { SkippedCategory, copySources, copySummary, planCategoryCopy, skippedLines } from './categoryCopy';
 import {
-  CategoryForm, EMPTY_CATEGORY, buildCategoryCreate, buildCategoryDelete, buildCategoryUpdate, canEditCategories, categoryFormOf, categoryProblem, categoryTitle, eventCategories,
+  CategoryForm, EMPTY_CATEGORY, ageRangeError, buildCategoryCreate, buildCategoryDelete, buildCategoryUpdate, canEditCategories, categoryFormOf, categoryProblem, categoryTitle, eventCategories,
 } from './categoryRules';
 
 type Props = { event: Entity; collections: Collections; role: Role; accent: string; onCommand: OnCommand };
@@ -73,6 +73,7 @@ export function WeightCategoriesPanel({ event, collections, role, accent, onComm
       <View style={s.half}><Field testID="category-age-to" label="до (лет)" value={form.ageTo} onChangeText={ageTo => patch({ ageTo: ageTo.replace(/\D/g, '') })} keyboardType="numeric" maxLength={2} placeholder="13" /></View>
     </View>
     <Text style={s.help}>Возраст — по году рождения: год турнира минус год рождения. Пусто — для любого возраста.</Text>
+    {ageRangeError(form.ageFrom, form.ageTo) ? <Text testID="category-age-range-error" accessibilityRole="alert" style={s.help}>{ageRangeError(form.ageFrom, form.ageTo)}</Text> : null}
     {error ? <Notice tone="error" title={error} /> : null}
     <Button testID="category-save" title={busy ? 'Сохраняем…' : editing === 'new' ? 'Добавить категорию' : 'Сохранить'} accent={accent} disabled={busy || !!problem} onPress={() => void save()} />
     {editing !== 'new' ? <Button testID="category-delete" title="Удалить категорию" kind="danger" disabled={busy} onPress={() => { const row = categories.find(item => asText(item.id) === editing); if (row) remove(row); }} /> : null}
