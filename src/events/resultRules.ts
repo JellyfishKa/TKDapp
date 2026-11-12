@@ -37,6 +37,12 @@ export function resultsOpen(event: Entity | undefined, now: Date = new Date()): 
   return asText(event?.type) === 'competition' && !!start && federationDay(now) >= start;
 }
 
+/** «Сила удара» is a strike, not a bracket: no «Выбыл в 1/4…» for it (a place, «участие» and «не выступал» only). */
+export const offersStages = (discipline: string): boolean => discipline !== 'power' && discipline !== 'team_power';
+
+/** The hint «Места записываются в «Результатах» после начала» is for the days before the start only. */
+export const placesHintVisible = (event: Entity | undefined, now: Date = new Date()): boolean => !resultsOpen(event, now);
+
 /** Result row of one entry and discipline (the oldest row when an older client stored several). */
 export function resultOf(collections: Collections, entryId: unknown, discipline: string): Entity | undefined {
   return (collections.performances || []).filter(row => sameId(row.entryId ?? row.entry_id, entryId) && asText(row.discipline) === discipline)
@@ -278,6 +284,7 @@ export function buildResultCommand(collections: EntryCollections, entry: Entity,
   if (isEventArchived(context.event)) return { ok: false, error: EVENT_ARCHIVED_TEXT };
   if (isLocalId(entry.id)) return { ok: false, error: 'Заявка ещё не отправлена на сервер. Дождитесь отправки и повторите.' };
   if (!isDiscipline(discipline)) return { ok: false, error: 'Неизвестная дисциплина.' };
+  if (!offersStages(discipline) && isStage(outcome)) return { ok: false, error: 'Для силы удара этап выбывания не отмечается: отметьте место или «участие».' };
   const current = resultOf(collections, entry.id, discipline);
   const registered = entryDisciplines(collections, entry.id).some(item => item.discipline === discipline);
   const entryId = entry.id;

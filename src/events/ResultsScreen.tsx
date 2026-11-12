@@ -13,7 +13,7 @@ import { asCorrection, canStartCorrection, participantsCount, resultsMode, summa
 import { EntryCollections, isLocalId } from './entryRules';
 import { categoryLine, venueLine } from './protocolRules';
 import {
-  FESTIVAL_PLACES, FestivalPlace, MAIN_STAGES, MEDAL_ICONS, MEDAL_OUTCOMES, Outcome, ResultLine, ResultRow, ResultsScope, buildFestivalCommand, buildResultCommand,
+  FESTIVAL_PLACES, FestivalPlace, MAIN_STAGES, MEDAL_ICONS, MEDAL_OUTCOMES, Outcome, offersStages, ResultLine, ResultRow, ResultsScope, buildFestivalCommand, buildResultCommand,
   clubMedalTable, countFestivalMedals, festivalMedalLine, festivalTotal, markingProgress, medalLine, myAthleteIds, outcomeLabel, resultRows, resultsOpen, resultsPath,
   scopeRows, sortForMarking, totalMedals,
 } from './resultRules';
@@ -173,14 +173,16 @@ export function ResultsScreen({ eventId, collections, role, accent, staff, onBac
       </View> : null}
       {canPick && showMain ? <View accessibilityRole="radiogroup" accessibilityLabel={`${row.name}, ${line.label}`} style={s.picker}>
         <View style={s.optionRow}>{MEDAL_OUTCOMES.map(outcome => option(outcome, `${MEDAL_ICONS[outcome]} ${outcome}`, s.medal))}</View>
-        <Text style={s.stageLabel}>{row.sex === 'f' ? 'Выбыла в:' : 'Выбыл в:'}</Text>
-        <View style={s.optionRow}>
-          {MAIN_STAGES.map(stage => option(stage, stage))}
-          {showMore ? option('1/64', '1/64') : <Pressable testID={`result-more-${key}`} accessibilityRole="button" accessibilityLabel="Показать 1/64"
-            onPress={() => setMoreStages(current => new Set(current).add(key))} style={({ pressed }) => [s.option, s.moreOption, pressed && { opacity: .8 }]}>
-            <Text style={s.moreText}>ещё</Text>
-          </Pressable>}
-        </View>
+        {offersStages(line.discipline) ? <>
+          <Text style={s.stageLabel}>{row.sex === 'f' ? 'Выбыла в:' : 'Выбыл в:'}</Text>
+          <View style={s.optionRow}>
+            {MAIN_STAGES.map(stage => option(stage, stage))}
+            {showMore ? option('1/64', '1/64') : <Pressable testID={`result-more-${key}`} accessibilityRole="button" accessibilityLabel="Показать 1/64"
+              onPress={() => setMoreStages(current => new Set(current).add(key))} style={({ pressed }) => [s.option, s.moreOption, pressed && { opacity: .8 }]}>
+              <Text style={s.moreText}>ещё</Text>
+            </Pressable>}
+          </View>
+        </> : null}
         <View style={s.optionRow}>
           {option('participation', 'Участие')}
           {option('dns', row.sex === 'f' ? 'Не выступала' : 'Не выступал')}

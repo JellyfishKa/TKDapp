@@ -11,7 +11,7 @@ import {
   athleteClubIds, disciplinesBlockReason, entryDisciplines, entryFormOf, entryProblems, isLocalId, suggestForAthlete, weightOptions,
 } from './entryRules';
 import { categoryFits } from './categoryRules';
-import { sparringRefusal } from './sparringRules';
+import { sparringAdmission } from './sparringRules';
 
 export type EntryEditorProps = {
   entryId: string | number; collections: EntryCollections; role: Role; accent: string;
@@ -42,7 +42,8 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
   const sparring = form.disciplines.includes('sparring');
   const eventStart = asText(event?.startsOn ?? event?.starts_on).slice(0, 10);
   const current = entryDisciplines(collections, entry.id).map(item => item.discipline as string);
-  const sparringBlocked = athlete && eventStart && !current.includes('sparring') ? sparringRefusal(athlete.birthDate ?? athlete.birth_date, grade, eventStart) : null;
+  // Each sparring discipline the entry does not have yet is checked the same way (масоги and командные масоги).
+  const blockedFor = (code: DisciplineCode) => athlete && eventStart ? sparringAdmission([code], current, athlete.birthDate ?? athlete.birth_date, grade, eventStart) : null;
   const problems = entryProblems(athlete, grade, form.disciplines.map(discipline => ({ discipline, weightCategory: discipline === 'sparring' ? form.weightCategory : '', categoryId: null })), undefined, athlete ? athleteClubIds(collections, athlete.id).length > 0 : undefined, eventStart || undefined);
   const suggestion = suggestForAthlete(athlete, options);
   const weight = athlete ? weightOf(athlete) : null;
@@ -87,15 +88,17 @@ export function EntryEditorScreen({ entryId, collections, role, accent, onComman
         {DISCIPLINES.map(code => {
           const chosen = form.disciplines.includes(code);
           // 0.8.x ITF admission: масоги is not offered to an athlete who is not admitted (an entry that has it keeps it).
-          const locked = code === 'sparring' && !!sparringBlocked && !chosen;
+          const refusal = blockedFor(code);
+          const locked = !!refusal && !chosen;
           return <Pressable key={code} testID={`entry-discipline-${code}`} accessibilityRole="checkbox" accessibilityState={{ checked: chosen, disabled: !editable || locked }} disabled={!editable || locked}
-            accessibilityHint={locked ? sparringBlocked! : undefined}
+            accessibilityHint={locked ? refusal! : undefined}
             onPress={() => toggle(code)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }, (!editable || locked) && s.disabled]}>
             <Text style={[s.chipText, chosen && { color: foregroundOn(accent) }]}>{chosen ? '✓ ' : ''}{DISCIPLINE_LABELS[code]}</Text>
           </Pressable>;
         })}
       </View>
-      {sparringBlocked && !form.disciplines.includes('sparring') ? <Text testID="entry-sparring-blocked" style={s.help}>{sparringBlocked}</Text> : null}
+      {(['sparring', 'team_sparring'] as const).filter(code => !form.disciplines.includes(code)).map(code => ({ code, text: blockedFor(code) })).filter(item => item.text)
+        .map(item => <Text key={item.code} testID={`entry-${item.code === 'sparring' ? 'sparring' : 'team-sparring'}-blocked`} style={s.help}>{item.text}</Text>)}
     </Section>
 
     {sparring ? <Section title="Весовая категория для масоги" hint={weight !== null ? `Последний вес спортсмена: ${String(weight).replace('.', ',')} кг.` : 'Вес спортсмена не записан. Его можно указать в профиле.'}>

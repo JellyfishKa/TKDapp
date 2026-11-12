@@ -2,7 +2,7 @@ import type { CommandDraft } from '../athletes/athleteForm';
 import { Collections, Entity, Role, asText, sameId } from '../types';
 import { athleteGroups } from '../athletes/athleteStats';
 import { EVENT_ARCHIVED_TEXT, isEventArchived } from '../archive';
-import { sparringRefusal } from './sparringRules';
+import { sparringAdmission } from './sparringRules';
 import { DRAW_SHEET_GRADES, MIN_BIRTH_DATE, RegisterCollections, SEX_LABELS, SPORT_RANKS, currentGrade, drawSheetSex, field, fioOf, sexOf, weightOf } from '../register/profileRules';
 
 // Tournament application (0.4.0): disciplines of one entry and the same checks as the official draw sheet
@@ -93,7 +93,7 @@ export function entryProblems(athlete: Entity | undefined, grade: string, discip
   else if (!DRAW_SHEET_GRADES.includes(grade)) problems.push(`Техническая квалификация «${grade}» не входит в список листа`);
   if (!disciplines.length) problems.push('Не выбрана ни одна дисциплина');
   if (disciplines.some(d => d.discipline === 'sparring' && !d.weightCategory.trim())) problems.push('Масоги: не указана весовая категория');
-  const sparring = disciplines.some(d => d.discipline === 'sparring') && eventStart ? sparringRefusal(field(athlete, 'birthDate'), grade, eventStart) : null;
+  const sparring = eventStart ? sparringAdmission(disciplines.map(d => d.discipline), [], field(athlete, 'birthDate'), grade, eventStart) : null;
   if (sparring) problems.push(sparring);
   if (clubKnown === false) problems.push(NO_ATHLETE_CLUB);
   return problems;
@@ -206,8 +206,8 @@ export function buildDisciplinesSet(entry: Entity, form: EntryForm, context: { r
   if (weight.length > 32) return { ok: false, error: 'Весовая категория слишком длинная.' };
   // 0.8.x ITF admission to масоги, checked when it is added (as the server does); an entry that has it keeps it.
   const start = asText(context.event?.startsOn ?? context.event?.starts_on).slice(0, 10);
-  if (sparring && start && context.athlete && !(context.current || []).includes('sparring')) {
-    const refusal = sparringRefusal(field(context.athlete, 'birthDate'), context.grade ?? '', start);
+  if (start && context.athlete) {
+    const refusal = sparringAdmission(form.disciplines, context.current || [], field(context.athlete, 'birthDate'), context.grade ?? '', start);
     if (refusal) return { ok: false, error: `${refusal}.` };
   }
   const category = (context.options || []).find(o => o.value === weight);

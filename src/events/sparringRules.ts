@@ -35,6 +35,23 @@ export function gupNumber(grade: unknown): number | null {
   return match ? Number(match[1]) : null;
 }
 
+/** Disciplines the ITF admission applies to: масоги and командные масоги. */
+export const SPARRING_DISCIPLINES = ['sparring', 'team_sparring'] as const;
+
+/**
+ * The admission refusal for the sparring disciplines among `selected` that the entry does not have yet (`current`);
+ * null when there is none. An entry that already has the discipline keeps it. «Командные масоги» get the same check
+ * as «Масоги» with their own name in the message.
+ */
+export function sparringAdmission(selected: readonly string[], current: readonly string[], birthDate: unknown, grade: unknown, firstDay: unknown, rules: SparringRules = SPARRING_RULES): string | null {
+  for (const code of SPARRING_DISCIPLINES) {
+    if (!selected.includes(code) || current.includes(code)) continue;
+    const refusal = sparringRefusal(birthDate, grade, firstDay, rules);
+    if (refusal) return code === 'team_sparring' ? refusal.replace(/^Масоги:/, 'Командные масоги:') : refusal;
+  }
+  return null;
+}
+
 /**
  * Why the athlete may not compete in масоги at a tournament starting on `firstDay`; null when he may. An unknown birth
  * date or first day is left to the other checks («Нет даты рождения»).
