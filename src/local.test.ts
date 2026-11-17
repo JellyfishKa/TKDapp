@@ -9,9 +9,14 @@ const state = vi.hoisted(() => ({
   failNextRun: false,
   outboxCount: 0,
   deleted: [] as string[],
+  secureValues: new Map<string, string>(),
 }));
 
-vi.mock('expo-secure-store', () => ({ getItemAsync: async () => 'test-key', deleteItemAsync: async (key: string) => { state.deleted.push(key); } }));
+vi.mock('expo-secure-store', () => ({
+  getItemAsync: async (key: string) => state.secureValues.get(key) ?? 'test-key',
+  setItemAsync: async (key: string, value: string) => { state.secureValues.set(key, value); },
+  deleteItemAsync: async (key: string) => { state.deleted.push(key); },
+}));
 vi.mock('expo-crypto', () => ({ getRandomBytes: () => new Uint8Array(32), randomUUID: () => 'unused' }));
 vi.mock('expo-sqlite', () => ({
   openDatabaseAsync: async (_name: string, options?: { useNewConnection?: boolean }) => {
@@ -34,7 +39,25 @@ vi.mock('expo-sqlite', () => ({
   },
 }));
 
-import { enqueue, openLocal, putMeta, readOutbox, signOutAccount, storeCollections, UnsentChangesError } from './local';
+import { enqueue, getServer, getSession, openLocal, putMeta, readOutbox, saveSession, signOutAccount, storeCollections, UnsentChangesError } from './local';
+import { activeServer as webServer } from './launch.web';
+
+it('moves only the old federation origin in native sessions and preserves the credentials', async () => {
+  state.secureValues.set('tkdapp.session.server', 'https://tkdrm.ru');
+  state.secureValues.set('tkdapp.session.token', 'existing-token');
+  state.secureValues.set('tkdapp.session.refresh', 'existing-refresh');
+  try {
+    expect(await getServer()).toBe('https://itftkdrm.ru');
+    expect(await getSession()).toEqual({ base: 'https://itftkdrm.ru', token: 'existing-token', refreshToken: 'existing-refresh' });
+    await saveSession('https://tkdrm.ru', 'new-token');
+    expect(state.secureValues.get('tkdapp.session.server')).toBe('https://itftkdrm.ru');
+    await saveSession('https://tkdrm.ru.example.org', 'new-token');
+    expect(await getServer()).toBe('https://tkdrm.ru.example.org');
+    expect(webServer('https://tkdrm.ru')).toBe('https://tkdrm.ru');
+  } finally {
+    state.secureValues.clear();
+  }
+});
 
 it('preserves tap order when commands share a millisecond and UUID order is reversed', async () => {
   const timestamp = '2026-10-03T12:00:00.000Z';

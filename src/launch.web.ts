@@ -31,3 +31,5 @@ export function registerOfflineShell(): void {
   if (__DEV__ || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register(new URL('sw.js', document.baseURI).href).catch(error => console.warn('Offline start is not available:', error));
 }
+/** Browser sessions stay on their own origin. */
+export function activeServer(base: string): string { return base; }

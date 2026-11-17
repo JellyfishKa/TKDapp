@@ -1,5 +1,10 @@
 /** Native: the server comes from the QR code or is typed in («Подключение к федерации»). Web: launch.web.ts. */
 export function launchServer(): string | null { return null; }
+
+/** Both domains served the same federation. Move native sessions to its active address. */
+export function activeServer(base: string): string {
+  return base === 'https://tkdrm.ru' ? 'https://itftkdrm.ru' : base;
+}
 /** Native: nothing to do when the app returns online (AppState covers the return to the app). */
 export function onBrowserOnline(_listener: () => void): () => void { return () => {}; }
 /** Native: app data is never evicted. */

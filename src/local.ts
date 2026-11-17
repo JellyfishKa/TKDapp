@@ -6,6 +6,7 @@ import { createSerialQueue } from './writeQueue';
 import { afterAccountWipe, connectionPragmas, encrypted, openProblem, openWithRetry, separateWriteConnection } from './dbPlatform';
 import { newDeviceId, validDeviceId } from './security/deviceInfo';
 import { Appearance, parseAppearance } from './ui/appearance';
+import { activeServer } from './launch';
 
 const KEY = 'tkdapp.sqlcipher.key';
 const TOKEN = 'tkdapp.session.token';
@@ -38,11 +39,14 @@ async function keyConnection(db: SQLite.SQLiteDatabase, key: string): Promise<vo
 }
 
 export async function getSession(): Promise<{ base: string; token: string; refreshToken: string | null } | null> {
-  const [base, token, refreshToken] = await Promise.all([SecureStore.getItemAsync(SERVER), SecureStore.getItemAsync(TOKEN), SecureStore.getItemAsync(REFRESH)]);
+  const [base, token, refreshToken] = await Promise.all([getServer(), SecureStore.getItemAsync(TOKEN), SecureStore.getItemAsync(REFRESH)]);
   return base && token ? { base, token, refreshToken } : null;
 }
 /** Server address; kept after «Выйти из аккаунта», removed only by «Сменить федерацию». */
-export async function getServer(): Promise<string | null> { return SecureStore.getItemAsync(SERVER); }
+export async function getServer(): Promise<string | null> {
+  const base = await SecureStore.getItemAsync(SERVER);
+  return base === null ? null : activeServer(base);
+}
 /**
  * 0.8.3: bumped when the session is deleted («Выйти из аккаунта», «Сменить федерацию»). A token renewal reads it
  * (`sessionEpoch()`) before it reads the session and passes it on: an answer that arrives after the session was
@@ -54,7 +58,7 @@ const stale = (since?: number) => since !== undefined && since !== epoch;
 /** `since`: the sessionEpoch() of a renewal; omitted on sign-in (always written). */
 export async function saveSession(base: string, token: string, refreshToken?: string, since?: number): Promise<void> {
   if (stale(since)) return;
-  await SecureStore.setItemAsync(SERVER, base);
+  await SecureStore.setItemAsync(SERVER, activeServer(base));
   if (stale(since)) return;
   await SecureStore.setItemAsync(TOKEN, token);
   if (refreshToken && !stale(since)) await SecureStore.setItemAsync(REFRESH, refreshToken);

@@ -9,7 +9,7 @@ import { LoginRequestPrompt } from './src/security/LoginRequestPrompt';
 import { DeviceVerification } from './src/screens/DeviceVerification';
 import { submitInvite, validateInvitePassword } from './src/invitePassword';
 import { cleanupReportCache } from './src/reports';
-import { launchServer, registerOfflineShell, reloadPage, requestPersistentStorage } from './src/launch';
+import { activeServer, launchServer, registerOfflineShell, reloadPage, requestPersistentStorage } from './src/launch';
 import { prepareQrScanner } from './src/qrScanner';
 import { checkPin, clearAccount, deviceId, forgetSessionWithoutPin, getMeta, openLocal, putMeta, readAppearance, readProfile, saveAppearance, savePin, saveRefreshToken, saveSession, signOutAccount } from './src/local';
 import { configureErrorReporting, installGlobalHandlers } from './src/errorReporting';
@@ -147,7 +147,7 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
   useMappedLesson(data, selectedLesson, setSelectedLesson);
 
   /** The server typed or scanned: on to sign-in, or why the address is not one. */
-  function chooseServer(value: string) { try { setServer(normalizeServerUrl(value)); setOnlineError(''); setPhase('login'); } catch (error) { setOnlineError(asText((error as Error).message)); } }
+  function chooseServer(value: string) { try { setServer(activeServer(normalizeServerUrl(value))); setOnlineError(''); setPhase('login'); } catch (error) { setOnlineError(asText((error as Error).message)); } }
   async function signIn() {
     setBusy(true); setOnlineError(''); setUpdateRequired(false);
     try {
