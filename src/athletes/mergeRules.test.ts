@@ -29,6 +29,11 @@ describe('merge rules (0.9.0)', () => {
     expect(mergeRequest(PREVIEW2, initialChoices(PREVIEW2), { 'month:2026-10-01': { covering: 'kept', other: { moveToChargeId: '101' } } }).payments)
       .toEqual({ 'month:2026-10-01': { covering: 'kept', other: { moveToChargeId: '101' } } });
   });
+  it('sends entry fingerprints from the current preview to detect changes before merging', () => {
+    const preview = { ...PREVIEW, entries: PREVIEW.entries.map(entry => ({ ...entry, token: 'current-entry-token' })) };
+    expect(mergeRequest(parseMergePreview(preview), initialChoices(preview)).entryTokens).toEqual({ '50': 'current-entry-token' });
+    expect(mergeRequest(PREVIEW, initialChoices(PREVIEW))).not.toHaveProperty('entryTokens');
+  });
   it('double payment decisions are checked', () => {
     expect(resolutionProblem(PREVIEW2, {})).toBe('Решите, как поступить с двойной оплатой.');
     expect(resolutionProblem(PREVIEW2, { 'month:2026-10-01': { covering: 'kept', other: { moveToChargeId: '' } } })).toBe('Выберите месяц, на который перенести оплату.');

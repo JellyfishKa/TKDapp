@@ -57,6 +57,7 @@ export type RouteContext = {
   add: AddCommand;
   openForm: (kind: FormKind, init?: FormInit) => void;
   refresh: (current: AppData, silent?: boolean) => Promise<void>;
+  refreshFresh: (current: AppData) => Promise<void>;
   reload: () => Promise<void>;
   scheduleSilent: () => void;
   /** True while a sync runs (the theme waits for it before sending the new colours). */
@@ -119,9 +120,9 @@ const screens: RouteScreens = {
   duplicates: (_route, { data, accent, add, nav }) => <DuplicatesScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
     onOpenMerge={(pairId, reviewId) => nav.navigate({ name: 'athleteMerge', pairId, reviewId })} />,
   // The merge changed the server: the snapshot is fetched again; a finished merge opens the card that stayed (stackAfterMerge).
-  athleteMerge: (route, { data, accent, refresh, nav }) => <AthleteMergeScreen key={`${route.pairId}:${route.reviewId || ''}`} pairId={route.pairId} reviewId={route.reviewId} accent={accent} onBack={nav.back}
-    onDone={result => {
-      void refresh(data);
+  athleteMerge: (route, { data, accent, refreshFresh, nav }) => <AthleteMergeScreen key={`${route.pairId}:${route.reviewId || ''}`} pairId={route.pairId} reviewId={route.reviewId} accent={accent} onBack={nav.back}
+    onDone={async result => {
+      await refreshFresh(data);
       if (result.status === 'merged') nav.replaceStack(stack => stackAfterMerge(stack, route.pairId, result.keptId));
       else nav.back();
       showAlert('Готово', mergeOutcome(result));

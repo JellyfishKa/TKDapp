@@ -207,6 +207,9 @@ describe('athlete merge routes (0.9.0)', () => {
     const payments = { 'month:2026-10-01': { covering: 'kept' as const, other: 'overpayment' as const } };
     await resolveMergeReview('https://x', 't', '78', payments);
     expect(mock).toHaveBeenLastCalledWith('https://x/api/mobile/athlete-merge/reviews/78', expect.objectContaining({ method: 'POST', body: JSON.stringify({ payments }) }));
+    const entryTokens = { '50': 'current-token' };
+    await resolveMergeReview('https://x', 't', '78', payments, entryTokens);
+    expect(mock).toHaveBeenLastCalledWith('https://x/api/mobile/athlete-merge/reviews/78', expect.objectContaining({ method: 'POST', body: JSON.stringify({ payments, entryTokens }) }));
   });
 });
 

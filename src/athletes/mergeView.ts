@@ -73,8 +73,12 @@ export function entrySideLabel(side: EntrySide): string {
   return [entryStatusLabels[side.status] || side.status, extra].filter(Boolean).join(' · ');
 }
 
-/** The warning when the entry that goes has results or disciplines (they are deleted with it). */
+/** New servers preserve unique child data; older servers still need the deletion warning. */
 export function entryLoss(entry: EntryCollision, keep: Side): string | null {
+  if (entry.preservesChildren) {
+    if (entry.conflicts?.length) return `Уникальные дисциплины и результаты сохранятся. При различиях будут взяты данные ${keep === 'removed' ? 'второй' : 'первой'} заявки: ${entry.conflicts.join(', ')}. Прежние значения останутся в журнале объединения.`;
+    return 'Дисциплины, результаты и строки протокола обеих заявок сохранятся.';
+  }
   const lost = keep === 'removed' ? entry.kept : entry.removed;
   if (lost.results) return 'У удаляемой заявки есть результаты — они удалятся вместе с ней.';
   if (lost.disciplines) return 'У удаляемой заявки выбраны дисциплины — они удалятся вместе с ней.';

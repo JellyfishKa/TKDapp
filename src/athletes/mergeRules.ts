@@ -11,9 +11,9 @@ export type MergeField = { key: string; label: string; kept: string; removed: st
 export type ChargeSide = { id: string; amountKopecks: number; paidKopecks: number; cancelled: boolean };
 /** The same charge on both records; `keep` is the server's preselection, `choose` = the person may change it. */
 export type ChargeCollision = { key: string; label: string; kept: ChargeSide; removed: ChargeSide; keep: Side; choose: boolean };
-/** One entry of a collision; results / disciplines are deleted with the entry that goes. */
+/** One entry of a collision; newer servers preserve unique results and disciplines. */
 export type EntrySide = { id: string; status: string; results?: boolean; disciplines?: boolean };
-export type EntryCollision = { key: string; label: string; kept: EntrySide; removed: EntrySide; keep: Side };
+export type EntryCollision = { key: string; label: string; kept: EntrySide; removed: EntrySide; keep: Side; preservesChildren?: boolean; conflicts?: string[]; token?: string };
 export type PaymentLine = { id: string; amountKopecks: number; label: string };
 export type DoublePayment = { key: string; label: string; kept: PaymentLine[]; removed: PaymentLine[];
   moveTargets: Array<{ chargeId: string; label: string }>;
@@ -32,7 +32,7 @@ export type MergePreview = {
 };
 /** `covering` = whose money covers the month; `other` = where the other record's money goes. */
 export type PaymentResolution = { covering: Side; other: 'overpayment' | { moveToChargeId: string } };
-export type MergeRequest = { keptId: string; removedId: string; versions: Record<string, number> } & MergeChoices & { payments?: Record<string, PaymentResolution> };
+export type MergeRequest = { keptId: string; removedId: string; versions: Record<string, number> } & MergeChoices & { payments?: Record<string, PaymentResolution>; entryTokens?: Record<string, string> };
 export type MergeResult = { status: 'merged'; keptId: string; mergeId: string } | { status: 'review'; mergeId: string };
 
 export const MERGE_OFFLINE = 'Объединение работает только при подключении к интернету. Подключитесь и откройте экран снова.';
@@ -76,6 +76,8 @@ export function mergeRequest(preview: MergePreview, choices: MergeChoices, resol
   const request: MergeRequest = { keptId: preview.kept.id, removedId: preview.removed.id,
     versions: { [preview.kept.id]: preview.kept.version, [preview.removed.id]: preview.removed.version },
     fields: choices.fields, charges: choices.charges, entries: choices.entries };
+  const entryTokens = Object.fromEntries(preview.entries.filter(entry => typeof entry.token === 'string').map(entry => [entry.key, entry.token!]));
+  if (Object.keys(entryTokens).length) request.entryTokens = entryTokens;
   if (preview.canResolvePayments && resolutions) request.payments = resolutions;
   return request;
 }

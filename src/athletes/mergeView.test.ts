@@ -63,6 +63,13 @@ describe('merge view (0.9.0)', () => {
     expect(entryLoss({ ...entry, kept: { ...entry.kept, disciplines: true } }, 'removed')).toBe('У удаляемой заявки выбраны дисциплины — они удалятся вместе с ней.');
     expect(entryLoss(entry, 'kept')).toBeNull();
   });
+  it('shows preserved data and choices for conflicting values on a newer server', () => {
+    const entry = { ...PREVIEW.entries[0], preservesChildren: true };
+    expect(entryLoss(entry, 'kept')).toBe('Дисциплины, результаты и строки протокола обеих заявок сохранятся.');
+    expect(entryLoss({ ...entry, conflicts: ['Результат: tul'] }, 'removed'))
+      .toContain('второй заявки: Результат: tul');
+    expect(entryLoss({ ...entry, conflicts: ['Результат: tul'] }, 'removed')).toContain('журнале объединения');
+  });
   it('a direct administrator merge: a charge of a double payment is decided by «Какая оплата закрывает…», not by its own chips', () => {
     const october = PREVIEW2.charges[0];                                  // charge:monthly_subscription:2026-10-01:30, October double-paid
     const november = PREVIEW2.charges[1];

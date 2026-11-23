@@ -282,7 +282,7 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
 
   const reload = () => loadData(data.federation, data.staff).then(setData);
   const routeContext = {
-    data, nav, server, accent, syncing, appearance, selectedGroup, selectedLesson, selectGroup, setSelectedLesson, setData, add, openForm, refresh, reload,
+    data, nav, server, accent, syncing, appearance, selectedGroup, selectedLesson, selectGroup, setSelectedLesson, setData, add, openForm, refresh, refreshFresh: sync.refreshFresh, reload,
     scheduleSilent: sync.scheduleSilent, isSyncing: sync.isSyncing,
     // 0.9.1: «Открыть распределение по группам» of a card opens «Распределить по группам» at the athlete's name and hall.
     openGroupAssignment: (athlete: Entity) => nav.navigate({ name: 'distribution', ...distributionFocusFor(data.collections, athlete) }),

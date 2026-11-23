@@ -57,9 +57,13 @@ export function useSync(dataRef: MutableRefObject<AppData | null>, phaseRef: Mut
   // `refresh` keeps the deps of the first render: SyncDeps may hold only refs and stable state setters.
   const deps: SyncDeps = { syncLock, syncAgain, silentRefresh, retry, setData, setSyncing, setSyncProblem, setProblemDetail, setUpdateCheckKey, setLoginCheckKey };
   const refresh = useCallback((current: AppData, silent = false) => runSync(deps, current, silent), []);
+  const refreshFresh = useCallback(async (current: AppData) => {
+    await settleSync(deps);
+    await runSync(deps, dataRef.current || current, false, true);
+  }, []);
   refreshRef.current = refresh;
   return {
-    refresh, syncIfReady, syncing, syncProblem, setSyncProblem, problemDetail, setProblemDetail, updateCheckKey, loginCheckKey,
+    refresh, refreshFresh, syncIfReady, syncing, syncProblem, setSyncProblem, problemDetail, setProblemDetail, updateCheckKey, loginCheckKey,
     /** Send after a short pause, so a burst of taps goes to the server in one sync. */
     scheduleSilent: () => silentRefresh.current?.schedule(),
     stopRetry: () => retry.current?.stop(),
@@ -80,7 +84,8 @@ async function settleSync(deps: SyncDeps) {
   await syncIdle();
 }
 
-async function runSync(deps: SyncDeps, current: AppData, silent: boolean): Promise<void> {
+export async function runSync(deps: SyncDeps, current: AppData, silent: boolean, requireFresh = false): Promise<void> {
+  if (requireFresh) while (deps.syncLock.current) await wait(100);
   if (deps.syncLock.current) { if (silent) deps.syncAgain.current = true; return; }
   // A manual refresh sends everything now; the pending post-tap refresh is not needed any more.
   if (!silent) { deps.silentRefresh.current?.cancel(); deps.setUpdateCheckKey(n => n + 1); }
@@ -89,10 +94,15 @@ async function runSync(deps: SyncDeps, current: AppData, silent: boolean): Promi
   // token renewed after a sign-out is not written back.
   const generation = deps.retry.current?.generation;
   const epoch = sessionEpoch();
-  const session = await getSession();
-  if (!session) { deps.syncLock.current = false; return; }
-  deps.setSyncing(true);
-  try { await syncSession(deps, current, silent, session, epoch, generation); }
+  try {
+    const session = await getSession();
+    if (!session) {
+      if (requireFresh) throw new Error('Войдите в аккаунт, чтобы загрузить результат объединения.');
+      return;
+    }
+    deps.setSyncing(true);
+    await syncSession(deps, current, silent, session, epoch, generation, requireFresh);
+  }
   finally {
     deps.setSyncing(false); deps.syncLock.current = false;
     if (deps.syncAgain.current) { deps.syncAgain.current = false; deps.silentRefresh.current?.schedule(); }
@@ -100,7 +110,7 @@ async function runSync(deps: SyncDeps, current: AppData, silent: boolean): Promi
 }
 
 /** One sync with the saved token; an expired token (401) is renewed once and the sync repeated with the new one. */
-async function syncSession(deps: SyncDeps, current: AppData, silent: boolean, session: Session, epoch: number, generation: number | undefined) {
+async function syncSession(deps: SyncDeps, current: AppData, silent: boolean, session: Session, epoch: number, generation: number | undefined, requireFresh: boolean) {
   try { synced(deps, current, await synchronize(session.base, session.token, current, { manual: !silent }), session.base, session.token); }
   catch (error) {
     if ((error as Error & { status?: number }).status === 401 && session.refreshToken) {
@@ -108,8 +118,8 @@ async function syncSession(deps: SyncDeps, current: AppData, silent: boolean, se
         const renewed = await refreshToken(session.base, session.refreshToken, epoch);
         await saveSession(session.base, renewed.token, renewed.refreshToken, epoch);
         synced(deps, current, await synchronize(session.base, renewed.token, current, { manual: !silent }), session.base, renewed.token);
-      } catch (refreshError) { noteFailure(refreshError); report(deps, refreshError); await failed(deps, current, refreshError, generation); }
-    } else { noteFailure(error); if (!silent) report(deps, error); await failed(deps, current, error, generation); }
+      } catch (refreshError) { noteFailure(refreshError); report(deps, refreshError); await failed(deps, current, refreshError, generation); if (requireFresh) throw refreshError; }
+    } else { noteFailure(error); if (!silent) report(deps, error); await failed(deps, current, error, generation); if (requireFresh) throw error; }
   }
 }
 

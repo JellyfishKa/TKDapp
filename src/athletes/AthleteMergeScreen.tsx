@@ -16,7 +16,7 @@ export type AthleteMergeScreenProps = {
   /** The administrator checks a merge that waits for the payment decision. */
   reviewId?: string;
   accent: string;
-  onDone: (result: MergeResult) => void;
+  onDone: (result: MergeResult) => Promise<void>;
   onBack: () => void;
 };
 
@@ -35,13 +35,16 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
   const [loading, setLoading] = useState(true);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false); const [sendError, setSendError] = useState('');
+  const [savedResult, setSavedResult] = useState<MergeResult | null>(null);
+  const [refreshError, setRefreshError] = useState(false);
+  const [stalePreview, setStalePreview] = useState(false);
   const [choices, setChoices] = useState<MergeChoices>(EMPTY_CHOICES);
   const [resolutions, setResolutions] = useState<Record<string, PaymentResolution>>({});
   const alive = useRef(true); const lock = useRef(false);
   useEffect(() => () => { alive.current = false; }, []);
 
   const load = useCallback(async () => {
-    setLoading(true); setProblem(null); setSendError('');
+    setLoading(true); setProblem(null); setSendError(''); setStalePreview(false);
     const [a, b] = pairId.split(':');
     try {
       const next = await callWithSession((base, token) => reviewId ? fetchMergeReview(base, token, reviewId) : fetchMergePreview(base, token, a, b));
@@ -63,15 +66,33 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
     lock.current = true; setBusy(true); setSendError('');
     const mergeId = reviewId || current.review?.mergeId;
     try {
+      const request = mergeRequest(current, choices, resolutions);
       const result = await callWithSession((base, token) => mergeId && current.canResolvePayments
-        ? resolveMergeReview(base, token, mergeId, resolutions)
-        : submitMerge(base, token, mergeRequest(current, choices, resolutions)));
-      onDone(result);
-    } catch (error) { if (alive.current) setSendError(mergeSendProblem(error)); }
+        ? resolveMergeReview(base, token, mergeId, resolutions, request.entryTokens)
+        : submitMerge(base, token, request));
+      setSavedResult(result);
+      await finish(result);
+    } catch (error) {
+      if (alive.current) {
+        setSendError(mergeSendProblem(error));
+        setStalePreview((error as { status?: number } | null)?.status === 409);
+      }
+    }
+    finally { lock.current = false; if (alive.current) setBusy(false); }
+  }
+  async function finish(result: MergeResult) {
+    setRefreshError(false);
+    try { await onDone(result); }
+    catch { if (alive.current) setRefreshError(true); }
+  }
+  async function retryRefresh(result: MergeResult) {
+    if (lock.current) return;
+    lock.current = true; setBusy(true);
+    try { await finish(result); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   function submit() {
-    if (!preview || !view.canSubmit) return;
+    if (savedResult || stalePreview || !preview || !view.canSubmit) return;
     const current = preview;
     const ask = mergeConfirm(current, view);
     confirmAction(ask.title, ask.message, ask.confirmText, () => void send(current));
@@ -119,7 +140,7 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
     <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
       <ScreenHeader title="Объединение записей" purpose="Это один и тот же спортсмен? Выберите верные данные: вторая запись будет удалена, вся её история перейдёт в первую." onBack={onBack} />
       {loading ? <Text style={ui.help} accessibilityLiveRegion="polite">Загружаем обе записи…</Text> : null}
-      {preview ? <>
+      {preview && !savedResult ? <>
         <View style={ui.card}>
           <Text accessibilityRole="header" style={ui.strong}>Останется: {preview.kept.fullName}</Text>
           <Text style={ui.help}>{historyLine(preview.kept.history)}</Text>
@@ -171,10 +192,16 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
         </Section> : null}
         {view.paymentMode === 'resolve' ? <Section title="Двойная оплата">{preview.doublePayments.map(doublePayment)}</Section> : null}
       </> : null}
-      {view.notice ? <Notice tone={problem && !problem.offline ? 'error' : 'warning'} title={view.notice} /> : null}
+      {savedResult ? <View accessibilityLiveRegion="polite">
+        <Notice tone={refreshError ? 'warning' : 'info'} title={savedResult.status === 'merged' ? 'Записи объединены на сервере.' : 'Объединение отправлено администратору.'}
+          detail={refreshError ? 'Не удалось загрузить обновлённые данные. Повторите загрузку.' : 'Загружаем обновлённые данные…'} />
+        {refreshError ? <Btn testID="merge-refresh" title={busy ? 'Обновляем…' : 'Загрузить результат'} accent={accent} disabled={busy} onPress={() => void retryRefresh(savedResult)} /> : null}
+      </View> : null}
+      {!savedResult && view.notice ? <Notice tone={problem && !problem.offline ? 'error' : 'warning'} title={view.notice} /> : null}
       {problem ? <Btn testID="merge-reload" title="Загрузить снова" accent={accent} onPress={() => void load()} /> : null}
+      {stalePreview ? <Btn testID="merge-refresh-preview" title="Обновить данные для сравнения" accent={accent} onPress={() => void load()} /> : null}
       {sendError ? <Text style={ui.error} accessibilityLiveRegion="polite">{sendError}</Text> : null}
-      <Btn testID="merge-submit" title={busy ? 'Объединяем…' : view.submitLabel} kind="primary" accent={accent} disabled={!view.canSubmit} onPress={submit} />
+      {!savedResult ? <Btn testID="merge-submit" title={busy ? 'Объединяем…' : view.submitLabel} kind="primary" accent={accent} disabled={stalePreview || !view.canSubmit} onPress={submit} /> : null}
     </ScrollView>
   </View>;
 }
