@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import { bootstrap, changes, sendCommands } from './api';
-import { addConflict, appliedMetaKey, deleteMeta, deleteRecords, enqueue, getMeta, putMeta, readCollections, readConflicts, readAppliedIds, readFingerprints, readOutbox, removeConflict, removeOutbox, saveProfile, storeCollections } from './local';
+import { addConflict, appliedMetaKey, deleteMeta, deleteRecords, enqueue, getMeta, putMeta, readCollections, readConflicts, readAppliedIds, readFingerprints, readOutbox, requeueConflict, removeConflict, removeOutbox, saveProfile, storeCollections } from './local';
 import { describeProblem } from './errors';
 import { attendanceKey, localIdFor, projectPending, resolveReferences, supersededAttendanceIds } from './offlineQueue';
 import { ensureScheduledLessons } from './schedule/scheduleSync';
@@ -225,8 +225,7 @@ export async function discardConflict(id: string): Promise<void> { await removeC
 export async function retryConflict(conflict: Conflict): Promise<void> {
   const { command, result } = conflict;
   const entityId = command.type === 'event.create' || command.type === 'lesson.create' ? command.entityId || localIdFor(command.id) : command.entityId;
-  await enqueue(newCommand(command.type, command.payload, entityId, result.serverVersion));
-  await removeConflict(conflict.id);
+  await requeueConflict(conflict.id, newCommand(command.type, command.payload, entityId, result.serverVersion));
 }
 /** 0.8.2: pauses before the next try after a failed sync while changes wait on the phone (the last one repeats). */
 export const SYNC_RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 300_000];

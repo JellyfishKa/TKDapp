@@ -35,6 +35,11 @@ vi.mock('./local', () => ({
   addConflict: async (conflict: { id: string; command: Command; result: { status: string; error?: string } }) => { state.conflicts.push(conflict); },
   deleteRecords: async () => {},
   enqueue: async (command: Command) => { state.outbox.push(command); },
+  requeueConflict: async (id: string, command: Command) => {
+    if (!state.conflicts.some(row => row.id === id)) return;
+    state.conflicts = state.conflicts.filter(row => row.id !== id);
+    state.outbox.push(command);
+  },
   removeConflict: async (id: string) => { state.conflicts = state.conflicts.filter(conflict => conflict.id !== id); },
 }));
 vi.mock('./api', () => ({

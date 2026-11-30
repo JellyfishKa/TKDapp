@@ -34,6 +34,10 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
   const [openAthlete, setOpenAthlete] = useState('');
   const [shareError, setShareError] = useState('');
   const [shareNote, setShareNote] = useState('');
+  const [shareMonth, setShareMonth] = useState('');
+  // undefined = still choosing; null = explicitly chose all accessible groups.
+  const [shareGroup, setShareGroup] = useState<string | null | undefined>(undefined);
+  const [includeNames, setIncludeNames] = useState(false);
   // «Скачать в Excel»: club / group filters ('' = all) and the report being prepared.
   const [clubId, setClubId] = useState('');
   const [groupId, setGroupId] = useState('');
@@ -42,6 +46,9 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
   const clubs = useMemo(() => reportClubs(collections), [collections]);
   const groups = useMemo(() => reportGroups(collections, clubId), [collections, clubId]);
   const report = useMemo(() => buildMonthReport(collections, month, { substitutionsKnown: !coach, onlyStaffId: coach ? staffId : undefined }), [collections, month, coach, staffId]);
+  const sharing = shareMonth === month;
+  const preview = useMemo(() => sharing && report.groups.length && shareGroup !== undefined
+    ? reportText(report, { groupId: shareGroup ?? undefined, includeNames }) : '', [sharing, report, shareGroup, includeNames]);
   const { colors } = useUiTheme();
   const link = readableAccent(accent, colors);
   const onAccent = foregroundOn(accent);
@@ -50,10 +57,21 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
   const chip = (key: string, title: string, chosen: boolean, onPress: () => void) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: chosen }} onPress={onPress} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}><Text style={[s.chipText, chosen && { color: onAccent }]}>{title}</Text></Pressable>;
   const stat = (label: string, value: string | number, warn = false) => <View style={s.stat}><Text style={[s.statValue, warn && s.warn]}>{value}</Text><Text style={s.statLabel}>{label}</Text></View>;
 
+  function prepareShare() {
+    setShareError(''); setShareNote('');
+    setIncludeNames(false);
+    setShareGroup(view === 'groups' && report.groups.some(group => group.groupId === openGroup) ? openGroup
+      : report.groups.length === 1 ? report.groups[0].groupId : undefined);
+    setShareMonth(month);
+  }
   async function share() {
+    if (!preview) return;
     setShareError(''); setShareNote('');
     // Web without a share sheet: the text is copied to the clipboard instead.
-    try { if ((await shareText(reportText(report))) === 'copied') setShareNote('Отчёт скопирован. Вставьте его в сообщение или письмо.'); }
+    try {
+      if ((await shareText(preview)) === 'copied') setShareNote('Отчёт скопирован. Вставьте его в сообщение или письмо.');
+      setShareMonth('');
+    }
     catch { setShareError('Не удалось открыть отправку. Попробуйте ещё раз.'); }
   }
 
@@ -162,8 +180,27 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
       </View>
     </View>) : <View style={s.empty}><Text style={s.name}>Нет данных о тренерах</Text><Text style={s.help}>Назначьте тренеров группам в «Ещё → Тренеры и доступ».</Text></View>) : null}
 
-    <Pressable accessibilityRole="button" onPress={() => void share()} style={[s.button, { backgroundColor: accent }]}><Text style={[s.buttonText, { color: onAccent }]}>Поделиться отчётом</Text></Pressable>
-    <Text style={s.help}>Отчёт отправится текстом — например, в мессенджер или на почту.</Text>
+    {!sharing && report.groups.length > 0 ? <Pressable accessibilityRole="button" onPress={prepareShare} style={[s.button, { backgroundColor: accent }]}><Text style={[s.buttonText, { color: onAccent }]}>Поделиться отчётом</Text></Pressable> : null}
+    {sharing ? <View style={s.card}>
+      <Text accessibilityRole="header" style={s.name}>Текстовый отчёт за {monthLabel(month)}</Text>
+      <Text style={s.label}>Какие группы включить?</Text>
+      <View style={s.row}>
+        {report.groups.map(group => chip(group.groupId, [group.hallName, group.groupName].filter(Boolean).join(' · '), shareGroup === group.groupId, () => setShareGroup(group.groupId)))}
+        {report.groups.length > 1 ? chip('all-groups', 'Все доступные группы', shareGroup === null, () => setShareGroup(null)) : null}
+      </View>
+      <Text style={s.label}>Содержание</Text>
+      <View style={s.row}>
+        {chip('summary', 'Сводка без фамилий', !includeNames, () => setIncludeNames(false))}
+        {chip('named', 'Посещения с фамилиями', includeNames, () => setIncludeNames(true))}
+      </View>
+      {preview ? <>
+        <Text accessibilityRole="header" style={s.label}>Предпросмотр</Text>
+        <ScrollView nestedScrollEnabled style={s.preview}><Text selectable style={s.body}>{preview}</Text></ScrollView>
+        <Text style={s.help}>Откроется выбор получателя. В браузере без отправки текст скопируется в буфер обмена.</Text>
+        <Pressable accessibilityRole="button" onPress={() => void share()} style={[s.button, { backgroundColor: accent }]}><Text style={[s.buttonText, { color: onAccent }]}>Отправить или скопировать</Text></Pressable>
+      </> : <Text style={s.help}>Выберите группу для предпросмотра.</Text>}
+      <Pressable accessibilityRole="button" onPress={() => { setShareMonth(''); setShareError(''); }} style={[s.button, s.outline, { borderColor: link }]}><Text style={[s.buttonText, { color: link }]}>Отмена</Text></Pressable>
+    </View> : null}
     {shareError ? <Text style={s.error}>{shareError}</Text> : null}
     {shareNote ? <Text style={s.help}>{shareNote}</Text> : null}
 
@@ -190,6 +227,7 @@ const useStyles = makeStyles(({ colors }) => ({
   label: { color: colors.ink, fontSize: 16, fontWeight: '700', marginTop: 14, marginBottom: 4 },
   body: { color: colors.ink, fontSize: 16, lineHeight: 22 },
   help: { color: colors.muted, fontSize: 15, lineHeight: 21 },
+  preview: { maxHeight: 300, marginVertical: 8, backgroundColor: colors.page, padding: 10, borderRadius: 8 },
   warn: { color: colors.danger },
   monthRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   arrow: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },

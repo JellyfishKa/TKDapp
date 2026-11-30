@@ -313,6 +313,23 @@ export async function addConflict(conflict: Conflict): Promise<void> {
 export async function readConflicts(): Promise<Conflict[]> {
   return readDataRows<Conflict>('SELECT data FROM conflicts');
 }
+/** One local decision queues at most one retry, even across double taps or a restart. */
+export async function requeueConflict(id: string, command: Command): Promise<void> {
+  const db = await openLocal();
+  await writeLocked(async () => {
+    await db.execAsync('BEGIN IMMEDIATE');
+    try {
+      const removed = await db.runAsync('DELETE FROM conflicts WHERE id = ?', id);
+      if (removed.changes) {
+        await db.runAsync('INSERT INTO outbox(id,data,created_at) VALUES(?,?,?)', command.id, JSON.stringify(command), new Date().toISOString());
+      }
+      await db.execAsync('COMMIT');
+    } catch (error) {
+      await safeRollback(db);
+      throw error;
+    }
+  });
+}
 export async function removeConflict(id: string): Promise<void> {
   await writeStatement('DELETE FROM conflicts WHERE id = ?', id);
 }

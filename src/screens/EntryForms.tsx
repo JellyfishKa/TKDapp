@@ -62,9 +62,6 @@ function dayChoices(now = new Date()): Array<{ key: string; value: string; label
   });
 }
 
-/** add() already tells the person when saving failed; the form has closed by then, so there is nothing more to do. */
-const noop = () => {};
-
 export function EntryForms({ form, openCount, init, onClose, collections, selectedGroupEntity, groupRoster, selectedClubId, onSelectGroup, add, onLessonQueued, onEventQueued, role }: Props) {
   const blockStyles = useBlockStyles();
   const s = useStyles();
@@ -97,9 +94,11 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
 
   // Same per-open resets the single-file App did before `setForm(...)`.
   const saved = useRef(false);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!form) return;
     saved.current = false;
+    setSaving(false);
     setError('');
     if (form === 'individualLesson') setIndividualAthlete('');
     // 0.8.5: a manual lesson starts prefilled (today, next full hour, the group's usual length) on every opening.
@@ -116,26 +115,30 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   const lessonEndDate = lessonStartDate ? new Date(lessonStartDate.getTime() + lessonMinutes * 60000) : null;
   const durations = [...new Set([usualLessonMinutes(collections, selectedGroupEntity?.id), 45, 60, 90, 120, lessonMinutes])].sort((a, b) => a - b);
 
-  function save() {
+  async function save() {
     // A double tap on «Сохранить» must not create the tournament (or lesson, payment) twice before the form closes (spec 5.4).
-    if (saved.current) return;
+    if (saved.current || !form) return;
+    let command: Parameters<AddCommand>;
+    let afterSave: (() => void) | undefined;
     if (form === 'lesson' || form === 'individualLesson') {
       const start = lessonStartDate; const end = lessonEndDate;
       if (!start || !end) { setError(dateTimeInputError); return; }
       if (!selectedGroupEntity || end <= start || (form === 'individualLesson' && !eligibleIndividualAthlete(individualAthlete, groupRoster))) { setError('Проверьте группу, спортсмена и время: конец занятия должен быть позже начала.'); return; }
-      add('lesson.create', { groupId: selectedGroupEntity.id, ...(form === 'individualLesson' ? { athleteId: Number(individualAthlete) } : {}), startsAt: start.toISOString(), endsAt: end.toISOString() }, undefined, commandId => onLessonQueued(localIdFor(commandId))).catch(noop);
+      command = ['lesson.create', { groupId: selectedGroupEntity.id, ...(form === 'individualLesson' ? { athleteId: Number(individualAthlete) } : {}), startsAt: start.toISOString(), endsAt: end.toISOString() }, undefined, commandId => { afterSave = () => onLessonQueued(localIdFor(commandId)); }];
     } else if (form === 'performance') {
-      if (!performanceEntry || !category.trim()) { setError('Укажите категорию выступления.'); return; }
-      add('event.performance.create', { entryId: Number(performanceEntry), discipline, category: category.trim(), dojang: dojang.trim() || null }).catch(noop);
+      if (!performanceEntryEntity) { setError('Заявка не найдена. Откройте её заново.'); return; }
+      if (!category.trim()) { setError('Укажите категорию выступления.'); return; }
+      command = ['event.performance.create', { entryId: performanceEntryEntity.id, discipline, category: category.trim(), dojang: dojang.trim() || null }];
     } else if (form === 'result') {
       const original = (collections.performances || []).find(p => id(p) === performanceId);
       if (!original || (placing && (!Number.isSafeInteger(Number(placing)) || Number(placing) < 1))) { setError('Место должно быть целым числом: 1, 2, 3…'); return; }
-      add('event.performance.result', { performanceId: Number(performanceId), placing: placing || null, award: award.trim() || null }, original).catch(noop);
+      command = ['event.performance.result', { performanceId: original.id, placing: placing || null, award: award.trim() || null }, original];
     } else if (form === 'settlement') {
+      if (!settlementChargeEntity) { setError('Счёт не найден. Выберите его ещё раз.'); return; }
       const amount = Number(settlementAmount.replace(',', '.'));
       const kopecks = Math.round(amount * 100);
       if (!Number.isFinite(amount) || kopecks < 1 || Math.abs(amount * 100 - kopecks) > 0.001) { setError('Укажите сумму в рублях, например 1500 или 1500,50.'); return; }
-      add('charge.settle', { chargeId: Number(settlementCharge), amountKopecks: kopecks, method: settlementMethod }).catch(noop);
+      command = ['charge.settle', { chargeId: settlementChargeEntity.id, amountKopecks: kopecks, method: settlementMethod }];
     } else {
       const startsOn = dateInputToIso(eventStart); const endsOn = dateInputToIso(eventEnd);
       if (!eventName.trim() || !startsOn || (form === 'camp' && !(Number.isInteger(Number(eventCapacity)) && Number(eventCapacity) >= 1))) { setError(form === 'camp' ? 'Укажите название, дату начала (ДД.ММ.ГГГГ) и количество мест целым числом.' : 'Укажите название и дату начала (ДД.ММ.ГГГГ).'); return; }
@@ -143,10 +146,21 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
       const built = buildEventCreate({ form: form === 'camp' ? 'camp' : 'competition', role: role || '', scope: eventScope, defaultClubId: selectedClubId, title: eventName.trim(), startsOn, endsOn: endsOn || startsOn, location: eventPlace.trim(), capacity: Number(eventCapacity) });
       if (!built.ok) { setError(built.error); return; }
       const kind = form === 'camp' ? 'camp' : 'competition';
-      add('event.create', built.payload, undefined, commandId => onEventQueued?.(localIdFor(commandId), kind)).catch(noop);
+      command = ['event.create', built.payload, undefined, commandId => { afterSave = () => onEventQueued?.(localIdFor(commandId), kind); }];
     }
     saved.current = true;
-    setError(''); onClose();
+    setSaving(true);
+    setError('');
+    try {
+      await add(...command);
+    } catch (failure) {
+      saved.current = false;
+      setSaving(false);
+      setError(failure instanceof Error ? failure.message : 'Не удалось сохранить. Попробуйте ещё раз.');
+      return;
+    }
+    onClose();
+    afterSave?.();
   }
 
   const dateHint = 'День.месяц.год, например 15.11.2026';
@@ -157,7 +171,8 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
   const performanceEvent = (collections.events || []).find(e => sameId(e.id, performanceEntryEntity?.eventId));
   /** Esc (web), Android «Назад» and the header arrow: a half-typed tournament / camp is not dropped without asking (web fix 10). */
   function leave() {
-    const close = () => { setError(''); onClose(); };
+    if (saved.current) return;
+    const close = () => { if (!saved.current) onClose(); };
     if ((form === 'competition' || form === 'camp') && eventFormHasText({ name: eventName, start: eventStart, end: eventEnd, place: eventPlace, capacity: eventCapacity })) {
       confirmAction(form === 'camp' ? 'Закрыть «Новые сборы»?' : 'Закрыть «Новый турнир»?', 'Введённое не сохранится.', 'Закрыть', close);
     } else close();
@@ -213,8 +228,8 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
 
         {error ? <Text accessibilityLiveRegion="assertive" style={blockStyles.error}>{error}</Text> : null}
         <View style={{ marginTop: space.l }}>
-          <Button title={form === 'settlement' ? 'Записать оплату' : 'Сохранить'} large onPress={save} />
-          <Button title="Отмена" kind="quiet" onPress={() => { setError(''); onClose(); }} />
+          <Button title={saving ? 'Сохраняем…' : form === 'settlement' ? 'Записать оплату' : 'Сохранить'} large disabled={saving} onPress={save} />
+          <Button title="Отмена" kind="quiet" disabled={saving} onPress={leave} />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

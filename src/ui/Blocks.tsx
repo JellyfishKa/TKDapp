@@ -71,20 +71,20 @@ export function StatusChip({ label, tone, testID }: { label: string; tone: Statu
   return <Text testID={testID} style={[s.statusChip, { backgroundColor: bg, color: fg }]}>{label}</Text>;
 }
 
-/** Horizontal single-choice chips (groups, lessons, disciplines…). */
-export function Chips<T extends string>({ items, value, onChange, label }: { items: Array<{ value: T; label: string; testID?: string }>; value: T | ''; onChange: (value: T) => void; label?: string }) {
+/** Single-choice chips (groups, lessons, disciplines…). */
+export function Chips<T extends string>({ items, value, onChange, label, wrap = false }: { items: Array<{ value: T; label: string; testID?: string }>; value: T | ''; onChange: (value: T) => void; label?: string; wrap?: boolean }) {
   const s = useStyles();
   const { accent } = useUiTheme();
+  const options = items.map(item => {
+    const chosen = item.value === value;
+    return <Pressable key={item.value} testID={item.testID} accessibilityRole="radio" accessibilityState={{ checked: chosen }} aria-checked={chosen} onPress={() => onChange(item.value)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}>
+      <Text style={[s.chipText, chosen && { color: foregroundOn(accent) }]}>{item.label}</Text>
+    </Pressable>;
+  });
   return <View>
     {label ? <Text style={s.chipsLabel}>{label}</Text> : null}
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
-      {items.map(item => {
-        const chosen = item.value === value;
-        return <Pressable key={item.value} testID={item.testID} accessibilityRole="radio" accessibilityState={{ checked: chosen }} aria-checked={chosen} onPress={() => onChange(item.value)} style={[s.chip, chosen && { backgroundColor: accent, borderColor: accent }]}>
-          <Text style={[s.chipText, chosen && { color: foregroundOn(accent) }]}>{item.label}</Text>
-        </Pressable>;
-      })}
-    </ScrollView>
+    {wrap ? <View accessibilityRole="radiogroup" style={[s.chips, { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }]}>{options}</View>
+      : <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>{options}</ScrollView>}
   </View>;
 }
 

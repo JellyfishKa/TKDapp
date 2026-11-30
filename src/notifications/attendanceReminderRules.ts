@@ -1,4 +1,4 @@
-import { expectedLessonAthleteIds, isCancelled, isConducted } from '../lessonRules';
+import { expectedLessonAthleteIds, groupMembersAt, isCancelled, isConducted } from '../lessonRules';
 import { asText, Collections, Entity, sameId, Staff } from '../types';
 
 export const ATTENDANCE_REMINDER_DELAY_MS = 15 * 60 * 1000;
@@ -18,10 +18,15 @@ function assignedTo(lesson: Entity, collections: Collections, staff: Staff): boo
 
 /** Includes unfilled future lessons for OS scheduling; cancelled and fully marked lessons are resolved. */
 export function reminderLessons(collections: Collections, staff: Staff): ReminderLesson[] {
+  const membersAt = groupMembersAt(collections);
+  const rowsByLesson = new Map<string, Entity[]>();
   const marks = new Map<string, Set<string>>();
   for (const row of collections.attendance || []) {
-    if (row.guest === true || typeof row.present !== 'boolean') continue;
+    if (row.guest === true) continue;
     const lessonId = asText(row.lessonId);
+    if (!rowsByLesson.has(lessonId)) rowsByLesson.set(lessonId, []);
+    rowsByLesson.get(lessonId)!.push(row);
+    if (typeof row.present !== 'boolean') continue;
     if (!marks.has(lessonId)) marks.set(lessonId, new Set());
     marks.get(lessonId)!.add(asText(row.athleteId));
   }
@@ -29,7 +34,7 @@ export function reminderLessons(collections: Collections, staff: Staff): Reminde
     if (isCancelled(lesson) || !assignedTo(lesson, collections, staff)) return [];
     const end = Date.parse(asText(lesson.endsAt));
     if (!Number.isFinite(end)) return [];
-    const expected = expectedLessonAthleteIds(collections, lesson);
+    const expected = expectedLessonAthleteIds(collections, lesson, membersAt, rowsByLesson.get(asText(lesson.id)) || []);
     const missing = [...expected].filter(id => !marks.get(asText(lesson.id))?.has(id)).length;
     const needsDecision = !isConducted(lesson) && (marks.get(asText(lesson.id))?.size || 0) === 0;
     if (!missing && !needsDecision) return [];

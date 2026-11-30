@@ -37,6 +37,17 @@ describe('month report', () => {
   const report = buildMonthReport(collections, '2026-10', { now });
   const young = report.groups.find(g => g.groupId === '10')!;
 
+  it('exports only the chosen group and its own totals, without disclosing names in the summary', () => {
+    const text = reportText(report, { groupId: '20', includeNames: false });
+    expect(text).toContain('Занятий по плану: 1, проведено: 1');
+    expect(text).toContain('Старшие');
+    expect(text).not.toMatch(/Младшие|Анна|Борис|Вера|Пётр|Иван|Нет отметки:/);
+    expect(reportText(report, { groupId: '20', includeNames: true })).toContain('Анна');
+    expect(reportText(report, { groupId: '20', includeNames: true })).not.toMatch(/Младшие|Борис|в своих группах/);
+    expect(reportText(report, { groupId: 'gone', includeNames: true })).toBe('');
+    expect(reportText(report, { includeNames: false })).not.toMatch(/Анна|Пётр/);
+  });
+
   it('counts planned, held, unmarked and upcoming group lessons', () => {
     expect(young).toMatchObject({ planned: 4, held: 2, unmarked: 1, upcoming: 1, individual: 1, hallName: 'Зал Север', coachNames: ['Иван'] });
     expect(report.totals).toMatchObject({ planned: 5, held: 3, unmarked: 1, substitutions: 1 });

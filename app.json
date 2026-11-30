@@ -3,12 +3,12 @@
     "name": "TKDapp",
     "slug": "tkdapp",
     "scheme": "tkdapp",
-    "version": "0.9.5",
+    "version": "0.9.6",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "ru.tkdapp.staff",
-      "versionCode": 30,
+      "versionCode": 31,
       "permissions": [
         "CAMERA"
       ],

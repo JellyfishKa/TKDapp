@@ -207,14 +207,19 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
 
 const showPercent = (value: number | null) => value === null ? 'нет данных' : `${value}%`;
 /** Plain-text version of the report for sharing (messenger, e-mail). */
-export function reportText(report: MonthReport): string {
-  const lines = [`Отчёт по занятиям: ${monthLabel(report.month)}`, `Занятий по плану: ${report.totals.planned}, проведено: ${report.totals.held}, без отметки тренера: ${report.totals.unmarked}${report.substitutionsKnown ? `, замен: ${report.totals.substitutions}` : ''}${report.totals.cancelled ? `, отменено: ${report.totals.cancelled}` : ''}`, `Посещаемость: ${showPercent(report.totals.percent)}${report.totals.guests ? ` (гости: ${report.totals.guests} — не входят)` : ''}`];
-  for (const group of report.groups) {
+export function reportText(report: MonthReport, options: { groupId?: string; includeNames?: boolean } = {}): string {
+  const selected = options.groupId === undefined ? report.groups : report.groups.filter(group => group.groupId === options.groupId);
+  if (options.groupId !== undefined && !selected.length) return '';
+  const totals = options.groupId === undefined ? report.totals : selected[0];
+  const includeNames = options.includeNames !== false;
+  const lines = [`Отчёт по занятиям: ${monthLabel(report.month)}`, `Занятий по плану: ${totals.planned}, проведено: ${totals.held}, без отметки тренера: ${totals.unmarked}${report.substitutionsKnown ? `, замен: ${totals.substitutions}` : ''}${totals.cancelled ? `, отменено: ${totals.cancelled}` : ''}`, `Посещаемость: ${showPercent(totals.percent)}${totals.guests ? ` (гости: ${totals.guests} — не входят)` : ''}`];
+  for (const group of selected) {
     lines.push('', `${group.hallName ? `${group.hallName} · ` : ''}${group.groupName}`);
-    if (group.coachNames.length) lines.push(`Тренеры: ${group.coachNames.join(', ')}`);
+    if (includeNames && group.coachNames.length) lines.push(`Тренеры: ${group.coachNames.join(', ')}`);
     lines.push(`По плану ${group.planned}, проведено ${group.held}, без отметки ${group.unmarked}${report.substitutionsKnown ? `, замен ${group.substitutions}` : ''}${group.cancelled ? `, отменено ${group.cancelled}` : ''}. Посещаемость ${showPercent(group.percent)}${group.guests ? `, гости: ${group.guests}` : ''}`);
+    if (!includeNames) continue;
     for (const athlete of group.athletes) {
-      lines.push(`  ${athlete.name}: ${athlete.attended} из ${athlete.expected} (${showPercent(athlete.percent)}), не был: ${athlete.absent}, без отметки: ${athlete.unmarked}${athlete.guestVisits ? `, гостем в других группах: ${athlete.guestVisits}` : ''}`);
+      lines.push(`  ${athlete.name}: ${athlete.attended} из ${athlete.expected} (${showPercent(athlete.percent)}), не был: ${athlete.absent}, без отметки: ${athlete.unmarked}${athlete.guestVisits && options.groupId === undefined ? `, гостем в других группах: ${athlete.guestVisits}` : ''}`);
       for (const visit of athlete.visits) lines.push(`    ${reportLessonWhen(visit.startsAt)} — ${visit.status === 'present' ? 'был' : visit.status === 'absent' ? 'не был' : 'нет отметки'}`);
     }
     for (const lesson of group.lessons.filter(line => line.cancelled)) lines.push(`  ${reportLessonWhen(lesson.startsAt)} — ${lesson.cancelledLabel.toLocaleLowerCase('ru')}${lesson.cancelReason ? ': ' + lesson.cancelReason : ''}`);
@@ -225,7 +230,7 @@ export function reportText(report: MonthReport): string {
       if (lesson.unmarkedNames.length) lines.push(`    Нет отметки: ${lesson.unmarkedNames.join(', ')}`);
     }
   }
-  if (report.coaches.length) {
+  if (includeNames && options.groupId === undefined && report.coaches.length) {
     lines.push('', 'Тренеры');
     for (const coach of report.coaches) lines.push(`${coach.name}: провёл ${coach.conducted}${report.substitutionsKnown ? `, из них замен ${coach.substitutions}` : ''}; в своих группах по плану ${coach.planned}, без отметки ${coach.unmarked}`);
   }

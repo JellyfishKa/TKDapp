@@ -6,14 +6,20 @@ import { featureOn } from '../license';
 import { plural } from '../orgRules';
 import { useNavigation } from '../navigation';
 import type { AppData } from '../sync';
-import { asText, entityName, sameId } from '../types';
+import { asText, Entity, entityName, sameId } from '../types';
 import { WebsitePayments } from '../WebsitePaymentsPanel';
+import { formatReceiptAmount, receiptAmount, reviewReceipts } from '../websitePayments';
 import { Button, Chips, chargeAmountText, chargeDiscount, chargeLabel, date, Empty, id, kopecksToInput, makeStyles, moneyKopecks, radius, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
 import { MonthlyPaymentsPanel } from './MonthlyPaymentsPanel';
 import type { AddCommand, OpenForm } from './shared';
 
 type Segment = 'monthly' | 'bills' | 'equipment' | 'site';
 const settleableKinds = ['event', 'camp', 'travel', 'lodging', 'monthly_subscription', 'annual_membership', 'single_group_lesson', 'individual_lesson'];
+
+function receiptValue(row: Entity): string {
+  const amount = receiptAmount(row);
+  return amount === null ? 'сумма неизвестна' : formatReceiptAmount(amount);
+}
 
 /** «Оплаты»: outstanding bills, accepting cash/transfer for event bills, creating event bills, website payments. */
 export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppData; add?: AddCommand; openForm: OpenForm; onChanged: () => Promise<void> }) {
@@ -31,6 +37,7 @@ export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppDa
   const toCheck = charges.filter(c => c.reconciliationRequired).length;
   // 0.8.5: one long feed became four segments; «Абонементы» is what staff open the tab for most often.
   const [segment, setSegment] = useState<Segment>('monthly');
+  const [reviewId, setReviewId] = useState('');
   const online = featureOn(data.license, 'onlinePayments');
   const segments: Array<{ value: Segment; label: string; testID: string }> = [
     { value: 'monthly', label: 'Абонементы', testID: 'payments-segment-monthly' }, { value: 'bills', label: 'Счета', testID: 'payments-segment-bills' },
@@ -44,10 +51,10 @@ export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppDa
     <View style={s.summary}>
       <Text style={s.summaryLabel}>Осталось получить</Text>
       <Text style={s.summaryAmount}>{moneyKopecks(outstanding)}</Text>
-      <Text style={s.summaryHint}>{toCheck ? `Без ${toCheck} ${plural(toCheck, ['старого платежа, который', 'старых платежей, которые', 'старых платежей, которые'])} нужно сверить вручную.` : 'Сумма по всем неоплаченным счетам.'}</Text>
+      <Text style={s.summaryHint}>{toCheck ? `В сумму не вошли счета для сверки: ${toCheck} ${plural(toCheck, ['счёт', 'счёта', 'счетов'])}.` : 'Сумма по всем неоплаченным счетам.'}</Text>
     </View>
 
-    <Chips items={segments} value={shown} onChange={setSegment} />
+    <Chips items={segments} value={shown} onChange={setSegment} wrap />
 
     {shown === 'monthly' ? <MonthlyPaymentsPanel collections={collections} /> : null}
 
@@ -64,14 +71,34 @@ export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppDa
       {charges.length ? charges.map(c => {
         const athlete = athletes.find(a => sameId(a.id, c.athleteId));
         const due = Math.max(0, Number(c.amountKopecks || 0) - Number(c.paidKopecks || 0));
-        const settleable = due > 0 && settleableKinds.includes(asText(c.kind));
-        return <Row key={id(c)}
+        const settleable = c.status === 'open' && due > 0 && settleableKinds.includes(asText(c.kind)) && Number.isSafeInteger(Number(c.id)) && Number(c.id) > 0;
+        const flagged = c.reconciliationRequired === true;
+        const expanded = flagged && reviewId === id(c);
+        const recordPayment = () => openForm('settlement', { settlementCharge: id(c), settlementAmount: flagged ? '' : kopecksToInput(due) });
+        const settlements = expanded ? (collections.settlements || []).filter(row => sameId(row.chargeId, c.id)) : [];
+        const receipts = expanded ? (collections.paymentReceipts || []).filter(row => sameId(row.chargeId, c.id)) : [];
+        const candidates = expanded ? reviewReceipts(collections.paymentReceipts || []).filter(row => c.athleteId != null && sameId(row.athleteId, c.athleteId) && row.chargeId == null && !row.periodStart) : [];
+        return <View key={id(c)}><Row
           title={chargeLabel(c)}
           subtitle={[athlete ? entityName(athlete) : '', chargeDiscount(c) ? chargeAmountText(c) : '', c.dueAt ? `оплатить до ${date(c.dueAt)}` : '', c.reconciliationRequired ? 'старый платёж, нужно сверить' : ''].filter(Boolean).join(', ')}
-          right={c.reconciliationRequired ? 'Сверить' : due === 0 ? 'Оплачено' : moneyKopecks(due)}
-          rightIsAction={settleable}
-          accessibilityHint={settleable ? 'Открывает приём оплаты' : undefined}
-          onPress={settleable ? () => openForm('settlement', { settlementCharge: id(c), settlementAmount: kopecksToInput(due) }) : undefined} />;
+          right={flagged ? (expanded ? 'Свернуть' : 'Сверить') : due === 0 ? 'Оплачено' : moneyKopecks(due)}
+          rightIsAction={flagged || settleable} expanded={flagged ? expanded : undefined}
+          accessibilityHint={flagged ? 'Показать или скрыть сведения для сверки счёта' : settleable ? 'Открывает приём оплаты' : undefined}
+          onPress={flagged ? () => setReviewId(expanded ? '' : id(c)) : settleable ? recordPayment : undefined} />
+          {expanded ? <View style={s.review}>
+            <Text accessibilityRole="header" style={s.reviewHeading}>Сверка счёта</Text>
+            <Text style={s.summaryHint}>У спортсмена есть оплата с сайта без указанного счёта и периода. Проверьте квитанцию перед приёмом денег.</Text>
+            <Text style={s.totalsLine}>Начислено {moneyKopecks(c.amountKopecks)} · учтено по счёту {moneyKopecks(c.paidKopecks)}</Text>
+            <Text style={s.reviewHeading}>Записи по этому счёту</Text>
+            {settlements.map(row => <Text key={id(row)} style={s.summaryHint}>{[date(row.createdAt), moneyKopecks(row.amountKopecks), row.method === 'cash' ? 'наличные' : row.method === 'transfer' ? 'перевод' : '', row.voided ? 'отменено' : '', row.pendingSync ? 'ждёт отправки' : ''].filter(Boolean).join(' · ')}</Text>)}
+            {receipts.map(row => <Text key={id(row)} style={s.summaryHint}>{[date(row.paidAt), receiptValue(row), 'оплата с сайта'].filter(Boolean).join(' · ')}</Text>)}
+            {!settlements.length && !receipts.length ? <Text style={s.summaryHint}>В приложении нет отдельных записей по этому счёту.</Text> : null}
+            <Text style={s.reviewHeading}>Платежи без счёта и периода</Text>
+            {candidates.length ? candidates.map(row => <Text key={id(row)} style={s.summaryHint}>{date(row.paidAt) || 'Дата неизвестна'} · {receiptValue(row)}</Text>)
+              : <Text style={s.summaryHint}>Подробности платежа в загруженных данных отсутствуют.</Text>}
+            {settleable ? <Button title="Записать новый платёж" kind="outline" accessibilityHint="Открывает форму для суммы, которую вы сейчас приняли" onPress={recordPayment} /> : null}
+          </View> : null}
+        </View>;
       }) : <Empty title="Счетов пока нет" detail="Счета появятся здесь после обновления данных. Счёт за турнир или сборы можно выставить ниже." />}
     </Section>
 
@@ -87,6 +114,8 @@ const useStyles = makeStyles(({ colors }) => ({
   summaryAmount: { color: colors.ink, fontSize: 34, fontWeight: '800', marginTop: 4, fontVariant: ['tabular-nums'] },
   summaryHint: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: 4 },
   block: { marginTop: space.l },
+  review: { padding: space.m, borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, backgroundColor: colors.card },
+  reviewHeading: { color: colors.ink, fontSize: type.body, fontWeight: '700', marginTop: space.s },
   totals: { marginTop: space.s },
   totalsLine: { color: colors.ink, fontSize: type.body, lineHeight: 23, fontVariant: ['tabular-nums'] },
 }));

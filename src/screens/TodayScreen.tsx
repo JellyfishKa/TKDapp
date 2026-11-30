@@ -32,12 +32,25 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
   const editor = data.staff.role !== 'coach';
   const hasGroups = live(data.collections.groups).length > 0;
   const heroIndex = today.findIndex(c => c.state !== 'past' && !c.cancelled);
+  const hero = today[heroIndex];
+  const orderedToday = hero ? [hero, ...today.filter(card => card !== hero)] : today;
   const unassigned = editor ? unassignedCount(data.collections) : 0;
 
   return <View>
     <Text style={s.hello}>{greeting(now)}!</Text>
     <Text style={s.who}>{data.staff.fullName}</Text>
     <Text style={s.meta}>{roleLabel(data.staff.role)}. Сегодня {longDay(now)}.</Text>
+
+    <Section title="Занятия сегодня" count={today.length || undefined} hint={today.length ? 'Нажмите «Отметить посещение», чтобы отметить, кто пришёл.' : undefined}>
+      {!hasGroups ? <Empty title="У вас пока нет групп" detail="Руководитель клуба назначит вам группы. После этого потяните экран вниз, чтобы обновить данные." />
+        : today.length ? orderedToday.map((card) => <LessonTile key={String(card.lesson.id)} card={card} hero={card === hero} now={now} onPress={() => onMarkAttendance(card)} />)
+          : <Empty title="Сегодня занятий нет" detail="Занятия появляются из расписания группы. Вы можете добавить занятие вручную на экране «Все занятия и группы»." action="Все занятия и группы" onAction={onOpenAttendance} />}
+      {upcoming.length ? <>
+        <Text style={s.subhead}>Ближайшие занятия</Text>
+        {upcoming.map(card => <LessonTile key={String(card.lesson.id)} card={card} hero={false} now={now} showDay onPress={() => onMarkAttendance(card)} />)}
+      </> : null}
+      {hasGroups && today.length ? <Button title="Все занятия и группы" kind="quiet" icon="list" onPress={onOpenAttendance} /> : null}
+    </Section>
 
     {unfinished.length ? <Section title="Требует отметок" count={unfinished.length}>
       {unfinished.slice(0, 3).map(target => {
@@ -50,17 +63,6 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
       })}
       {unfinished.length > 3 ? <Button title="Открыть все занятия" kind="quiet" onPress={onOpenAttendance} /> : null}
     </Section> : null}
-
-    <Section title="Занятия сегодня" count={today.length || undefined} hint={today.length ? 'Нажмите «Отметить посещение», чтобы отметить, кто пришёл.' : undefined}>
-      {!hasGroups ? <Empty title="У вас пока нет групп" detail="Руководитель клуба назначит вам группы. После этого потяните экран вниз, чтобы обновить данные." />
-        : today.length ? today.map((card, index) => <LessonTile key={String(card.lesson.id)} card={card} hero={index === heroIndex} now={now} onPress={() => onMarkAttendance(card)} />)
-          : <Empty title="Сегодня занятий нет" detail="Занятия появляются из расписания группы. Вы можете добавить занятие вручную на экране «Все занятия и группы»." action="Все занятия и группы" onAction={onOpenAttendance} />}
-      {upcoming.length ? <>
-        <Text style={s.subhead}>Ближайшие занятия</Text>
-        {upcoming.map(card => <LessonTile key={String(card.lesson.id)} card={card} hero={false} now={now} showDay onPress={() => onMarkAttendance(card)} />)}
-      </> : null}
-      {hasGroups && today.length ? <Button title="Все занятия и группы" kind="quiet" icon="list" onPress={onOpenAttendance} /> : null}
-    </Section>
 
     <Section title="Требует внимания">
       <View style={s.tiles}>
@@ -97,7 +99,7 @@ function LessonTile({ card, hero, now, showDay, onPress }: { card: LessonCard; h
   const title = card.group ? entityName(card.group) : 'Группа';
   const individual = !!card.lesson.athleteId;
   const status = showDay ? `${longDay(card.start).split(',')[0]}, ${date(card.start)}` : startsIn(card, now);
-  const progress = card.cancelled ? cancelledText(card.lesson) : card.total ? `Отмечены ${card.marked} из ${card.total}` : 'В группе нет спортсменов';
+  const progress = card.cancelled ? cancelledText(card.lesson) : card.total ? `Заполнено ${card.filled} из ${card.total} · Были: ${card.present}` : 'В группе нет спортсменов';
   // 0.7.0: a cancelled lesson stays in the list, muted, with its reason; it opens the lesson to restore it.
   return <View style={[s.tile, hero ? { backgroundColor: accent, borderColor: accent } : null, card.state === 'past' && !hero ? s.pastTile : null, card.cancelled ? s.cancelledTile : null]}>
     {hero ? <View style={[s.beltTip, { backgroundColor: secondary }]} /> : null}

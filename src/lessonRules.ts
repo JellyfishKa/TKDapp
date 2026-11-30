@@ -54,7 +54,7 @@ export type LessonTally = { lesson: Entity; start: number; individual: boolean; 
 
 const isIndividual = (lesson: Entity) => lesson.kind === 'individual' || (lesson.athleteId != null && lesson.athleteId !== '');
 
-function groupMembersAt(collections: Collections): (groupId: string, at: number) => Set<string> {
+export function groupMembersAt(collections: Collections): (groupId: string, at: number) => Set<string> {
   const athletes = new Map((collections.athletes || []).map(athlete => [asText(athlete.id), athlete]));
   // Periods per group → athlete, and current active members per group.
   const periods = new Map<string, Map<string, Array<{ start: number | null; end: number | null }>>>();
@@ -96,14 +96,14 @@ function groupMembersAt(collections: Collections): (groupId: string, at: number)
 }
 
 /** Expected members at the lesson's date, including persisted non-guest attendance marks. */
-export function expectedLessonAthleteIds(collections: Collections, lesson: Entity): Set<string> {
+export function expectedLessonAthleteIds(collections: Collections, lesson: Entity, membersAt = groupMembersAt(collections), marks: Iterable<Entity> = collections.attendance || []): Set<string> {
   const at = Date.parse(asText(lesson.startsAt));
   if (!Number.isFinite(at)) return new Set();
-  const expected = groupMembersAt(collections)(asText(lesson.groupId), at);
+  const expected = membersAt(asText(lesson.groupId), at);
   if (isIndividual(lesson)) {
     expected.clear(); expected.add(asText(lesson.athleteId));
   }
-  for (const mark of collections.attendance || []) {
+  for (const mark of marks) {
     if (!isGuestMark(mark) && asText(mark.lessonId) === asText(lesson.id)) expected.add(asText(mark.athleteId));
   }
   return expected;

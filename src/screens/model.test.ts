@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { canRetryConflict, commandLabel, conflictSubject, entryStatusLabel, greeting, homeLessons, myGroups, roleLabel, selectAttendance, unfinishedLessons, unassignedCount, type LessonCard, type LessonState } from './model';
 import { asText, sameId, type Collections, type Command, type Entity, type Staff } from '../types';
 import { pendingAttendanceFor } from '../offlineQueue';
-import { activeRoster, lessonRoster } from '../training';
 import { expectedLessonAthleteIds, isCancelled } from '../lessonRules';
 
 const coach: Staff = { id: 5, fullName: 'Петров Пётр', role: 'coach', groupIds: [1] };
@@ -26,13 +25,13 @@ describe('home screen model', () => {
     const { today, upcoming } = homeLessons(base, coach, [], undefined, new Date(2026, 9, 19, 18, 30));
     expect(today.map(c => c.lesson.id)).toEqual([101, 100]);
     expect(today.map(c => c.state)).toEqual(['past', 'now']);
-    expect(today[1]).toMatchObject({ marked: 1, total: 2, place: { name: 'Зал на Ленина' } });
+    expect(today[1]).toMatchObject({ present: 1, filled: 1, total: 2, place: { name: 'Зал на Ленина' } });
     expect(upcoming).toEqual([]);
   });
   it('counts pending (offline) attendance marks', () => {
     const outbox = [{ id: 'c', type: 'attendance.upsert', payload: { lessonId: 100, athleteId: 8, present: true } }];
     const { today } = homeLessons(base, coach, outbox, undefined, new Date(2026, 9, 19, 17, 0));
-    expect(today.find(c => c.lesson.id === 100)).toMatchObject({ marked: 2, state: 'soon' });
+    expect(today.find(c => c.lesson.id === 100)).toMatchObject({ present: 2, filled: 2, state: 'soon' });
   });
   it('offers upcoming lessons once today is over', () => {
     const { today, upcoming } = homeLessons(base, coach, [], undefined, new Date(2026, 9, 19, 21, 0));
@@ -50,15 +49,15 @@ describe('home screen model', () => {
   });
 });
 
-/** The pre-0.8.2 homeLessons (roster for every lesson ever, linear scans), with cancelled lessons left out of «upcoming». */
+/** Reference implementation using a full scan per lesson. */
 function referenceHomeLessons(collections: Collections, staff: Staff, outbox: Command[], idMappings: Record<string, string> | undefined, now: Date, upcomingDays = 14, upcomingLimit = 3) {
   const groups = myGroups(collections, staff);
   const groupIds = new Set(groups.map(g => asText(g.id)));
-  const athletes = collections.athletes || []; const memberships = collections.memberships || []; const attendance = collections.attendance || []; const points = collections.points || [];
+  const athletes = collections.athletes || []; const attendance = collections.attendance || []; const points = collections.points || [];
   const pendingAttendance = outbox.filter(c => c.type === 'attendance.upsert');
-  const isPresent = (lessonId: unknown, athleteId: unknown) => {
+  const markFor = (lessonId: unknown, athleteId: unknown) => {
     const pending = pendingAttendanceFor(pendingAttendance, lessonId, athleteId, local => idMappings?.[local] || null);
-    return pending !== null ? pending : attendance.find(a => sameId(a.athleteId, athleteId) && sameId(a.lessonId, lessonId))?.present === true;
+    return pending !== null ? pending : attendance.find(a => sameId(a.athleteId, athleteId) && sameId(a.lessonId, lessonId))?.present;
   };
   const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   const horizon = new Date(now); horizon.setHours(0, 0, 0, 0); horizon.setDate(horizon.getDate() + upcomingDays + 1);
@@ -69,11 +68,11 @@ function referenceHomeLessons(collections: Collections, staff: Staff, outbox: Co
     const parsedEnd = new Date(asText(lesson.endsAt));
     const end = Number.isNaN(parsedEnd.getTime()) || parsedEnd <= start ? new Date(start.getTime() + 90 * 60 * 1000) : parsedEnd;
     const group = groups.find(g => sameId(g.id, lesson.groupId));
-    const members = athletes.filter(a => memberships.some(m => sameId(m.athleteId, a.id) && sameId(m.groupId, lesson.groupId) && m.active !== false));
-    const present = (a: Entity) => isPresent(lesson.id, a.id);
-    const roster = lessonRoster(lesson, athletes, activeRoster(members, present));
+    const expected = expectedLessonAthleteIds(collections, lesson);
+    const roster = athletes.filter(a => expected.has(asText(a.id)));
+    const values = roster.map(a => markFor(lesson.id, a.id));
     const state: LessonState = end < now ? 'past' : start <= now ? 'now' : 'soon';
-    const card: LessonCard = { lesson, group, place: points.find(p => sameId(p.id, group?.pointId)), start, end, state, marked: roster.filter(present).length, total: roster.length, conducted: lesson.conducted === true || lesson.conductedBy != null, cancelled: isCancelled(lesson) };
+    const card: LessonCard = { lesson, group, place: points.find(p => sameId(p.id, group?.pointId)), start, end, state, present: values.filter(value => value === true).length, filled: values.filter(value => typeof value === 'boolean').length, total: roster.length, conducted: lesson.conducted === true || lesson.conductedBy != null, cancelled: isCancelled(lesson) };
     return [card];
   }).sort((a, b) => a.start.getTime() - b.start.getTime());
   const today = cards.filter(c => sameDay(c.start, now));
@@ -121,13 +120,13 @@ describe('home lessons (0.8.2 performance rewrite)', () => {
   const admin: Staff = { ...coach, role: 'federation_admin', groupIds: [] };
   const twoGroups: Staff = { ...coach, groupIds: [1, 2] };
 
-  it('returns the same cards as the old full scan for every staff and time of day', () => {
+  it('returns the same cards as the full scan for every staff and time of day', () => {
     for (const staff of [coach, twoGroups, admin]) {
       for (const now of [new Date(2026, 9, 19, 8), new Date(2026, 9, 19, 18, 30), new Date(2026, 9, 19, 21), new Date(2026, 9, 19, 22), new Date(2026, 9, 20, 23, 59), new Date(2026, 9, 24, 12), new Date(2026, 11, 31, 12)]) {
         for (const ids of [undefined, mappings]) expect(homeLessons(rich, staff, outbox, ids, now)).toEqual(referenceHomeLessons(rich, staff, outbox, ids, now));
       }
     }
-    expect(homeLessons(rich, coach, outbox, mappings, new Date(2026, 9, 19, 18, 30)).today.find(c => c.lesson.id === 100)).toMatchObject({ marked: 3, total: 3 });
+    expect(homeLessons(rich, coach, outbox, mappings, new Date(2026, 9, 19, 18, 30)).today.find(c => c.lesson.id === 100)).toMatchObject({ present: 3, filled: 3, total: 3 });
   });
   it('keeps a cancelled lesson in «today» but never offers it as upcoming', () => {
     const { today, upcoming } = homeLessons(rich, coach, [], undefined, new Date(2026, 9, 19, 22));
@@ -199,7 +198,22 @@ describe('attendance selection', () => {
     expect(view.groupRoster.map(a => a.id)).toEqual([7]);
     const marked = selectAttendance({ ...c, attendance: [{ id: 'b', lessonId: 101, athleteId: 8, present: true }] }, [], undefined, '1', '101', new Date(2026, 9, 19, 18, 30));
     expect(marked.roster.map(a => a.id)).toEqual([7, 8]);
-    expect(homeLessons(c, coach, [], undefined, new Date(2026, 9, 19, 18, 30)).today.find(card => card.lesson.id === 100)).toMatchObject({ marked: 1, total: 1 });
+    expect(homeLessons(c, coach, [], undefined, new Date(2026, 9, 19, 18, 30)).today.find(card => card.lesson.id === 100)).toMatchObject({ present: 1, filled: 1, total: 1 });
+  });
+  it('counts historical, absent and offline marks alike on Today and in the journal, excluding guests', () => {
+    const now = new Date(2026, 9, 19, 18, 30);
+    const data: Collections = { ...base,
+      membershipPeriods: [{ id: 'old', groupId: 1, athleteId: 9, startsAt: at(1, 0, 2), endsAt: at(22) },
+        { id: 'future', groupId: 1, athleteId: 8, startsAt: at(8, 0, 20) }],
+      attendance: [{ id: 1, lessonId: 100, athleteId: 9, present: false }, { id: 2, lessonId: 100, athleteId: 8, present: true, guest: true }],
+    };
+    const pending = [{ id: 'absent', type: 'attendance.upsert', payload: { lessonId: 'local:x', athleteId: 7, present: false } }];
+    const mappings = { 'local:x': '100' };
+    const journal = selectAttendance(data, pending, mappings, '1', '100', now);
+    expect(journal.roster.map(a => a.id)).toEqual([7, 9]);
+    expect(journal.roster.filter(journal.filledFor)).toHaveLength(2);
+    expect(journal.roster.filter(journal.presentFor)).toHaveLength(0);
+    expect(homeLessons(data, coach, pending, mappings, now).today.find(card => card.lesson.id === 100)).toMatchObject({ total: 2, filled: 2, present: 0 });
   });
   it('uses the chosen lesson and pending marks', () => {
     const outbox = [{ id: 'c', type: 'attendance.upsert', payload: { lessonId: 100, athleteId: 7, present: false } }];

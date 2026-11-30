@@ -43,6 +43,17 @@ describe('outbox rows', () => {
 });
 
 describe('conflict rows', () => {
+  it('rolls back a failed retry and queues only one of two concurrent decisions', async () => {
+    const local = await startApp();
+    await local.addConflict(conflict('c'));
+    await local.enqueue(command('already-queued'));
+    await expect(local.requeueConflict('c', command('already-queued'))).rejects.toThrow(/UNIQUE/);
+    expect(await local.readConflicts()).toEqual([conflict('c')]);
+    await Promise.all(['first', 'second'].map(id => local.requeueConflict('c', command(id))));
+    expect(await local.readConflicts()).toEqual([]);
+    expect((await local.readOutbox()).map(row => row.id)).toEqual(['already-queued', 'first']);
+  });
+
   it('reads conflicts back, replaces one with the same id and removes one by id', async () => {
     const local = await startApp();
     expect(await local.readConflicts()).toEqual([]);

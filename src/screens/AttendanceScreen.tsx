@@ -55,7 +55,8 @@ function useScrollToSelected(selected: string, scope: string) {
   const done = useRef<string | null>(null);
   const target = `${scope}|${selected}`;
   const tryScroll = useCallback(() => {
-    if (!selected || done.current === target) return;
+    if (!selected) { done.current = null; return; }
+    if (done.current === target) return;
     const x = positions.current.get(selected);
     if (x === undefined) return;
     done.current = target;
@@ -76,7 +77,7 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
   const s = useStyles();
   const { accent, colors } = useUiTheme();
   const groups = live(data.collections.groups);
-  const { selectedGroupEntity, visibleLessons, activeLesson: selectedLesson, roster, presentFor, attendanceVersionFor, guests } = view;
+  const { selectedGroupEntity, visibleLessons, activeLesson: selectedLesson, roster, presentFor, filledFor, attendanceVersionFor, guests } = view;
   const monthOf = (value: unknown) => { const day = new Date(String(value)); return Number.isNaN(day.getTime()) ? '' : localDateKey(day).slice(0, 7); };
   const [month, setMonth] = useState(() => monthOf(selectedLesson?.startsAt) || localDateKey(new Date()).slice(0, 7));
   const [onlyUnfinished, setOnlyUnfinished] = useState(false);
@@ -89,12 +90,17 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
   const historyIso = dateInputToIso(historyDay);
   const historyValid = !!historyIso && historyIso <= localDateKey(new Date());
   const [guestPicker, setGuestPicker] = useState(false);
+  const [panel, setPanel] = useState<'picker' | 'manage' | null>(null);
+  const showPicker = !activeLesson || panel === 'picker';
+  const summary = activeLesson && selectedGroupEntity
+    ? [entityName(selectedGroupEntity), date(activeLesson.startsAt), time(activeLesson.startsAt), isCancelled(activeLesson) ? cancelledLessonLabel(activeLesson) : ''].filter(Boolean).join(' · ')
+    : 'Выберите группу и занятие.';
   const presentCount = roster.filter(presentFor).length;
-  const filledCount = roster.filter(athlete => !!attendanceVersionFor(athlete)).length;
+  const filledCount = roster.filter(filledFor).length;
   const groupId = selectedGroupEntity ? id(selectedGroupEntity) : '';
   const lessonId = activeLesson ? id(activeLesson) : '';
-  const groupRow = useScrollToSelected(groupId, 'open');
-  const lessonRow = useScrollToSelected(lessonId, groupId);
+  const groupRow = useScrollToSelected(showPicker ? groupId : '', 'open');
+  const lessonRow = useScrollToSelected(showPicker ? lessonId : '', groupId);
   useEffect(() => { if (selectedLesson) setMonth(monthOf(selectedLesson.startsAt)); }, [selectedLesson?.id]);
   function chooseMonth(delta: number) {
     const [year, number] = month.split('-').map(Number);
@@ -131,59 +137,65 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
 
   return <View style={s.screen}>
     <View style={s.header}>
-      <ScreenHeader title="Посещение" purpose="Выберите группу и занятие, затем нажимайте на имена тех, кто пришёл." onBack={onBack} />
+      <ScreenHeader title="Посещение" purpose={summary} onBack={onBack} />
     </View>
     <ScrollView style={{ flex: 1 }} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
       {groups.length === 0 ? <Empty title="У вас пока нет групп" detail="Руководитель клуба назначит вам группы. После этого обновите данные: потяните вниз экран «Сегодня»." /> : <>
-        <Text style={s.chipsLabel}>Группа</Text>
-        <ScrollView ref={groupRow.ref} horizontal showsHorizontalScrollIndicator={false} style={s.row} contentContainerStyle={s.rowContent}>
-          {groups.map(g => {
-            const value = id(g); const chosen = value === groupId;
-            return <Pressable key={value} onLayout={groupRow.onItemLayout(value)} accessibilityRole="radio" accessibilityState={{ checked: chosen }}
-              onPress={() => { groupRow.skipNext(value); onSelectGroup(value); onSelectLesson(''); }}
-              style={[s.groupChip, chosen && { backgroundColor: accent, borderColor: accent }]}>
-              <Text style={[s.groupChipText, chosen && { color: foregroundOn(accent) }]}>{entityName(g)}</Text>
-            </Pressable>;
-          })}
-        </ScrollView>
-        {selectedGroupEntity ? <GroupCoaches groupId={selectedGroupEntity.id} collections={data.collections} /> : null}
-
-        <Section title="Занятие" hint="Выберите месяц и занятие. Прошедшие занятия можно дополнить задним числом.">
-          <Text accessibilityRole="header" style={s.chipsLabel}>{periodLabel(month, true)}</Text>
-          <View style={s.addRow}>
-            <Button title="Предыдущий месяц" kind="quiet" style={{ flex: 1 }} onPress={() => chooseMonth(-1)} />
-            <Button title="Следующий месяц" kind="quiet" style={{ flex: 1 }} onPress={() => chooseMonth(1)} />
-          </View>
-          <Button title={onlyUnfinished ? 'Показать все занятия' : `Нужно уточнить проведение: ${unfinished.length}`} kind="outline" disabled={!onlyUnfinished && !unfinished.length} onPress={toggleReview} />
-          {shownLessons.length ? <ScrollView ref={lessonRow.ref} horizontal showsHorizontalScrollIndicator={false} style={s.row} contentContainerStyle={s.rowContent}>
-            {shownLessons.map(l => {
-              const value = id(l); const chosen = sameId(activeLesson?.id, l.id);
-              return <Pressable key={value} onLayout={lessonRow.onItemLayout(value)} accessibilityRole="radio" accessibilityState={{ checked: chosen }} accessibilityLabel={`${date(l.startsAt)}, ${time(l.startsAt)}, ${l.athleteId ? 'индивидуальное' : 'группа'}${isCancelled(l) ? ', отменено' : ''}`}
-                onPress={() => { lessonRow.skipNext(value); onSelectLesson(value); }} style={[s.lessonChip, chosen && { borderColor: accent, backgroundColor: tint(accent, .1) }, isCancelled(l) && s.cancelledChip]}>
-                <Text style={s.lessonDay}>{date(l.startsAt)}</Text>
-                <Text style={s.lessonTime}>{time(l.startsAt)}</Text>
-                <Text style={[s.lessonKind, isCancelled(l) && { color: colors.danger }]}>{isCancelled(l) ? cancelledLessonLabel(l) : l.athleteId ? 'Индивидуально' : 'Группа'}</Text>
+        {activeLesson ? <View style={s.addRow}>
+          <Button title={showPicker ? 'Скрыть выбор' : 'Сменить занятие'} kind="quiet" style={{ flex: 1 }} onPress={() => setPanel(showPicker ? null : 'picker')} />
+          <Button title={panel === 'manage' ? 'Скрыть действия' : 'Действия с занятием'} kind="quiet" style={{ flex: 1 }} onPress={() => setPanel(panel === 'manage' ? null : 'manage')} />
+        </View> : null}
+        {showPicker ? <>
+          <Text style={s.chipsLabel}>Группа</Text>
+          <ScrollView ref={groupRow.ref} horizontal showsHorizontalScrollIndicator={false} style={s.row} contentContainerStyle={s.rowContent}>
+            {groups.map(g => {
+              const value = id(g); const chosen = value === groupId;
+              return <Pressable key={value} onLayout={groupRow.onItemLayout(value)} accessibilityRole="radio" accessibilityState={{ checked: chosen }}
+                onPress={() => { groupRow.skipNext(value); onSelectGroup(value); onSelectLesson(''); }}
+                style={[s.groupChip, chosen && { backgroundColor: accent, borderColor: accent }]}>
+                <Text style={[s.groupChipText, chosen && { color: foregroundOn(accent) }]}>{entityName(g)}</Text>
               </Pressable>;
             })}
-          </ScrollView> : <Empty title={onlyUnfinished ? 'Все занятия разобраны' : 'В этом месяце занятий пока нет'} detail={onlyUnfinished ? 'Можно вернуться к полному списку.' : 'Добавьте фактическую дату занятия ниже.'} />}
-          <View style={s.addRow}>
-            <Button title="Добавить занятие" kind="outline" icon="plus" onPress={() => openForm('lesson')} style={{ flex: 1 }} />
-            <Button title="Индивидуальное" kind="outline" icon="plus" onPress={() => openForm('individualLesson')} style={{ flex: 1 }} />
-          </View>
-          <Field label="Дата пропущенного занятия" value={historyDay} onChangeText={value => setHistoryDay(maskDateInput(value))} keyboardType="numeric" maxLength={10} placeholder="ДД.ММ.ГГГГ"
-            error={historyDay.trim() && !historyIso ? dateInputError : historyIso && !historyValid ? 'Укажите сегодняшнюю или прошедшую дату.' : undefined} />
-          <Button title="Добавить занятие на эту дату" kind="outline" disabled={!historyValid} onPress={() => openForm('lesson', { lessonDay: historyDay })} />
-        </Section>
+          </ScrollView>
+          {selectedGroupEntity ? <GroupCoaches groupId={selectedGroupEntity.id} collections={data.collections} /> : null}
 
-        {activeLesson ? <LessonEditPanel key={`edit:${id(activeLesson)}`} lesson={activeLesson} attendance={data.collections.attendance || []} collections={data.collections} staff={data.staff} onCommand={add} /> : null}
-        {activeLesson ? <LessonCancelPanel key={`cancel:${id(activeLesson)}`} lesson={activeLesson} attendance={data.collections.attendance || []} onCommand={add} /> : null}
+          <Section title="Занятие" hint="Выберите месяц и занятие. Прошедшие занятия можно дополнить задним числом.">
+            <Text accessibilityRole="header" style={s.chipsLabel}>{periodLabel(month, true)}</Text>
+            <View style={s.addRow}>
+              <Button title="Предыдущий месяц" kind="quiet" style={{ flex: 1 }} onPress={() => chooseMonth(-1)} />
+              <Button title="Следующий месяц" kind="quiet" style={{ flex: 1 }} onPress={() => chooseMonth(1)} />
+            </View>
+            <Button title={onlyUnfinished ? 'Показать все занятия' : `Нужно уточнить проведение: ${unfinished.length}`} kind="outline" disabled={!onlyUnfinished && !unfinished.length} onPress={toggleReview} />
+            {shownLessons.length ? <ScrollView ref={lessonRow.ref} horizontal showsHorizontalScrollIndicator={false} style={s.row} contentContainerStyle={s.rowContent}>
+              {shownLessons.map(l => {
+                const value = id(l); const chosen = sameId(activeLesson?.id, l.id);
+                return <Pressable key={value} onLayout={lessonRow.onItemLayout(value)} accessibilityRole="radio" accessibilityState={{ checked: chosen }} accessibilityLabel={`${date(l.startsAt)}, ${time(l.startsAt)}, ${l.athleteId ? 'индивидуальное' : 'группа'}${isCancelled(l) ? ', отменено' : ''}`}
+                  onPress={() => { lessonRow.skipNext(value); onSelectLesson(value); setPanel(null); }} style={[s.lessonChip, chosen && { borderColor: accent, backgroundColor: tint(accent, .1) }, isCancelled(l) && s.cancelledChip]}>
+                  <Text style={s.lessonDay}>{date(l.startsAt)}</Text>
+                  <Text style={s.lessonTime}>{time(l.startsAt)}</Text>
+                  <Text style={[s.lessonKind, isCancelled(l) && { color: colors.danger }]}>{isCancelled(l) ? cancelledLessonLabel(l) : l.athleteId ? 'Индивидуально' : 'Группа'}</Text>
+                </Pressable>;
+              })}
+            </ScrollView> : <Empty title={onlyUnfinished ? 'Все занятия разобраны' : 'В этом месяце занятий пока нет'} detail={onlyUnfinished ? 'Можно вернуться к полному списку.' : 'Добавьте фактическую дату занятия ниже.'} />}
+            <View style={s.addRow}>
+              <Button title="Добавить занятие" kind="outline" icon="plus" onPress={() => openForm('lesson')} style={{ flex: 1 }} />
+              <Button title="Индивидуальное" kind="outline" icon="plus" onPress={() => openForm('individualLesson')} style={{ flex: 1 }} />
+            </View>
+            <Field label="Дата пропущенного занятия" value={historyDay} onChangeText={value => setHistoryDay(maskDateInput(value))} keyboardType="numeric" maxLength={10} placeholder="ДД.ММ.ГГГГ"
+              error={historyDay.trim() && !historyIso ? dateInputError : historyIso && !historyValid ? 'Укажите сегодняшнюю или прошедшую дату.' : undefined} />
+            <Button title="Добавить занятие на эту дату" kind="outline" disabled={!historyValid} onPress={() => openForm('lesson', { lessonDay: historyDay })} />
+          </Section>
+        </> : null}
+
+        {activeLesson && panel === 'manage' ? <LessonEditPanel key={`edit:${id(activeLesson)}`} lesson={activeLesson} attendance={data.collections.attendance || []} collections={data.collections} staff={data.staff} onCommand={add} /> : null}
+        {activeLesson && (panel === 'manage' || isCancelled(activeLesson)) ? <LessonCancelPanel key={`cancel:${id(activeLesson)}`} lesson={activeLesson} attendance={data.collections.attendance || []} onCommand={add} /> : null}
         {/* 0.7.0: a cancelled lesson takes no trainer mark and no attendance. */}
         {activeLesson && !isCancelled(activeLesson) ? <>
-          <TrainerMark key={id(activeLesson)} lesson={activeLesson} staff={data.staff} accent={accent} onCommand={add} collections={data.collections} loadStaff={loadStaff} />
+          {panel === 'manage' ? <TrainerMark key={id(activeLesson)} lesson={activeLesson} staff={data.staff} accent={accent} onCommand={add} collections={data.collections} loadStaff={loadStaff} /> : null}
           <Section title={activeLesson.athleteId ? 'Спортсмен' : 'Кто пришёл'} hintTestID="attendance-counter" hint={roster.length ? `Заполнено ${filledCount} из ${roster.length}. Были: ${presentCount}. Нажатие на имя меняет «Был» / «Не был».` : undefined}>
             {roster.length ? roster.map(a => {
               const present = presentFor(a);
-              const marked = !!attendanceVersionFor(a);
+              const marked = filledFor(a);
               return <View key={id(a)}><Pressable testID={`attendance-athlete-${id(a)}`} accessibilityRole="checkbox" accessibilityState={{ checked: present }} accessibilityLabel={entityName(a)} onPress={() => tap(a, present)} style={({ pressed }) => [s.person, present && { borderColor: tint(accent, .5), backgroundColor: tint(accent, .07) }, pressed && { opacity: .8 }]}>
                 <View style={[s.check, present && { backgroundColor: accent, borderColor: accent }]}>{present ? <Icon name="check" color={foregroundOn(accent)} size={20} /> : null}</View>
                 <View style={{ flex: 1 }}>

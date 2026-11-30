@@ -135,8 +135,12 @@ export function createSqliteFake(options: { busyMode?: BusyMode } = {}) {
       async runAsync(source: string, ...args: unknown[]): Promise<{ changes: number }> {
         const sql = normalize(source);
         await step(sql);
-        await write(applyWrite(sql, args));
-        return { changes: 1 };
+        let changes = 1;
+        await write(store => {
+          if (sql === 'DELETE FROM conflicts WHERE id = ?' && !store.conflicts.has(String(args[0]))) changes = 0;
+          applyWrite(sql, args)(store);
+        });
+        return { changes };
       },
       async getFirstAsync<T>(source: string, ...args: unknown[]): Promise<T | null> {
         const sql = normalize(source);

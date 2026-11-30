@@ -1,11 +1,11 @@
 // Pure view-model helpers for the screens (no React Native imports, unit-tested).
 import { attendanceKey, canonicalLessonId, pendingAttendanceFor } from '../offlineQueue';
 import { unassignedAthletes } from '../athletes/athleteStats';
-import { activeRoster, lessonRoster } from '../training';
+import { activeRoster } from '../training';
 import { asText, Collections, Command, Conflict, Entity, entityName, Role, sameId, Staff } from '../types';
 import { chargeLabel, dateTime, moneyKopecks, periodLabel } from '../ui/format';
 import { live } from '../archive';
-import { expectedLessonAthleteIds, isCancelled, isConducted } from '../lessonRules';
+import { expectedLessonAthleteIds, groupMembersAt, isCancelled, isConducted } from '../lessonRules';
 import { lessonGuests, type GuestRow } from '../guestVisits';
 
 const id = (e: Entity) => asText(e.id);
@@ -170,6 +170,7 @@ export type Attendance = {
   groupRoster: Entity[];
   roster: Entity[];
   presentFor: (athlete: Entity) => boolean;
+  filledFor: (athlete: Entity) => boolean;
   attendanceVersionFor: (athlete: Entity) => Entity | undefined;
   /** 0.8.0: guests of the active group lesson (not in `roster`, so the «Отмечены X из Y» counter stays the group's). */
   guests: GuestRow[];
@@ -232,23 +233,22 @@ export function selectAttendance(collections: Collections, outbox: Command[], id
   const activeLesson = chosen || defaultLesson(visibleLessons, now);
   const members = athletes.filter(a => !selectedGroupEntity || memberships.some(m => sameId(m.athleteId, a.id) && sameId(m.groupId, selectedGroupEntity.id) && m.active !== false));
   const pendingAttendance = outbox.filter(c => c.type === 'attendance.upsert');
-  const presentFor = (athlete: Entity) => isPresent(attendance, pendingAttendance, idMappings, activeLesson?.id, athlete.id);
   const groupRoster = activeRoster(members);
   const expected = activeLesson ? expectedLessonAthleteIds(collections, activeLesson) : new Set<string>();
   const roster = activeLesson ? athletes.filter(athlete => expected.has(asText(athlete.id))) : [];
   const attendanceVersionFor = (athlete: Entity) => attendance.find(a => sameId(a.athleteId, athlete.id) && sameId(a.lessonId, activeLesson?.id));
+  const markFor = (athlete: Entity) => {
+    const pending = pendingAttendanceFor(pendingAttendance, activeLesson?.id, athlete.id, local => idMappings?.[local] || null);
+    return pending ?? attendanceVersionFor(athlete)?.present;
+  };
+  const presentFor = (athlete: Entity) => markFor(athlete) === true;
+  const filledFor = (athlete: Entity) => typeof markFor(athlete) === 'boolean';
   const guests = activeLesson && !activeLesson.athleteId ? lessonGuests(collections, activeLesson.id) : [];
-  return { selectedGroupEntity, visibleLessons, activeLesson, groupRoster, roster, presentFor, attendanceVersionFor, guests };
-}
-
-function isPresent(attendance: Entity[], pendingAttendance: Command[], idMappings: Record<string, string> | undefined, lessonId: unknown, athleteId: unknown): boolean {
-  const pending = pendingAttendanceFor(pendingAttendance, lessonId, athleteId, local => idMappings?.[local] || null);
-  if (pending !== null) return pending;
-  return attendance.find(a => sameId(a.athleteId, athleteId) && sameId(a.lessonId, lessonId))?.present === true;
+  return { selectedGroupEntity, visibleLessons, activeLesson, groupRoster, roster, presentFor, filledFor, attendanceVersionFor, guests };
 }
 
 export type LessonState = 'now' | 'soon' | 'past';
-export type LessonCard = { lesson: Entity; group?: Entity; place?: Entity; start: Date; end: Date; state: LessonState; marked: number; total: number; conducted: boolean; cancelled: boolean };
+export type LessonCard = { lesson: Entity; group?: Entity; place?: Entity; start: Date; end: Date; state: LessonState; present: number; filled: number; total: number; conducted: boolean; cancelled: boolean };
 
 const DEFAULT_LENGTH_MS = 90 * 60 * 1000;
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -273,14 +273,8 @@ export function homeLessons(collections: Collections, staff: Staff, outbox: Comm
   });
   if (!windowed.length) return { today: [], upcoming: [] };
 
-  const membersOf = new Map<string, Set<string>>();
-  for (const m of collections.memberships || []) {
-    if (m.active === false) continue;
-    const key = asText(m.groupId);
-    const set = membersOf.get(key) || new Set<string>();
-    set.add(asText(m.athleteId));
-    membersOf.set(key, set);
-  }
+  const membersAt = groupMembersAt(collections);
+  const knownAthletes = new Set(athletes.map(id));
   const marks = new Map<string, Map<string, Entity>>(windowed.map(({ lesson }) => [id(lesson), new Map<string, Entity>()]));
   for (const a of collections.attendance || []) {
     const byAthlete = marks.get(asText(a.lessonId));
@@ -289,19 +283,19 @@ export function homeLessons(collections: Collections, staff: Staff, outbox: Comm
   const lookup = (local: string) => idMappings?.[local] || null;
   const pending = new Map<string, boolean>();
   for (const c of outbox) { const key = attendanceKey(c, lookup); if (key !== null) pending.set(key, c.payload.present === true); }
-  const present = (lessonId: unknown, athleteId: unknown) => pending.get(`${canonicalLessonId(lessonId, lookup)}:${athleteId}`) ?? marks.get(asText(lessonId))?.get(asText(athleteId))?.present === true;
-
   const cards = windowed.map(({ lesson, start }) => {
     const parsedEnd = new Date(asText(lesson.endsAt));
     const end = Number.isNaN(parsedEnd.getTime()) || parsedEnd <= start ? new Date(start.getTime() + DEFAULT_LENGTH_MS) : parsedEnd;
     const group = groups.find(g => sameId(g.id, lesson.groupId));
-    const memberIds = membersOf.get(asText(lesson.groupId));
-    const members = memberIds ? athletes.filter(a => memberIds.has(asText(a.id))) : [];
-    const presentHere = (a: Entity) => present(lesson.id, a.id);
-    const roster = lessonRoster(lesson, athletes, activeRoster(members, presentHere));
-    const marked = roster.filter(presentHere).length;
+    const lessonMarks = marks.get(id(lesson))!;
+    const expected = expectedLessonAthleteIds(collections, lesson, membersAt, lessonMarks.values());
+    const roster = [...expected].filter(athleteId => knownAthletes.has(athleteId));
+    const lessonKey = canonicalLessonId(lesson.id, lookup);
+    const values = roster.map(athleteId => pending.get(`${lessonKey}:${athleteId}`) ?? lessonMarks.get(athleteId)?.present);
+    const filled = values.filter(value => typeof value === 'boolean').length;
+    const present = values.filter(value => value === true).length;
     const state: LessonState = end < now ? 'past' : start <= now ? 'now' : 'soon';
-    const card: LessonCard = { lesson, group, place: points.find(p => sameId(p.id, group?.pointId)), start, end, state, marked, total: roster.length, conducted: lesson.conducted === true || lesson.conductedBy != null, cancelled: isCancelled(lesson) };
+    const card: LessonCard = { lesson, group, place: points.find(p => sameId(p.id, group?.pointId)), start, end, state, present, filled, total: roster.length, conducted: isConducted(lesson), cancelled: isCancelled(lesson) };
     return card;
   }).sort((a, b) => a.start.getTime() - b.start.getTime());
 

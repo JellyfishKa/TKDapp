@@ -13,6 +13,7 @@ env:
     file: subflows/dismiss_logbox.yaml
     env:
       WAIT_MS: "1"
+- tapOn: "Действия с занятием"
 - scrollUntilVisible:
     element: "Провёл другой тренер"
     direction: DOWN

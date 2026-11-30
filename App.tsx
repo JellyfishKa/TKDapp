@@ -300,7 +300,7 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
   return <UiThemeProvider theme={theme}><NavigationProvider value={nav}><LicenseContext.Provider value={{ license: data.license || null, outbox: data.outbox }}>
     <View style={[s.app, webColumn, webColumn && windowSize.width > WEB_MAX_WIDTH && s.webColumnFramed]}>
       <ThemeStatusBar />
-      <View style={{ flex: 1 }} importantForAccessibility={nav.current ? 'no-hide-descendants' : 'auto'}>
+      <View style={[{ flex: 1 }, Platform.OS === 'web' && nav.current ? { display: 'none' } : null]} importantForAccessibility={nav.current ? 'no-hide-descendants' : 'auto'}>
         <TopBar federation={data.federation} status={status} insets={insets} onOpenSync={() => nav.navigate({ name: 'sync' })} />
         {syncProblem ? <SyncProblemBanner problem={syncProblem} detail={problemDetail} onToggleDetail={() => sync.setProblemDetail(value => !value)} onRetry={() => void refresh(data)} /> : null}
         {/* Update check: offline or unreachable means «no update», so it never blocks offline work. */}
