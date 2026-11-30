@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { canRetryConflict, commandLabel, conflictSubject, entryStatusLabel, greeting, homeLessons, myGroups, roleLabel, selectAttendance, unassignedCount, type LessonCard, type LessonState } from './model';
+import { canRetryConflict, commandLabel, conflictSubject, entryStatusLabel, greeting, homeLessons, myGroups, roleLabel, selectAttendance, unfinishedLessons, unassignedCount, type LessonCard, type LessonState } from './model';
 import { asText, sameId, type Collections, type Command, type Entity, type Staff } from '../types';
 import { pendingAttendanceFor } from '../offlineQueue';
 import { activeRoster, lessonRoster } from '../training';
-import { isCancelled } from '../lessonRules';
+import { expectedLessonAthleteIds, isCancelled } from '../lessonRules';
 
 const coach: Staff = { id: 5, fullName: 'Петров Пётр', role: 'coach', groupIds: [1] };
 const at = (h: number, m = 0, day = 19) => new Date(2026, 9, day, h, m).toISOString();
@@ -251,5 +251,52 @@ describe('0.8.5: «Требуют решения»', () => {
     expect(canRetryConflict({ id: 'x', command, result: { id: 'x', status: 'conflict' } })).toBe(true);
     expect(canRetryConflict({ id: 'x', command, result: { id: 'x', status: 'rejected', code: 'LICENSE_LIMIT' } })).toBe(true);
     expect(canRetryConflict({ id: 'x', command, result: { id: 'x', status: 'rejected', error: 'Нет доступа' } })).toBe(false);
+  });
+});
+
+
+describe('historical attendance', () => {
+  it('shares fallback eligibility with reminders and preserves membership before inactiveFrom', () => {
+    const c: Collections = { groups: [{ id: 1 }], athletes: [{ id: 1, status: 'inactive' }, { id: 2, status: 'inactive', inactiveFrom: '2026-11-01' }],
+      memberships: [{ id: 1, groupId: 1, athleteId: 1, active: true }, { id: 2, groupId: 1, athleteId: 2, active: true }],
+      lessons: [{ id: 1, groupId: 1, startsAt: at(18) }] };
+    expect(selectAttendance(c, [], undefined, '1', '1').roster.map(a => a.id)).toEqual([2]);
+    expect([...expectedLessonAthleteIds(c, c.lessons![0])]).toEqual(['2']);
+    c.lessons![0].startsAt = '2026-11-01T18:00:00Z';
+    expect(selectAttendance(c, [], undefined, '1', '1').roster).toEqual([]);
+    expect([...expectedLessonAthleteIds(c, c.lessons![0])]).toEqual([]);
+    c.membershipPeriods = [{ id: 'p', groupId: 1, athleteId: 2, startsAt: '2026-01-01', endsAt: null }];
+    expect([...expectedLessonAthleteIds(c, c.lessons![0])]).toEqual([]);
+    c.attendance = [{ id: '1:2', lessonId: 1, athleteId: 2, present: false }];
+    expect([...expectedLessonAthleteIds(c, c.lessons![0])]).toEqual(['2']);
+  });
+  it('keeps an inactive athlete visible on their individual lesson', () => {
+    const c: Collections = { groups: [{ id: 1 }], athletes: [{ id: 1, status: 'inactive' }],
+      lessons: [{ id: 1, groupId: 1, athleteId: 1, kind: 'individual', startsAt: at(18) }] };
+    expect(selectAttendance(c, [], undefined, '1', '1').roster.map(a => a.id)).toEqual([1]);
+  });
+  it('uses membership at the lesson start and keeps previous regular marks editable', () => {
+    const c: Collections = {
+      groups: [{ id: 1 }],
+      athletes: [{ id: 1, status: 'inactive' }, { id: 2 }, { id: 3 }, { id: 4, status: 'inactive' }],
+      memberships: [{ id: 1, groupId: 1, athleteId: 2, active: true }, { id: 2, groupId: 1, athleteId: 3, active: true }],
+      membershipPeriods: [
+        { id: 'old', groupId: 1, athleteId: 1, startsAt: '2026-09-01', endsAt: '2026-10-31' },
+        { id: 'new', groupId: 1, athleteId: 2, startsAt: '2026-11-01', endsAt: null },
+      ],
+      lessons: [{ id: 1, groupId: 1, startsAt: new Date(2026, 9, 19, 18).toISOString() }],
+      attendance: [{ id: '1:4', lessonId: 1, athleteId: 4, present: false }],
+    };
+    expect(selectAttendance(c, [], undefined, '1', '1').roster.map(a => a.id)).toEqual([1, 3, 4]);
+  });
+  it('lists only ended lessons without a confirmed outcome', () => {
+    const lessons = [
+      { id: 1, startsAt: '2026-11-01T10:00:00Z', endsAt: '2026-11-01T11:00:00Z' },
+      { id: 2, startsAt: '2026-11-01T12:00:00Z', endsAt: '2026-11-01T13:00:00Z' },
+      { id: 3, startsAt: '2026-11-01T10:00:00Z', conductedBy: 7 },
+      { id: 4, startsAt: '2026-11-01T10:00:00Z', cancelled: true },
+      { id: 5, startsAt: 'invalid' },
+    ];
+    expect(unfinishedLessons(lessons, new Date('2026-11-01T12:30:00Z')).map(l => l.id)).toEqual([1]);
   });
 });

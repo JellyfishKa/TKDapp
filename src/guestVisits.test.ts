@@ -137,11 +137,13 @@ describe('statistics with guests', () => {
     expect(younger.lessons.map(line => [line.lessonId, line.present, line.expected, line.guests])).toEqual([['100', 1, 2, 0], ['101', 2, 2, 1], ['102', 0, 0, 0]]);
     expect(younger.athletes.map(a => a.athleteId)).toEqual(['1', '2']);
     const older = report.groups.find(g => g.groupId === '9')!;
-    expect(older.athletes).toEqual([{ athleteId: '3', name: 'Гостев Пётр', expected: 2, attended: 1, percent: 50, guestVisits: 1 }]);
+    expect(older.athletes).toEqual([{ athleteId: '3', name: 'Гостев Пётр', expected: 2, attended: 1,
+      absent: 1, unmarked: 0, percent: 50, guestVisits: 1,
+      visits: [{ lessonId: '200', startsAt: at('06'), status: 'absent' }, { lessonId: '201', startsAt: at('13'), status: 'present' }] }]);
     expect(report.totals).toMatchObject({ guests: 1, percent: 67 });
     const text = reportText(report);
     expect(text).toContain('Посещаемость 75%, гости: 1');
-    expect(text).toContain('Гостев Пётр: 1 из 2 (50%), гостем в других группах: 1');
+    expect(text).toContain('Гостев Пётр: 1 из 2 (50%), не был: 1, без отметки: 0, гостем в других группах: 1');
   });
   it('athlete card: the guest visit counts in the athlete\'s own month (made-up lesson), at most 100%', () => {
     expect(attendanceByMonth(base(), 3, now)).toEqual([{ month: '2026-10', held: 2, attended: 1, guest: 1, visits: 2, percent: 100 }]);

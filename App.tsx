@@ -11,6 +11,8 @@ import { submitInvite, validateInvitePassword } from './src/invitePassword';
 import { cleanupReportCache } from './src/reports';
 import { activeServer, launchServer, registerOfflineShell, reloadPage, requestPersistentStorage } from './src/launch';
 import { prepareQrScanner } from './src/qrScanner';
+import { useAttendanceReminders } from './src/notifications/useAttendanceReminders';
+import { clearAttendanceReminders } from './src/notifications/attendanceNotifications';
 import { checkPin, clearAccount, deviceId, forgetSessionWithoutPin, getMeta, openLocal, putMeta, readAppearance, readProfile, saveAppearance, savePin, saveRefreshToken, saveSession, signOutAccount } from './src/local';
 import { configureErrorReporting, installGlobalHandlers } from './src/errorReporting';
 import { ErrorBoundary } from './src/ErrorBoundary';
@@ -126,6 +128,10 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
   const { refresh, syncing, syncProblem, problemDetail, settleSync } = sync;
   // Android back: pop the stack first, then return to «Сегодня», then let Android leave the app.
   const nav = useNavigationStack(() => { if (phase === 'ready' && tab !== 'today') { setTab('today'); return true; } return false; });
+  useAttendanceReminders(data, server, phase, target => {
+    setSelectedGroup(target.groupId); setSelectedLesson(target.lessonId);
+    nav.navigate({ name: 'attendance' });
+  });
   // Error reports name the current screen and scrub the names and contacts found in the data on the phone.
   configureErrorReporting({ collections: () => dataRef.current?.collections, screen: () => nav.current?.name || tab });
 
@@ -183,7 +189,7 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
     await settleSync();
     // The session and the PIN always go. The account's data are deleted only when nothing waits to be sent (web too):
     // unsent changes stay on this device until the same account signs in again and sends them.
-    try { await forgetSessionWithoutPin(); }
+    try { await clearAttendanceReminders().catch(error => console.warn("Clearing attendance reminders failed:", error)); await forgetSessionWithoutPin(); }
     catch (error) { console.warn('Signing out a disabled device failed:', error); }
     const left = await readUnsent().catch(() => []);
     setSavedTheme(federation);
@@ -232,6 +238,7 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
   async function changeFederation() {
     await settleSync();
     const endSession = await endServerSession();
+    await clearAttendanceReminders().catch(error => console.warn("Clearing attendance reminders failed:", error));
     await clearAccount();
     endSession();
     setServer(''); setServerInput(''); setSavedTheme(null);
@@ -243,7 +250,7 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
     const federation = data?.federation || null;
     await settleSync();
     const endSession = await endServerSession();
-    try { await signOutAccount(); endSession(); }
+    try { await signOutAccount(); await clearAttendanceReminders().catch(error => console.warn("Clearing attendance reminders failed:", error)); endSession(); }
     catch (error) { signOutRefused(error, data, setData); return; }
     setSavedTheme(federation);
     leaveToSignIn('login');

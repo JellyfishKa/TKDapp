@@ -5,7 +5,7 @@ import { activeRoster, lessonRoster } from '../training';
 import { asText, Collections, Command, Conflict, Entity, entityName, Role, sameId, Staff } from '../types';
 import { chargeLabel, dateTime, moneyKopecks, periodLabel } from '../ui/format';
 import { live } from '../archive';
-import { isCancelled } from '../lessonRules';
+import { expectedLessonAthleteIds, isCancelled, isConducted } from '../lessonRules';
 import { lessonGuests, type GuestRow } from '../guestVisits';
 
 const id = (e: Entity) => asText(e.id);
@@ -209,7 +209,17 @@ export function orderLessonsForPicker(lessons: Entity[], now = new Date()): Enti
   return [...lessons].sort((a, b) => Number(b === first) - Number(a === first) || distance(a) - distance(b) || asText(b.startsAt).localeCompare(asText(a.startsAt)));
 }
 
-/** Attendance screen state. Athletes marked «не занимается» are left out of group rosters unless already marked present. */
+/** Finished lessons whose outcome still needs the trainer's confirmation. */
+export function unfinishedLessons(lessons: Entity[], now = new Date()): Entity[] {
+  return lessons.filter(lesson => {
+    const start = Date.parse(asText(lesson.startsAt));
+    const end = Date.parse(asText(lesson.endsAt));
+    return Number.isFinite(start) && (Number.isFinite(end) ? end : start + DEFAULT_LENGTH_MS) <= now.getTime()
+      && !isCancelled(lesson) && !isConducted(lesson);
+  }).sort((a, b) => asText(b.startsAt).localeCompare(asText(a.startsAt)));
+}
+
+/** Attendance screen state. Historical lessons use the membership periods at their start. */
 export function selectAttendance(collections: Collections, outbox: Command[], idMappings: Record<string, string> | undefined, selectedGroup: string, selectedLesson: string, now = new Date()): Attendance {
   const groups = live(collections.groups);
   const athletes = collections.athletes || [];
@@ -224,7 +234,8 @@ export function selectAttendance(collections: Collections, outbox: Command[], id
   const pendingAttendance = outbox.filter(c => c.type === 'attendance.upsert');
   const presentFor = (athlete: Entity) => isPresent(attendance, pendingAttendance, idMappings, activeLesson?.id, athlete.id);
   const groupRoster = activeRoster(members);
-  const roster = lessonRoster(activeLesson, athletes, activeRoster(members, presentFor));
+  const expected = activeLesson ? expectedLessonAthleteIds(collections, activeLesson) : new Set<string>();
+  const roster = activeLesson ? athletes.filter(athlete => expected.has(asText(athlete.id))) : [];
   const attendanceVersionFor = (athlete: Entity) => attendance.find(a => sameId(a.athleteId, athlete.id) && sameId(a.lessonId, activeLesson?.id));
   const guests = activeLesson && !activeLesson.athleteId ? lessonGuests(collections, activeLesson.id) : [];
   return { selectedGroupEntity, visibleLessons, activeLesson, groupRoster, roster, presentFor, attendanceVersionFor, guests };

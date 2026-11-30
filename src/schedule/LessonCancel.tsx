@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Text } from 'react-native';
 import type { Entity } from '../types';
 import { Button, Card, Chips, Field, makeStyles, Notice, type } from '../ui';
-import { CANCEL_PRESETS, CancelPreset, cancelBlocker, cancelledText, cancelReason, isCancelled } from './daysOff';
+import { CANCEL_PRESETS, CancelPreset, cancelBlocker, cancelledLessonLabel, cancelledText, cancelReason, isCancelled } from './daysOff';
 
 type Props = {
   lesson: Entity;
@@ -24,6 +24,8 @@ export function LessonCancelPanel({ lesson, attendance, onCommand }: Props) {
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const cancelled = isCancelled(lesson);
+  const past = cancelledLessonLabel(lesson) === 'Не проведено';
+  const action = past ? 'Занятие не проводилось' : 'Отменить занятие';
   const pending = busy || lesson.cancelPending === true;
   const reason = cancelReason(preset, other);
 
@@ -44,15 +46,15 @@ export function LessonCancelPanel({ lesson, attendance, onCommand }: Props) {
   </Card>;
 
   // Conducted lessons and lessons with marks cannot be cancelled (same rule as the server): nothing to offer.
-  if (cancelBlocker(lesson, attendance)) return null;
-  if (!open) return <Button testID="lesson-cancel" title="Отменить занятие" kind="quiet" disabled={pending} onPress={() => setOpen(true)} />;
+  if (cancelBlocker(lesson, attendance)) return past ? <Text style={s.help}>Чтобы отметить занятие непроведённым, сначала проверьте отметку тренера и посещения. Существующие отметки сохраняются.</Text> : null;
+  if (!open) return <Button testID="lesson-cancel" title={action} kind="quiet" disabled={pending} onPress={() => setOpen(true)} />;
   return <Card>
-    <Text accessibilityRole="header" style={s.title}>Отменить занятие</Text>
-    <Text style={s.help}>Отменённое занятие останется в расписании серым, посещение на нём не отмечается. Вернуть его можно в любой момент.</Text>
+    <Text accessibilityRole="header" style={s.title}>{action}</Text>
+    <Text style={s.help}>{past ? 'Сохранится отметка «Не проведено» с причиной. Посещения на этом занятии не учитываются. Занятие можно восстановить.' : 'Отменённое занятие останется в расписании серым, посещение на нём не отмечается. Вернуть его можно в любой момент.'}</Text>
     <Chips label="Причина" value={preset} onChange={setPreset}
       items={CANCEL_PRESETS.map(item => ({ value: item.value, label: item.label, testID: `lesson-cancel-reason-${item.value}` }))} />
     {preset === 'other' ? <Field testID="lesson-cancel-reason-text" label="Опишите причину" value={other} onChangeText={setOther} maxLength={500} placeholder="Например: соревнования в зале" /> : null}
-    <Button testID="lesson-cancel-confirm" title="Отменить занятие" kind="danger" disabled={!reason || pending} onPress={() => void send('lesson.cancel')} />
+    <Button testID="lesson-cancel-confirm" title={action} kind="danger" disabled={!reason || pending} onPress={() => void send('lesson.cancel')} />
     <Button title="Не отменять" kind="quiet" onPress={() => { setOpen(false); setPreset(''); setOther(''); setError(''); }} />
     {error ? <Notice tone="error" title="Не получилось сохранить" detail={error} /> : null}
   </Card>;

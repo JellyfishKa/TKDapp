@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { projectPending } from '../offlineQueue';
 import { lessonTallies } from '../lessonRules';
 import { Collections, Command, Staff } from '../types';
-import { activeDaysOff, cancelBlocker, cancelledText, cancelReason, canEditDayOff, dayOffClubLabel, dayOffCovers, dayOffError, dayOffRange, isCancelled, lessonsToCancel } from './daysOff';
+import { activeDaysOff, cancelBlocker, cancelledLessonLabel, cancelledText, cancelReason, canEditDayOff, dayOffClubLabel, dayOffCovers, dayOffError, dayOffRange, isCancelled, lessonsToCancel } from './daysOff';
 import { buildMonthReport, reportText } from './reports';
 
 const at = (month: number, day: number, hour = 18) => new Date(2026, month - 1, day, hour).toISOString();
@@ -181,7 +181,7 @@ describe('statistics leave cancelled lessons out', () => {
     const report = buildMonthReport(collections, '2026-10', { now });
     const group = report.groups[0];
     expect(group).toMatchObject({ planned: 2, held: 1, unmarked: 1, cancelled: 2, individual: 0, expected: 1, present: 1, percent: 100 });
-    expect(group.lessons.map(line => line.lessonId)).toEqual(['1', '4']);
+    expect(group.lessons.map(line => line.lessonId)).toEqual(['1', '2', '3', '4']);
     expect(report.totals).toMatchObject({ planned: 2, cancelled: 2, unmarked: 1 });
     expect(report.coaches[0]).toMatchObject({ planned: 2, unmarked: 1 });
     expect(reportText(report)).toContain('отменено: 2');
@@ -198,4 +198,13 @@ describe('statistics leave cancelled lessons out', () => {
     const tallies = lessonTallies({ ...collections, attendance: [...collections.attendance!, { id: '2:100', lessonId: 2, athleteId: 100, present: true }] }, now);
     expect(tallies.map(tally => tally.lesson.id)).toEqual([1]);
   });
+});
+
+
+it('labels a past cancelled lesson as not held and retains its reason and actor', () => {
+  const past = { id: 1, startsAt: '2026-11-01T10:00:00Z', endsAt: '2026-11-01T11:00:00Z', cancelReason: 'Болезнь тренера', cancelledByName: 'Тренер' };
+  const now = new Date('2026-11-01T12:00:00Z');
+  expect(cancelledLessonLabel(past, now)).toBe('Не проведено');
+  expect(cancelledText(past, now)).toBe('Не проведено: Болезнь тренера (Тренер)');
+  expect(cancelledLessonLabel({ ...past, endsAt: '2026-11-01T13:00:00Z' }, now)).toBe('Отменено');
 });

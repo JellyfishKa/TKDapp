@@ -69,7 +69,7 @@ describe('athlete card and month report agree', () => {
     expect(group.lessons.find(line => line.lessonId === '141')).toMatchObject({ counted: true, expected: 4, present: 2 });
     expect(group.lessons.find(line => line.lessonId === '121')).toMatchObject({ counted: false, expected: 0, present: 0 });
     // 141: a, b, c (+ e marked absent) → 2 of 4; 161: a, b, c → 0 of 3.
-    expect(group).toMatchObject({ expected: 7, present: 2, percent: 29, held: 1, unmarked: 2 });
+    expect(group).toMatchObject({ expected: 7, present: 2, percent: 29, held: 2, unmarked: 2 });
   });
 
   it('apply pending taps to both at once (an unmark that is not sent yet is not «1 из 1 · 100%»)', () => {
@@ -82,5 +82,16 @@ describe('athlete card and month report agree', () => {
       const card = cardMonth(projected, athleteId); const report = reportRow(projected, athleteId);
       expect([card.held, card.attended]).toEqual([report.expected, report.attended]);
     }
+  });
+});
+
+describe('dated attendance detail', () => {
+  it('distinguishes absence, missing marks and missing trainer confirmation', () => {
+    const group = buildMonthReport(fixture, '2026-10', { now }).groups[0];
+    expect(group.lessons.find(row => row.lessonId === '141')).toMatchObject({ held: true, confirmed: false, absent: 1, unmarked: 1 });
+    expect(group.athletes.find(row => row.athleteId === 'e')).toMatchObject({ absent: 1, unmarked: 0, visits: [{ lessonId: '141', status: 'absent' }] });
+    expect(group.athletes.find(row => row.athleteId === 'c')).toMatchObject({ absent: 0, unmarked: 2 });
+    expect(group.lessons.find(row => row.lessonId === '121')).toMatchObject({ counted: false, expected: 0, unmarked: 3,
+      unmarkedNames: ['Аверин', 'Борисов', 'Волков'] });
   });
 });

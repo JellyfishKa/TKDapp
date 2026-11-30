@@ -54,6 +54,61 @@ export type LessonTally = { lesson: Entity; start: number; individual: boolean; 
 
 const isIndividual = (lesson: Entity) => lesson.kind === 'individual' || (lesson.athleteId != null && lesson.athleteId !== '');
 
+function groupMembersAt(collections: Collections): (groupId: string, at: number) => Set<string> {
+  const athletes = new Map((collections.athletes || []).map(athlete => [asText(athlete.id), athlete]));
+  // Periods per group → athlete, and current active members per group.
+  const periods = new Map<string, Map<string, Array<{ start: number | null; end: number | null }>>>();
+  for (const period of collections.membershipPeriods || []) {
+    const groupId = asText(period.groupId); const athleteId = asText(period.athleteId);
+    if (!groupId || !athleteId) continue;
+    if (!periods.has(groupId)) periods.set(groupId, new Map());
+    const byAthlete = periods.get(groupId)!;
+    if (!byAthlete.has(athleteId)) byAthlete.set(athleteId, []);
+    byAthlete.get(athleteId)!.push({ start: periodBoundary(period.startsAt, false), end: period.endsAt == null || period.endsAt === '' ? null : periodBoundary(period.endsAt, true) });
+  }
+  const activeMembers = new Map<string, Set<string>>();
+  for (const membership of collections.memberships || []) {
+    if (membership.active === false) continue;
+    const groupId = asText(membership.groupId);
+    if (!activeMembers.has(groupId)) activeMembers.set(groupId, new Set());
+    activeMembers.get(groupId)!.add(asText(membership.athleteId));
+  }
+  return (groupId: string, at: number): Set<string> => {
+    const result = new Set<string>();
+    const byAthlete = periods.get(groupId);
+    for (const [athleteId, list] of byAthlete || []) {
+      const athlete = athletes.get(athleteId);
+      const inactiveFrom = periodBoundary(athlete?.inactiveFrom, false);
+      if (athlete?.status === 'inactive' && inactiveFrom !== null && at >= inactiveFrom) continue;
+      if (list.some(p => (p.start === null || p.start <= at) && (p.end === null || at < p.end))) result.add(athleteId);
+    }
+    for (const athleteId of activeMembers.get(groupId) || []) {
+      if (byAthlete?.has(athleteId)) continue;
+      const athlete = athletes.get(athleteId);
+      const inactiveFrom = periodBoundary(athlete?.inactiveFrom, false);
+      // Legacy memberships can remain active after an athlete stops. Use their dated status only in this fallback;
+      // explicit membership history and existing attendance remain authoritative.
+      if (athlete?.status === 'inactive' && (inactiveFrom === null || at >= inactiveFrom)) continue;
+      result.add(athleteId);
+    }
+    return result;
+  };
+}
+
+/** Expected members at the lesson's date, including persisted non-guest attendance marks. */
+export function expectedLessonAthleteIds(collections: Collections, lesson: Entity): Set<string> {
+  const at = Date.parse(asText(lesson.startsAt));
+  if (!Number.isFinite(at)) return new Set();
+  const expected = groupMembersAt(collections)(asText(lesson.groupId), at);
+  if (isIndividual(lesson)) {
+    expected.clear(); expected.add(asText(lesson.athleteId));
+  }
+  for (const mark of collections.attendance || []) {
+    if (!isGuestMark(mark) && asText(mark.lessonId) === asText(lesson.id)) expected.add(asText(mark.athleteId));
+  }
+  return expected;
+}
+
 /**
  * Lessons that took place (`lessonTookPlace`) with the athletes expected at each of them:
  * - group lesson: members of the group at the lesson's start — by the athlete's membership periods in that group
@@ -79,32 +134,7 @@ export function lessonTallies(collections: Collections, now: number | Date = Dat
     if (!marks.has(lessonId)) marks.set(lessonId, new Map());
     marks.get(lessonId)!.set(asText(row.athleteId), row.present === true);
   }
-  // Periods per group → athlete, and current active members per group.
-  const periods = new Map<string, Map<string, Array<{ start: number | null; end: number | null }>>>();
-  for (const period of collections.membershipPeriods || []) {
-    const groupId = asText(period.groupId); const athleteId = asText(period.athleteId);
-    if (!groupId || !athleteId) continue;
-    if (!periods.has(groupId)) periods.set(groupId, new Map());
-    const byAthlete = periods.get(groupId)!;
-    if (!byAthlete.has(athleteId)) byAthlete.set(athleteId, []);
-    byAthlete.get(athleteId)!.push({ start: periodBoundary(period.startsAt, false), end: period.endsAt == null || period.endsAt === '' ? null : periodBoundary(period.endsAt, true) });
-  }
-  const activeMembers = new Map<string, Set<string>>();
-  for (const membership of collections.memberships || []) {
-    if (membership.active === false) continue;
-    const groupId = asText(membership.groupId);
-    if (!activeMembers.has(groupId)) activeMembers.set(groupId, new Set());
-    activeMembers.get(groupId)!.add(asText(membership.athleteId));
-  }
-  const membersAt = (groupId: string, at: number): Set<string> => {
-    const result = new Set<string>();
-    const byAthlete = periods.get(groupId);
-    for (const [athleteId, list] of byAthlete || []) {
-      if (list.some(p => (p.start === null || p.start <= at) && (p.end === null || at < p.end))) result.add(athleteId);
-    }
-    for (const athleteId of activeMembers.get(groupId) || []) if (!byAthlete?.has(athleteId)) result.add(athleteId);
-    return result;
-  };
+  const membersAt = groupMembersAt(collections);
 
   const tallies: LessonTally[] = [];
   for (const lesson of collections.lessons || []) {

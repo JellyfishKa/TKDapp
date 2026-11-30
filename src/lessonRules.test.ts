@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isConducted, lessonTookPlace, markedLessonIds, nextFullHour, usualLessonMinutes } from './lessonRules';
+import { expectedLessonAthleteIds, isConducted, lessonTookPlace, markedLessonIds, nextFullHour, usualLessonMinutes } from './lessonRules';
 
 describe('lesson "took place" rule', () => {
   const now = Date.parse('2026-10-19T12:00:00Z');
@@ -40,4 +40,14 @@ describe('0.8.5: manual lesson form defaults', () => {
     expect(nextFullHour(new Date(2026, 9, 24, 17, 5))).toEqual(new Date(2026, 9, 24, 18, 0));
     expect(nextFullHour(new Date(2026, 9, 24, 17, 0))).toEqual(new Date(2026, 9, 24, 18, 0));
   });
+});
+
+
+it('calculates expected members for an unmarked lesson without treating guests as group members', () => {
+  const c = {
+    memberships: [{ id: 1, groupId: 2, athleteId: 3, active: true }, { id: 2, groupId: 2, athleteId: 4, active: true }],
+    membershipPeriods: [{ id: 'new', groupId: 2, athleteId: 3, startsAt: '2026-12-01', endsAt: null }],
+    attendance: [{ id: 1, lessonId: 7, athleteId: 8, present: false }, { id: 2, lessonId: 7, athleteId: 9, present: true, guest: true }],
+  };
+  expect([...expectedLessonAthleteIds(c, { id: 7, groupId: 2, startsAt: new Date(2026, 10, 30, 18).toISOString() })]).toEqual(['4', '8']);
 });

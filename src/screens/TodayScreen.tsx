@@ -7,12 +7,14 @@ import { live } from '../archive';
 import { Button, CounterTile, date, Empty, longDay, makeStyles, radius, Row, Section, space, time, type, useUiTheme } from '../ui';
 import { greeting, homeLessons, LessonCard, roleLabel, unassignedCount, unsentCount } from './model';
 import { cancelledText } from '../schedule/daysOff';
+import { outstandingLessons } from '../notifications/attendanceReminderRules';
 
 type Props = {
   data: AppData;
   now?: Date;
   onMarkAttendance: (card: LessonCard) => void;
   onOpenAttendance: () => void;
+  onReviewLesson?: (target: { lessonId: string; groupId: string }) => void;
   onOpenUnassigned: () => void;
   onOpenSync: () => void;
   onNewAthlete: () => void;
@@ -21,11 +23,12 @@ type Props = {
 };
 
 /** «Сегодня»: today's lessons of my groups, what needs attention, frequent actions. */
-export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAttendance, onOpenUnassigned, onOpenSync, onNewAthlete, onOpenPayments, onOpenEvents }: Props) {
+export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAttendance, onReviewLesson, onOpenUnassigned, onOpenSync, onNewAthlete, onOpenPayments, onOpenEvents }: Props) {
   const s = useStyles();
   // 0.8.2: the screen stays mounted under the attendance overlay; recompute only when the data changes or a minute passes.
   const minute = Math.floor(now.getTime() / 60000);
   const { today, upcoming } = useMemo(() => homeLessons(data.collections, data.staff, data.outbox, data.idMappings, now), [data.collections, data.staff, data.outbox, data.idMappings, minute]);
+  const unfinished = useMemo(() => outstandingLessons(data.collections, data.staff, now.getTime()), [data.collections, data.staff, minute]);
   const editor = data.staff.role !== 'coach';
   const hasGroups = live(data.collections.groups).length > 0;
   const heroIndex = today.findIndex(c => c.state !== 'past' && !c.cancelled);
@@ -35,6 +38,18 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
     <Text style={s.hello}>{greeting(now)}!</Text>
     <Text style={s.who}>{data.staff.fullName}</Text>
     <Text style={s.meta}>{roleLabel(data.staff.role)}. Сегодня {longDay(now)}.</Text>
+
+    {unfinished.length ? <Section title="Требует отметок" count={unfinished.length}>
+      {unfinished.slice(0, 3).map(target => {
+        const lesson = data.collections.lessons?.find(row => String(row.id) === target.lessonId);
+        const group = data.collections.groups?.find(row => String(row.id) === target.groupId);
+        return <Row key={target.lessonId} testID={`attendance-overdue-${target.lessonId}`} icon="warning"
+          title={`${group ? entityName(group) : 'Занятие'} · ${date(lesson?.startsAt)} ${time(lesson?.startsAt)}`}
+          subtitle={target.missing ? `Без отметки: ${target.missing}. Откройте занятие и заполните посещение.` : 'Укажите, проводилось ли занятие.'}
+          onPress={() => onReviewLesson ? onReviewLesson(target) : onOpenAttendance()} />;
+      })}
+      {unfinished.length > 3 ? <Button title="Открыть все занятия" kind="quiet" onPress={onOpenAttendance} /> : null}
+    </Section> : null}
 
     <Section title="Занятия сегодня" count={today.length || undefined} hint={today.length ? 'Нажмите «Отметить посещение», чтобы отметить, кто пришёл.' : undefined}>
       {!hasGroups ? <Empty title="У вас пока нет групп" detail="Руководитель клуба назначит вам группы. После этого потяните экран вниз, чтобы обновить данные." />

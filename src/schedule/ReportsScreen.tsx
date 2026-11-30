@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { foregroundOn, readableAccent } from '../theme';
-import { makeStyles, ScreenHeader, dayShort, time, useUiTheme } from '../ui';
+import { makeStyles, ScreenHeader, useUiTheme } from '../ui';
 import { Collections, Role } from '../types';
-import { GroupReport, LessonLine, buildMonthReport, monthKey, monthLabel, reportMonths, reportText, shiftMonth } from './reports';
+import { GroupReport, LessonLine, buildMonthReport, monthKey, monthLabel, reportMonths, reportText, shiftMonth, reportLessonWhen } from './reports';
 import { XlsxReport, reportClubs, reportGroups, xlsxProblemText, xlsxReportLabel, xlsxReportPath } from './excelReports';
 import { shareXlsx } from '../reports';
 import { shareText } from '../shareText';
@@ -16,13 +16,12 @@ export type ReportsScreenProps = { collections: Collections; role: Role; staffId
 const showPercent = (value: number | null) => value === null ? '—' : `${value}%`;
 
 /** «пн 14.10 18:00» */
-function lessonWhen(value: string): string {
-  const day = dayShort(value);
-  return day ? `${day} ${time(value)}`.trim() : value;
-}
+const lessonWhen = reportLessonWhen;
 function lessonStatus(lesson: LessonLine): string {
-  if (lesson.held) return lesson.conductedByName ? `Провёл: ${lesson.conductedByName}` : 'Проведено';
-  return lesson.past ? 'Тренер не отметил проведение' : 'Впереди';
+  if (lesson.cancelled) return [lesson.cancelledLabel, lesson.cancelReason].filter(Boolean).join(' · ');
+  if (lesson.confirmed) return lesson.conductedByName ? `Провёл: ${lesson.conductedByName}` : 'Проведено';
+  if (lesson.held) return 'Есть посещения, тренер не подтвердил проведение';
+  return lesson.past ? 'Проведение не подтверждено' : 'Впереди';
 }
 
 export function ReportsScreen({ collections, role, staffId, accent, onBack }: ReportsScreenProps) {
@@ -32,6 +31,7 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [view, setView] = useState<'groups' | 'coaches'>('groups');
   const [openGroup, setOpenGroup] = useState('');
+  const [openAthlete, setOpenAthlete] = useState('');
   const [shareError, setShareError] = useState('');
   const [shareNote, setShareNote] = useState('');
   // «Скачать в Excel»: club / group filters ('' = all) and the report being prepared.
@@ -93,15 +93,29 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
       <Pressable accessibilityRole="button" onPress={() => setOpenGroup(open ? '' : item.groupId)} style={s.toggle}><Text style={[s.toggleText, { color: link }]}>{open ? 'Свернуть' : 'Спортсмены и занятия'}</Text></Pressable>
       {open ? <>
         <Text style={s.label}>Посещаемость спортсменов</Text>
-        {item.athletes.length ? item.athletes.map(athlete => <View key={athlete.athleteId} style={s.lineRow}>
-          <Text style={[s.body, { flex: 1 }]}>{athlete.name}</Text>
-          <Text style={s.body}>{athlete.attended} из {athlete.expected} · {showPercent(athlete.percent)}{athlete.guestVisits ? ` · гостем: ${athlete.guestVisits}` : ''}</Text>
-        </View>) : <Text style={s.help}>Отметок посещения в этом месяце нет.</Text>}
+        {item.athletes.length ? item.athletes.map(athlete => {
+          const key = `${item.groupId}:${athlete.athleteId}`;
+          const expanded = openAthlete === key;
+          return <View key={athlete.athleteId}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setOpenAthlete(expanded ? '' : key)} style={s.lineRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.body}>{athlete.name}</Text>
+                <Text style={s.help}>Был: {athlete.attended} · не был: {athlete.absent} · нет отметки: {athlete.unmarked}</Text>
+                <Text style={s.help}>{athlete.attended} из {athlete.expected} ожидаемых · {showPercent(athlete.percent)}{athlete.guestVisits ? ` · гостем: ${athlete.guestVisits}` : ''}</Text>
+              </View>
+              <Text style={[s.toggleText, { color: link }]}>{expanded ? 'Свернуть' : 'По датам'}</Text>
+            </Pressable>
+            {expanded ? athlete.visits.map(visit => <Text key={visit.lessonId} style={s.help}>{lessonWhen(visit.startsAt)} · {visit.status === 'present' ? 'был' : visit.status === 'absent' ? 'не был' : 'нет отметки'}</Text>) : null}
+          </View>;
+        }) : <Text style={s.help}>Отметок посещения в этом месяце нет.</Text>}
         <Text style={s.label}>Занятия</Text>
         {item.lessons.length ? item.lessons.map(lesson => <View key={lesson.lessonId} style={s.lineRow}>
           <View style={{ flex: 1 }}>
             <Text style={s.body}>{lessonWhen(lesson.startsAt)}</Text>
-            <Text style={[s.help, lesson.past && !lesson.held && s.warn]}>{lessonStatus(lesson)}{lesson.counted ? ` · пришли ${lesson.present} из ${lesson.expected}` : ''}{lesson.guests ? ` · гости: ${lesson.guests}` : ''}</Text>
+            <Text style={[s.help, lesson.past && !lesson.cancelled && !lesson.confirmed && s.warn]}>{lessonStatus(lesson)}{lesson.counted ? ` · пришли ${lesson.present} из ${lesson.expected} · не были ${lesson.absent} · без отметки ${lesson.unmarked}` : ''}{lesson.guests ? ` · гости: ${lesson.guests}` : ''}</Text>
+            {lesson.presentNames.length ? <Text style={s.help}>Были: {lesson.presentNames.join(', ')}</Text> : null}
+            {lesson.absentNames.length ? <Text style={s.help}>Не были: {lesson.absentNames.join(', ')}</Text> : null}
+            {lesson.unmarkedNames.length ? <Text style={s.help}>Нет отметки: {lesson.unmarkedNames.join(', ')}</Text> : null}
           </View>
           {lesson.substitution ? <Text style={s.badge}>Замена</Text> : null}
         </View>) : <Text style={s.help}>Групповых занятий в этом месяце нет.</Text>}
@@ -129,7 +143,7 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
         {stat('посещаемость', showPercent(report.totals.percent))}
         {report.totals.guests ? stat('гости', report.totals.guests) : null}
       </View>
-      <Text style={s.help}>«Без отметки» — занятие прошло, но тренер не нажал «Я провёл занятие». {report.substitutionsKnown ? '«Замена» — занятие провёл тренер, у которого нет доступа к этой группе.' : ''}{report.totals.cancelled ? ' Отменённые занятия не входят в план и посещаемость.' : ''}{report.totals.guests ? ' Гости — спортсмены других групп: считаются отдельно и не входят в посещаемость группы.' : ''}</Text>
+      <Text style={s.help}>Даты указаны по московскому времени. «Без отметки» — время занятия наступило, но тренер не подтвердил проведение. Посещаемость — доля посещений от ожидаемых; незаполненные отметки показаны отдельно. {report.substitutionsKnown ? '«Замена» — занятие провёл тренер, у которого нет доступа к этой группе.' : ''}{report.totals.cancelled ? ' Непроведённые и отменённые занятия показаны в списке и не входят в план и посещаемость.' : ''}{report.totals.guests ? ' Гости — спортсмены других групп: считаются отдельно и не входят в посещаемость группы.' : ''}</Text>
     </View>
 
     <View style={s.row}>{chip('groups', 'По группам', view === 'groups', () => setView('groups'))}{chip('coaches', 'По тренерам', view === 'coaches', () => setView('coaches'))}</View>

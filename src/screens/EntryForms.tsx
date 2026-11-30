@@ -103,7 +103,7 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
     setError('');
     if (form === 'individualLesson') setIndividualAthlete('');
     // 0.8.5: a manual lesson starts prefilled (today, next full hour, the group's usual length) on every opening.
-    if (form === 'lesson' || form === 'individualLesson') { const start = nextFullHour(); setLessonDay(isoToDateInput(localDayOf(start))); setLessonClock(localClockOf(start)); setLessonMinutes(usualLessonMinutes(collections, selectedGroupEntity?.id)); }
+    if (form === 'lesson' || form === 'individualLesson') { const start = nextFullHour(); setLessonDay(init.lessonDay || isoToDateInput(localDayOf(start))); setLessonClock(localClockOf(start)); setLessonMinutes(usualLessonMinutes(collections, selectedGroupEntity?.id)); }
     if (form === 'performance') { setPerformanceEntry(init.performanceEntry || ''); setCategory(''); setDojang(''); }
     // A new competition / camp starts empty: the previous event's name and dates must not be saved a second time.
     if (form === 'competition' || form === 'camp') { setEventScope(''); setEventName(''); setEventStart(''); setEventEnd(''); setEventPlace(''); setEventCapacity(''); }
@@ -175,7 +175,7 @@ export function EntryForms({ form, openCount, init, onClose, collections, select
           <Chips<string> label="День" items={dayChoices().map(choice => ({ value: choice.value, label: choice.label, testID: `lesson-day-${choice.key}` }))}
             value={dayChoices().some(choice => choice.value === lessonDay) ? lessonDay : ''} onChange={setLessonDay} />
           <Field testID="lesson-day-input" label="Дата" value={lessonDay} onChangeText={text => setLessonDay(maskDateInput(text))} keyboardType="numeric" maxLength={10} placeholder="19.10.2026"
-            error={lessonDay.trim() && !dateInputToIso(lessonDay) ? dateInputError : undefined} hint="Выберите выше или впишите: ДД.ММ.ГГГГ" />
+            error={lessonDay.trim() && !dateInputToIso(lessonDay) ? dateInputError : undefined} hint="Можно указать прошедшую дату. После создания отметьте, проводилось ли занятие, и посещение." />
           <TimePicker testID="lesson-time" label="Начало" value={lessonClock} onChange={setLessonClock} />
           <Chips<string> label="Длительность" items={durations.map(minutes => ({ value: String(minutes), label: `${minutes} мин`, testID: `lesson-duration-${minutes}` }))} value={String(lessonMinutes)} onChange={value => setLessonMinutes(Number(value))} />
           <Text style={blockStyles.help}>{lessonEndDate ? `Конец: ${dateTimeInputOf(lessonEndDate)}` : 'Конец посчитается, когда начало будет указано полностью.'}</Text>

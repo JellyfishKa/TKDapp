@@ -1,13 +1,16 @@
 import { Collections, Entity, asText, entityName, sameId } from '../types';
 import { nameWithArchive } from '../archive';
-import { localDateKey } from './scheduleSync';
-import { isCancelled, isConducted as isHeld, lessonTallies } from '../lessonRules';
+import { federationDay } from '../events/entryRules';
+import { isCancelled, isConducted as isHeld, lessonTallies, expectedLessonAthleteIds } from '../lessonRules';
 import { athleteGuestVisits } from '../guestVisits';
+import { cancelledLessonLabel } from './daysOff';
 
-/** Calendar month as 'YYYY-MM' in local time. */
+/** Calendar month as 'YYYY-MM' in the federation's Moscow time. */
 export type MonthKey = string;
 /** guestVisits (0.8.0): the athlete's visits as a guest in other groups that month — not in this group's numbers. */
-export type AthleteAttendance = { athleteId: string; name: string; expected: number; attended: number; percent: number | null; guestVisits: number };
+export type AttendanceVisit = { lessonId: string; startsAt: string; status: 'present' | 'absent' | 'unmarked' };
+export type AthleteAttendance = { athleteId: string; name: string; expected: number; attended: number; percent: number | null; guestVisits: number;
+  absent: number; unmarked: number; visits: AttendanceVisit[] };
 export type LessonLine = {
   lessonId: string; groupId: string; startsAt: string; past: boolean; held: boolean;
   conductedBy: string | null; conductedByName: string;
@@ -16,6 +19,8 @@ export type LessonLine = {
   expected: number; present: number; counted: boolean;
   /** 0.8.0: guests marked present; never in `expected` / `present`. */
   guests: number;
+  cancelled: boolean; cancelledLabel: string; cancelReason: string; confirmed: boolean; absent: number; unmarked: number;
+  presentNames: string[]; absentNames: string[]; unmarkedNames: string[];
 };
 export type GroupReport = {
   groupId: string; groupName: string; hallName: string; coachNames: string[];
@@ -42,14 +47,20 @@ export type ReportOptions = {
 };
 
 const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
-export function monthKey(date: Date): MonthKey { return localDateKey(date).slice(0, 7); }
+export function monthKey(date: Date): MonthKey { return federationDay(date).slice(0, 7); }
 export function monthLabel(month: MonthKey): string {
   const [year, index] = month.split('-').map(Number);
   return `${MONTHS[index - 1] || '?'} ${year}`;
 }
 export function shiftMonth(month: MonthKey, delta: number): MonthKey {
   const [year, index] = month.split('-').map(Number);
-  return monthKey(new Date(year, index - 1 + delta, 1));
+  return monthKey(new Date(Date.UTC(year, index - 1 + delta, 1, 12)));
+}
+/** Report dates use the federation's Moscow calendar, matching server Excel exports. */
+export function reportLessonWhen(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(date);
 }
 /** Months that have lessons, plus the current month, newest first. */
 export function reportMonths(collections: Collections, now: Date = new Date()): MonthKey[] {
@@ -99,31 +110,43 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
   // 0.8.0: an athlete's visits as a guest elsewhere this month (shown next to his own attendance, not added to it).
   const guestVisitCounts = new Map<string, number>();
   for (const athleteId of new Set((collections.attendance || []).filter(row => row.guest === true && row.present === true).map(row => asText(row.athleteId))))
-    guestVisitCounts.set(athleteId, athleteGuestVisits(collections, athleteId, now).filter(visit => visit.month === month).length);
+    guestVisitCounts.set(athleteId, athleteGuestVisits(collections, athleteId, now).filter(visit => monthKey(new Date(visit.startsAt)) === month).length);
   const guestVisitsIn = (athleteId: string) => guestVisitCounts.get(athleteId) || 0;
 
   const groups: GroupReport[] = (collections.groups || []).map(group => {
     const groupId = asText(group.id);
-    const groupLessons = inMonth.filter(lesson => sameId(lesson.groupId, group.id) && !isCancelled(lesson));
+    const groupLessons = inMonth.filter(lesson => sameId(lesson.groupId, group.id));
     const cancelled = inMonth.filter(lesson => sameId(lesson.groupId, group.id) && !lesson.athleteId && isCancelled(lesson)).length;
-    const athletes = new Map<string, { expected: number; attended: number }>();
-    const lessons: LessonLine[] = groupLessons.filter(lesson => !lesson.athleteId).map(lesson => {
+    const athletes = new Map<string, { expected: number; attended: number; absent: number; unmarked: number; visits: AttendanceVisit[] }>();
+    const lessons: LessonLine[] = groupLessons.filter(lesson => !lesson.athleteId && lesson.kind !== 'individual').map(lesson => {
       const lessonId = asText(lesson.id);
       const start = Date.parse(asText(lesson.startsAt));
       const past = start <= now;
-      const held = isHeld(lesson);
-      const conductedBy = held && lesson.conductedBy != null && lesson.conductedBy !== '' ? asText(lesson.conductedBy) : null;
+      const cancelled = isCancelled(lesson);
+      const confirmed = past && !cancelled && isHeld(lesson);
+      const tally = tallies.get(lessonId);
+      const held = !!tally;
+      const conductedBy = confirmed && lesson.conductedBy != null && lesson.conductedBy !== '' ? asText(lesson.conductedBy) : null;
       const conductedByName = asText(lesson.conductedByName);
       if (conductedBy && conductedByName) conductorNames.set(conductedBy, conductedByName);
       // Attendance counts only lessons that took place: past and either marked as held or with attendance marks.
-      const tally = tallies.get(lessonId);
       const counted = !!tally;
       const present = tally?.present || new Set<string>();
       const expected = tally?.expected || new Set<string>();
+      const displayExpected = past && !cancelled ? expectedLessonAthleteIds(collections, lesson) : expected;
+      const marks = new Map((collections.attendance || []).filter(row => sameId(row.lessonId, lesson.id) && row.guest !== true)
+        .map(row => [asText(row.athleteId), row.present === true]));
+      const absent = [...expected].filter(athleteId => marks.get(athleteId) === false);
+      const unmarked = [...displayExpected].filter(athleteId => !marks.has(athleteId));
+      const names = (ids: string[]) => ids.map(athleteId => athleteNames.get(athleteId) || `Спортсмен № ${athleteId}`);
       for (const athleteId of expected) {
-        const row = athletes.get(athleteId) || { expected: 0, attended: 0 };
+        const row = athletes.get(athleteId) || { expected: 0, attended: 0, absent: 0, unmarked: 0, visits: [] };
         row.expected += 1;
         if (present.has(athleteId)) row.attended += 1;
+        const status = !marks.has(athleteId) ? 'unmarked' : marks.get(athleteId) ? 'present' : 'absent';
+        if (status === 'absent') row.absent += 1;
+        if (status === 'unmarked') row.unmarked += 1;
+        row.visits.push({ lessonId, startsAt: asText(lesson.startsAt), status });
         athletes.set(athleteId, row);
       }
       return {
@@ -131,6 +154,8 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
         substitution: substitutionOf(lesson, conductedBy, group.id),
         expected: expected.size, present: counted ? [...expected].filter(id => present.has(id)).length : 0, counted,
         guests: tally?.guests.size || 0,
+        cancelled, cancelledLabel: cancelledLessonLabel(lesson, new Date(now)), cancelReason: asText(lesson.cancelReason), confirmed, absent: absent.length, unmarked: unmarked.length,
+        presentNames: names([...expected].filter(athleteId => present.has(athleteId))), absentNames: names(absent), unmarkedNames: names(unmarked),
       };
     });
     const expected = lessons.reduce((sum, line) => sum + line.expected, 0);
@@ -138,11 +163,11 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
     return {
       groupId, groupName: nameWithArchive(group), hallName: nameWithArchive(points.find(point => sameId(point.id, group.pointId)) || { id: '', name: '' }),
       coachNames: [...new Set(grants.filter(grant => sameId(grant.groupId, group.id)).map(grant => asText(grant.staffName)).filter(Boolean))],
-      planned: lessons.length, held: lessons.filter(line => line.held).length,
-      unmarked: lessons.filter(line => line.past && !line.held).length,
-      upcoming: lessons.filter(line => !line.past).length,
+      planned: lessons.filter(line => !line.cancelled).length, held: lessons.filter(line => line.held).length,
+      unmarked: lessons.filter(line => line.past && !line.cancelled && !line.confirmed).length,
+      upcoming: lessons.filter(line => !line.past && !line.cancelled).length,
       substitutions: lessons.filter(line => line.substitution === true).length,
-      individual: groupLessons.length - lessons.length, cancelled,
+      individual: groupLessons.filter(lesson => (lesson.athleteId || lesson.kind === 'individual') && !isCancelled(lesson)).length, cancelled,
       expected, present, percent: percent(present, expected), guests: lessons.reduce((sum, line) => sum + line.guests, 0),
       athletes: [...athletes].map(([athleteId, row]) => ({ athleteId, name: athleteNames.get(athleteId) || `Спортсмен № ${athleteId}`, ...row, percent: percent(row.attended, row.expected), guestVisits: guestVisitsIn(athleteId) }))
         .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
@@ -161,9 +186,9 @@ export function buildMonthReport(collections: Collections, month: MonthKey, opti
       const conducted = allLines.filter(line => line.conductedBy === staffId);
       return {
         staffId, name: conductorNames.get(staffId) || `Сотрудник № ${staffId}`, groupIds,
-        planned: own.length, conducted: conducted.length,
+        planned: own.filter(line => !line.cancelled).length, conducted: conducted.length,
         substitutions: conducted.filter(line => line.substitution === true).length,
-        unmarked: own.filter(line => line.past && !line.held).length,
+        unmarked: own.filter(line => line.past && !line.cancelled && !line.confirmed).length,
       };
     }).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 
@@ -188,7 +213,17 @@ export function reportText(report: MonthReport): string {
     lines.push('', `${group.hallName ? `${group.hallName} · ` : ''}${group.groupName}`);
     if (group.coachNames.length) lines.push(`Тренеры: ${group.coachNames.join(', ')}`);
     lines.push(`По плану ${group.planned}, проведено ${group.held}, без отметки ${group.unmarked}${report.substitutionsKnown ? `, замен ${group.substitutions}` : ''}${group.cancelled ? `, отменено ${group.cancelled}` : ''}. Посещаемость ${showPercent(group.percent)}${group.guests ? `, гости: ${group.guests}` : ''}`);
-    for (const athlete of group.athletes) lines.push(`  ${athlete.name}: ${athlete.attended} из ${athlete.expected} (${showPercent(athlete.percent)})${athlete.guestVisits ? `, гостем в других группах: ${athlete.guestVisits}` : ''}`);
+    for (const athlete of group.athletes) {
+      lines.push(`  ${athlete.name}: ${athlete.attended} из ${athlete.expected} (${showPercent(athlete.percent)}), не был: ${athlete.absent}, без отметки: ${athlete.unmarked}${athlete.guestVisits ? `, гостем в других группах: ${athlete.guestVisits}` : ''}`);
+      for (const visit of athlete.visits) lines.push(`    ${reportLessonWhen(visit.startsAt)} — ${visit.status === 'present' ? 'был' : visit.status === 'absent' ? 'не был' : 'нет отметки'}`);
+    }
+    for (const lesson of group.lessons.filter(line => line.cancelled)) lines.push(`  ${reportLessonWhen(lesson.startsAt)} — ${lesson.cancelledLabel.toLocaleLowerCase('ru')}${lesson.cancelReason ? ': ' + lesson.cancelReason : ''}`);
+    for (const lesson of group.lessons.filter(line => !line.cancelled)) {
+      lines.push(`  ${reportLessonWhen(lesson.startsAt)} — ${lesson.confirmed ? 'проведено' : lesson.held ? 'есть посещения, проведение не подтверждено' : lesson.past ? 'проведение не подтверждено' : 'впереди'}`);
+      if (lesson.presentNames.length) lines.push(`    Были: ${lesson.presentNames.join(', ')}`);
+      if (lesson.absentNames.length) lines.push(`    Не были: ${lesson.absentNames.join(', ')}`);
+      if (lesson.unmarkedNames.length) lines.push(`    Нет отметки: ${lesson.unmarkedNames.join(', ')}`);
+    }
   }
   if (report.coaches.length) {
     lines.push('', 'Тренеры');

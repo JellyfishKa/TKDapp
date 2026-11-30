@@ -31,11 +31,17 @@ export function cancelBlocker(lesson: Entity, attendance: Entity[] = []): string
   return null;
 }
 
-/** «Отменено: Праздник (Иванов И.)» */
-export function cancelledText(lesson: Entity): string {
+/** A past cancellation records that the lesson was not held. */
+export function cancelledLessonLabel(lesson: Entity, now = new Date()): string {
+  const end = Date.parse(asText(lesson.endsAt || lesson.startsAt));
+  return Number.isFinite(end) && end <= now.getTime() ? 'Не проведено' : 'Отменено';
+}
+
+/** Cancellation outcome, reason and the person who recorded it. */
+export function cancelledText(lesson: Entity, now = new Date()): string {
   const reason = asText(lesson.cancelReason).trim();
   const by = asText(lesson.cancelledByName).trim();
-  return `Отменено${reason ? `: ${reason}` : ''}${by ? ` (${by})` : ''}`;
+  return `${cancelledLessonLabel(lesson, now)}${reason ? `: ${reason}` : ''}${by ? ` (${by})` : ''}`;
 }
 
 /** Club of a lesson's group ('' when unknown). */

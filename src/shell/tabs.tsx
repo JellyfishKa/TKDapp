@@ -37,6 +37,7 @@ export function tabContent(tab: Tab, ctx: TabContext): React.ReactNode {
     {tab === 'today' ? <Ticking render={() => <TodayScreen data={data}
       onMarkAttendance={card => { ctx.setSelectedGroup(asText(card.lesson.groupId)); ctx.setSelectedLesson(id(card.lesson)); nav.navigate({ name: 'attendance' }); }}
       onOpenAttendance={() => { ctx.setSelectedLesson(''); nav.navigate({ name: 'attendance' }); }}
+      onReviewLesson={target => { ctx.setSelectedGroup(target.groupId); ctx.setSelectedLesson(target.lessonId); nav.navigate({ name: 'attendance' }); }}
       onOpenUnassigned={() => nav.navigate({ name: 'unassigned' })}
       onOpenSync={() => nav.navigate({ name: 'sync' })}
       onNewAthlete={ctx.openAddAthlete}

@@ -8,6 +8,7 @@ import { roleLabel, unsentCount } from './model';
 import { unreadCount } from '../parents/parentMessages';
 import { privacyPolicyUrl } from '../consents/consentRules';
 import { showAlert } from '../ui/dialog';
+import { AttendanceReminderSettings } from '../notifications/AttendanceReminderSettings';
 
 /** «Ещё»: rare tasks and admin setup, each opens its own full screen. */
 export function MoreScreen({ data, navigate, server = '' }: { data: AppData; navigate: (route: Route) => void; server?: string }) {
@@ -42,6 +43,8 @@ export function MoreScreen({ data, navigate, server = '' }: { data: AppData; nav
       <Row testID="license-open" icon="list" title="Тариф" subtitle={data.license ? `${data.license.planLabel}: ${usageRows(data.license).map(row => row.text.toLocaleLowerCase('ru')).join(', ')}` : 'Тарифный план и лимиты'}
         onPress={() => navigate({ name: 'license' })} />
     </Section>
+
+    <AttendanceReminderSettings data={data} server={server} />
 
     <Section title="Аккаунт">
       <Row testID="more-account" icon="user" title={data.staff.fullName || 'Аккаунт'} subtitle={`${roleLabel(data.staff.role)}, ${data.federation.name}`} onPress={() => navigate({ name: 'account' })} />

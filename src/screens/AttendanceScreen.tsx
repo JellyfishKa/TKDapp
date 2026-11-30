@@ -9,13 +9,15 @@ import { fetchStaff } from '../staff/staffApi';
 import { TrainerMark } from '../TrainingManagement';
 import { LessonCancelPanel } from '../schedule/LessonCancel';
 import { LessonEditPanel } from '../schedule/LessonEditPanel';
+import { cancelledLessonLabel } from '../schedule/daysOff';
 import { isCancelled } from '../lessonRules';
 import { canAddGuests, GuestCandidate, guestPayload, GuestRow } from '../guestVisits';
 import { GuestPicker } from './GuestPicker';
 import { Entity, entityName, sameId } from '../types';
 import { live } from '../archive';
-import { Button, date, Empty, Icon, id, makeStyles, radius, ScreenHeader, Section, time, tint, touch, type, useUiTheme } from '../ui';
-import type { Attendance } from './model';
+import { Button, date, dateInputError, dateInputToIso, Empty, Field, Icon, id, makeStyles, maskDateInput, periodLabel, radius, ScreenHeader, Section, time, tint, touch, type, useUiTheme } from '../ui';
+import { localDateKey } from '../schedule/scheduleSync';
+import { defaultLesson, unfinishedLessons, type Attendance } from './model';
 import type { AddCommand, OpenForm } from './shared';
 
 type Props = {
@@ -74,18 +76,46 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
   const s = useStyles();
   const { accent, colors } = useUiTheme();
   const groups = live(data.collections.groups);
-  const { selectedGroupEntity, visibleLessons, activeLesson, roster, presentFor, attendanceVersionFor, guests } = view;
+  const { selectedGroupEntity, visibleLessons, activeLesson: selectedLesson, roster, presentFor, attendanceVersionFor, guests } = view;
+  const monthOf = (value: unknown) => { const day = new Date(String(value)); return Number.isNaN(day.getTime()) ? '' : localDateKey(day).slice(0, 7); };
+  const [month, setMonth] = useState(() => monthOf(selectedLesson?.startsAt) || localDateKey(new Date()).slice(0, 7));
+  const [onlyUnfinished, setOnlyUnfinished] = useState(false);
+  const [historyDay, setHistoryDay] = useState('');
+  const monthLessons = visibleLessons.filter(lesson => monthOf(lesson.startsAt) === month);
+  const unfinished = unfinishedLessons(monthLessons);
+  const reviewIds = new Set(unfinished.map(lesson => String(lesson.id)));
+  const shownLessons = onlyUnfinished ? monthLessons.filter(lesson => reviewIds.has(String(lesson.id))) : monthLessons;
+  const activeLesson = selectedLesson && shownLessons.some(lesson => sameId(lesson.id, selectedLesson.id)) ? selectedLesson : undefined;
+  const historyIso = dateInputToIso(historyDay);
+  const historyValid = !!historyIso && historyIso <= localDateKey(new Date());
   const [guestPicker, setGuestPicker] = useState(false);
   const presentCount = roster.filter(presentFor).length;
+  const filledCount = roster.filter(athlete => !!attendanceVersionFor(athlete)).length;
   const groupId = selectedGroupEntity ? id(selectedGroupEntity) : '';
   const lessonId = activeLesson ? id(activeLesson) : '';
   const groupRow = useScrollToSelected(groupId, 'open');
   const lessonRow = useScrollToSelected(lessonId, groupId);
+  useEffect(() => { if (selectedLesson) setMonth(monthOf(selectedLesson.startsAt)); }, [selectedLesson?.id]);
+  function chooseMonth(delta: number) {
+    const [year, number] = month.split('-').map(Number);
+    const target = localDateKey(new Date(year, number - 1 + delta, 1)).slice(0, 7);
+    setMonth(target); setOnlyUnfinished(false);
+    const first = defaultLesson(visibleLessons.filter(lesson => monthOf(lesson.startsAt) === target));
+    if (first) onSelectLesson(String(first.id));
+  }
+  function toggleReview() {
+    const next = !onlyUnfinished;
+    setOnlyUnfinished(next);
+    if (next && unfinished.length) onSelectLesson(String(unfinished[0].id));
+  }
 
   function tap(athlete: Entity, present: boolean) {
+    saveMark(athlete, !present);
+  }
+  function saveMark(athlete: Entity, present: boolean) {
     if (!activeLesson) return;
     // add() shows the tick at once, undoes it and tells the person if the phone could not save the tap.
-    add('attendance.upsert', { lessonId: activeLesson.id, athleteId: athlete.id, present: !present }, attendanceVersionFor(athlete) || { id: 'new', version: 0 })
+    add('attendance.upsert', { lessonId: activeLesson.id, athleteId: athlete.id, present }, attendanceVersionFor(athlete) || { id: 'new', version: 0 })
       .catch(() => { /* Already reported by add(). */ });
   }
   // 0.8.0 guests: the same attendance.upsert with guest: true (the server checks the athlete and the lesson).
@@ -118,22 +148,31 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
         </ScrollView>
         {selectedGroupEntity ? <GroupCoaches groupId={selectedGroupEntity.id} collections={data.collections} /> : null}
 
-        <Section title="Занятие" hint={visibleLessons.length ? 'Первым стоит текущее или последнее прошедшее занятие, дальше — ближайшие по времени. Прокрутите вправо, чтобы найти другое.' : undefined}>
-          {visibleLessons.length ? <ScrollView ref={lessonRow.ref} horizontal showsHorizontalScrollIndicator={false} style={s.row} contentContainerStyle={s.rowContent}>
-            {visibleLessons.map(l => {
+        <Section title="Занятие" hint="Выберите месяц и занятие. Прошедшие занятия можно дополнить задним числом.">
+          <Text accessibilityRole="header" style={s.chipsLabel}>{periodLabel(month, true)}</Text>
+          <View style={s.addRow}>
+            <Button title="Предыдущий месяц" kind="quiet" style={{ flex: 1 }} onPress={() => chooseMonth(-1)} />
+            <Button title="Следующий месяц" kind="quiet" style={{ flex: 1 }} onPress={() => chooseMonth(1)} />
+          </View>
+          <Button title={onlyUnfinished ? 'Показать все занятия' : `Нужно уточнить проведение: ${unfinished.length}`} kind="outline" disabled={!onlyUnfinished && !unfinished.length} onPress={toggleReview} />
+          {shownLessons.length ? <ScrollView ref={lessonRow.ref} horizontal showsHorizontalScrollIndicator={false} style={s.row} contentContainerStyle={s.rowContent}>
+            {shownLessons.map(l => {
               const value = id(l); const chosen = sameId(activeLesson?.id, l.id);
               return <Pressable key={value} onLayout={lessonRow.onItemLayout(value)} accessibilityRole="radio" accessibilityState={{ checked: chosen }} accessibilityLabel={`${date(l.startsAt)}, ${time(l.startsAt)}, ${l.athleteId ? 'индивидуальное' : 'группа'}${isCancelled(l) ? ', отменено' : ''}`}
                 onPress={() => { lessonRow.skipNext(value); onSelectLesson(value); }} style={[s.lessonChip, chosen && { borderColor: accent, backgroundColor: tint(accent, .1) }, isCancelled(l) && s.cancelledChip]}>
                 <Text style={s.lessonDay}>{date(l.startsAt)}</Text>
                 <Text style={s.lessonTime}>{time(l.startsAt)}</Text>
-                <Text style={[s.lessonKind, isCancelled(l) && { color: colors.danger }]}>{isCancelled(l) ? 'Отменено' : l.athleteId ? 'Индивидуально' : 'Группа'}</Text>
+                <Text style={[s.lessonKind, isCancelled(l) && { color: colors.danger }]}>{isCancelled(l) ? cancelledLessonLabel(l) : l.athleteId ? 'Индивидуально' : 'Группа'}</Text>
               </Pressable>;
             })}
-          </ScrollView> : <Empty title="Занятий пока нет" detail="Добавьте занятие кнопкой ниже, чтобы отметить посещение." />}
+          </ScrollView> : <Empty title={onlyUnfinished ? 'Все занятия разобраны' : 'В этом месяце занятий пока нет'} detail={onlyUnfinished ? 'Можно вернуться к полному списку.' : 'Добавьте фактическую дату занятия ниже.'} />}
           <View style={s.addRow}>
             <Button title="Добавить занятие" kind="outline" icon="plus" onPress={() => openForm('lesson')} style={{ flex: 1 }} />
             <Button title="Индивидуальное" kind="outline" icon="plus" onPress={() => openForm('individualLesson')} style={{ flex: 1 }} />
           </View>
+          <Field label="Дата пропущенного занятия" value={historyDay} onChangeText={value => setHistoryDay(maskDateInput(value))} keyboardType="numeric" maxLength={10} placeholder="ДД.ММ.ГГГГ"
+            error={historyDay.trim() && !historyIso ? dateInputError : historyIso && !historyValid ? 'Укажите сегодняшнюю или прошедшую дату.' : undefined} />
+          <Button title="Добавить занятие на эту дату" kind="outline" disabled={!historyValid} onPress={() => openForm('lesson', { lessonDay: historyDay })} />
         </Section>
 
         {activeLesson ? <LessonEditPanel key={`edit:${id(activeLesson)}`} lesson={activeLesson} attendance={data.collections.attendance || []} collections={data.collections} staff={data.staff} onCommand={add} /> : null}
@@ -141,16 +180,17 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
         {/* 0.7.0: a cancelled lesson takes no trainer mark and no attendance. */}
         {activeLesson && !isCancelled(activeLesson) ? <>
           <TrainerMark key={id(activeLesson)} lesson={activeLesson} staff={data.staff} accent={accent} onCommand={add} collections={data.collections} loadStaff={loadStaff} />
-          <Section title={activeLesson.athleteId ? 'Спортсмен' : 'Кто пришёл'} hintTestID="attendance-counter" hint={roster.length ? `Отмечены ${presentCount} из ${roster.length}. Нажмите на имя ещё раз, чтобы снять отметку.` : undefined}>
+          <Section title={activeLesson.athleteId ? 'Спортсмен' : 'Кто пришёл'} hintTestID="attendance-counter" hint={roster.length ? `Заполнено ${filledCount} из ${roster.length}. Были: ${presentCount}. Нажатие на имя меняет «Был» / «Не был».` : undefined}>
             {roster.length ? roster.map(a => {
               const present = presentFor(a);
-              return <Pressable key={id(a)} testID={`attendance-athlete-${id(a)}`} accessibilityRole="checkbox" accessibilityState={{ checked: present }} accessibilityLabel={entityName(a)} onPress={() => tap(a, present)} style={({ pressed }) => [s.person, present && { borderColor: tint(accent, .5), backgroundColor: tint(accent, .07) }, pressed && { opacity: .8 }]}>
+              const marked = !!attendanceVersionFor(a);
+              return <View key={id(a)}><Pressable testID={`attendance-athlete-${id(a)}`} accessibilityRole="checkbox" accessibilityState={{ checked: present }} accessibilityLabel={entityName(a)} onPress={() => tap(a, present)} style={({ pressed }) => [s.person, present && { borderColor: tint(accent, .5), backgroundColor: tint(accent, .07) }, pressed && { opacity: .8 }]}>
                 <View style={[s.check, present && { backgroundColor: accent, borderColor: accent }]}>{present ? <Icon name="check" color={foregroundOn(accent)} size={20} /> : null}</View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.name}>{entityName(a)}</Text>
-                  <Text style={[s.state, present && { color: colors.ink }]}>{present ? 'Пришёл' : 'Не отмечен'}</Text>
+                  <Text style={[s.state, present && { color: colors.ink }]}>{present ? 'Был' : marked ? 'Не был' : 'Нет отметки'}</Text>
                 </View>
-              </Pressable>;
+              </Pressable>{!marked ? <Button title="Не был" kind="quiet" testID={`attendance-absent-${id(a)}`} onPress={() => saveMark(a, false)} /> : null}</View>;
             }) : <Empty title="В группе нет спортсменов" detail={data.staff.role === 'coach' ? 'Попросите руководителя клуба добавить спортсменов в эту группу.' : 'Добавьте спортсменов в группу на вкладке «Спортсмены».'} />}
           </Section>
           {canAddGuests(activeLesson) ? <Section title="Гости" count={guests.length || undefined} hint="Спортсмены других групп и клубов: отрабатывают пропуск или тренируются дополнительно. В посещаемость группы не входят.">
