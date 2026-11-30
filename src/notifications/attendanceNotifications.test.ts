@@ -3,9 +3,10 @@ import type { Collections, Staff } from '../types';
 
 const h = vi.hoisted(() => ({
   values: new Map<string, string>(), scheduled: new Map<string, any>(), shown: [] as any[],
-  granted: true, blockedChannel: false, request: vi.fn(), schedule: vi.fn(), cancel: vi.fn(), dismiss: vi.fn(),
-  response: null as any, listener: undefined as ((response: any) => void) | undefined,
+  unasked: false, granted: true, blockedChannel: false, request: vi.fn(), schedule: vi.fn(), cancel: vi.fn(), dismiss: vi.fn(),
+  followUp: vi.fn(), response: null as any, listener: undefined as ((response: any) => void) | undefined,
 }));
+vi.mock('./scheduleFollowUp', () => ({ scheduleFollowUp: (...args: unknown[]) => h.followUp(...args) }));
 vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 vi.mock('../secureStore', () => ({
   getItemAsync: vi.fn(async (key: string) => h.values.get(key) || null),
@@ -14,7 +15,7 @@ vi.mock('../secureStore', () => ({
 vi.mock('expo-notifications', () => ({
   AndroidImportance: { NONE: 0, DEFAULT: 3 }, SchedulableTriggerInputTypes: { DAILY: 'daily', DATE: 'date', TIME_INTERVAL: 'timeInterval' },
   setNotificationHandler: vi.fn(), setNotificationChannelAsync: vi.fn(async () => {}),
-  getPermissionsAsync: vi.fn(async () => ({ granted: h.granted, canAskAgain: true })),
+  getPermissionsAsync: vi.fn(async () => ({ granted: h.granted, canAskAgain: true, status: h.unasked ? 'undetermined' : h.granted ? 'granted' : 'denied' })),
   getNotificationChannelAsync: vi.fn(async () => ({ importance: h.blockedChannel ? 0 : 3 })),
   requestPermissionsAsync: (...args: unknown[]) => h.request(...args),
   getAllScheduledNotificationsAsync: vi.fn(async () => [...h.scheduled.values()]),
@@ -33,7 +34,8 @@ const data: Collections = { lessons: [{ id: 1, groupId: 1, startsAt: '2026-11-01
 
 beforeEach(() => {
   vi.resetModules(); vi.clearAllMocks();
-  h.values.clear(); h.scheduled.clear(); h.shown = []; h.granted = true; h.blockedChannel = false; h.response = null;
+  h.values.clear(); h.scheduled.clear(); h.shown = []; h.granted = true; h.unasked = false; h.blockedChannel = false; h.response = null;
+  h.followUp.mockImplementation(async (identifier: string) => { h.scheduled.set(identifier, { identifier }); return identifier; });
   h.schedule.mockImplementation(async (input: any) => { h.scheduled.set(input.identifier, input); return input.identifier; });
   h.cancel.mockImplementation(async (id: string) => { h.scheduled.delete(id); });
   h.request.mockImplementation(async () => { h.granted = true; return { granted: true }; });
@@ -47,6 +49,45 @@ it('keeps OS queue stable on repeated sync and removes the recurring reminder on
   await api.syncAttendanceReminders('server|7', data, staff);
   expect(h.schedule).toHaveBeenCalledOnce();
   await api.syncAttendanceReminders('server|7', { ...data, attendance: [{ id: 1, lessonId: 1, athleteId: 10, present: false }] }, staff);
+  expect(h.scheduled.size).toBe(0);
+  h.shown = [{ request: { identifier: 'tkd-attendance:old', content: { data: { kind: 'attendance-reminder', account: 'server|7', lessonId: '1' } } } }];
+  await api.syncAttendanceReminders('server|7', { ...data, lessons: [] }, staff);
+  expect(h.dismiss).toHaveBeenCalledWith('tkd-attendance:old');
+});
+
+it('offers the OS permission on first use with actual assigned training and respects refusal or opting out', async () => {
+  // New Android installs already report denied even though the first prompt is available.
+  h.unasked = false; h.granted = false;
+  const api = await import('./attendanceNotifications');
+  await api.syncAttendanceReminders('server|7', {}, staff, true);
+  expect(h.request).not.toHaveBeenCalled();
+  await api.syncAttendanceReminders('server|7', data, staff, true);
+  expect(h.request).toHaveBeenCalledTimes(1);
+  h.unasked = false; h.granted = false;
+  await api.syncAttendanceReminders('server|7', data, staff, true);
+  await api.setAttendanceRemindersEnabled('server|7', false, data, staff);
+  h.unasked = true;
+  await api.syncAttendanceReminders('server|7', data, staff, true);
+  expect(h.request).toHaveBeenCalledTimes(1);
+});
+
+it('keeps an intentional test notification through a roster refresh, and clears it when disabled', async () => {
+  const api = await import('./attendanceNotifications');
+  await api.testAttendanceReminder('server|7');
+  await api.syncAttendanceReminders('server|7', data, staff);
+  expect([...h.scheduled.keys()]).toContain('tkd-attendance:test:server%7C7');
+  await api.setAttendanceRemindersEnabled('server|7', false, data, staff);
+  expect(h.scheduled.size).toBe(0);
+});
+
+it('programs one deferred repeating native alarm for a future lesson and removes it on cancellation', async () => {
+  const api = await import('./attendanceNotifications');
+  const tomorrow = new Date(Date.now() + 86400000).toISOString();
+  const lessons = [{ ...data.lessons![0], startsAt: tomorrow, endsAt: tomorrow }];
+  await api.syncAttendanceReminders('server|7', { ...data, lessons }, staff);
+  expect(h.followUp).toHaveBeenCalledOnce();
+  expect(h.scheduled.size).toBe(2);
+  await api.syncAttendanceReminders('server|7', { ...data, lessons: [{ ...lessons[0], cancelled: true }] }, staff);
   expect(h.scheduled.size).toBe(0);
 });
 

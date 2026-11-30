@@ -75,7 +75,13 @@ describe('card counts', () => {
     expect(lists.declined.map(e => e.id)).toEqual([5]);
   });
   it('counts only paid verified entries when payment is required', () => {
-    expect(competitionEntries(collections, collections.events![1]).participants.map(e => e.id)).toEqual([10]);
+    const event = collections.events![1];
+    const lists = competitionEntries(collections, event);
+    expect(lists.participants.map(e => e.id)).toEqual([10]);
+    expect(lists.awaitingPayment.map(e => e.id)).toEqual([11]);
+    expect(eventCardLine(collections, event)).toContain('оплата не подтверждена: 1');
+    const missingOrPartial = { ...collections, charges: [{ id: 3, event_entry_id: 10, status: 'open', amount_kopecks: 100, paid_kopecks: 99 }] };
+    expect(competitionEntries(missingOrPartial, { id: 8, payment_required: true }).awaitingPayment.map(e => e.id)).toEqual([10, 11]);
   });
   it('card line: «в заявке N, ждут ответа M» for a tournament, «мест X из Y» for a camp', () => {
     expect(eventCardLine(collections, collections.events![0])).toBe('в заявке 2, ждут ответа 2');

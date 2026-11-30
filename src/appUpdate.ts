@@ -39,6 +39,7 @@ export function parseAppVersion(raw: unknown): AppVersionInfo | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (!isCode(r.latestVersionCode) || r.latestVersionCode < 1 || !isCode(r.minVersionCode)) return null;
+  if (r.minVersionCode > r.latestVersionCode) return null;
   if (!isSafeDownloadUrl(r.downloadUrl) || typeof r.latestVersion !== 'string' || !r.latestVersion.trim()) return null;
   return { latestVersion: r.latestVersion.trim(), latestVersionCode: r.latestVersionCode, minVersionCode: r.minVersionCode, downloadUrl: r.downloadUrl, notes: typeof r.notes === 'string' ? r.notes.trim() : '' };
 }
@@ -47,6 +48,11 @@ export function compareVersion(installed: InstalledVersion, info: AppVersionInfo
   if (!info) return 'none';
   if (installed.versionCode < info.minVersionCode) return 'required';
   return installed.versionCode < info.latestVersionCode ? 'optional' : 'none';
+}
+
+// A failed recheck cannot revoke a minimum version already received for this federation.
+export function refreshedUpdate(previous: UpdateCheck | null, next: UpdateCheck): UpdateCheck {
+  return !next.info && previous?.status === 'required' ? previous : next;
 }
 
 /** Fetch the published release. Never throws: timeout, offline, bad status or bad JSON → null. */

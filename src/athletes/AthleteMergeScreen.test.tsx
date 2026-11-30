@@ -84,3 +84,20 @@ it('requires a new comparison after the server reports changed entry data', asyn
   expect(find(render(), 'merge-submit')?.props.disabled).toBe(true);
   expect(h.done).not.toHaveBeenCalled();
 });
+it('requires a separate approval for the current family scope and sends its token', async () => {
+  h.state = [{ ...PREVIEW, familyScope: { children: ['Сестра'], count: 1, token: 'reviewed-scope' } }, false];
+  expect(find(render(), 'merge-submit')?.props.disabled).toBe(true);
+  press(render(), 'merge-family-access-approve');
+  press(render(), 'merge-submit');
+  await vi.waitFor(() => expect(h.submit).toHaveBeenCalledOnce());
+  expect(h.submit.mock.calls[0][2].familyScopeToken).toBe('reviewed-scope');
+});
+
+it('does not allow a shared login phone or an unauthorised sibling scope to submit', () => {
+  for (const block of [{ familyContactProblem: 'Совпали телефоны' }, { familyScope: { token: null, children: [], count: 1 } }]) {
+    h.state = [{ ...PREVIEW, ...block }, false];
+    const tree = render();
+    expect(find(tree, 'merge-submit')?.props.disabled).toBe(true);
+    expect(find(tree, 'merge-family-access-approve')).toBeUndefined();
+  }
+});

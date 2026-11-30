@@ -38,6 +38,7 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
   const [savedResult, setSavedResult] = useState<MergeResult | null>(null);
   const [refreshError, setRefreshError] = useState(false);
   const [stalePreview, setStalePreview] = useState(false);
+  const [approvedFamilyScope, approveFamilyScope] = useState('');
   const [choices, setChoices] = useState<MergeChoices>(EMPTY_CHOICES);
   const [resolutions, setResolutions] = useState<Record<string, PaymentResolution>>({});
   const alive = useRef(true); const lock = useRef(false);
@@ -49,7 +50,7 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
     try {
       const next = await callWithSession((base, token) => reviewId ? fetchMergeReview(base, token, reviewId) : fetchMergePreview(base, token, a, b));
       if (!alive.current) return;
-      setPreview(next); setChoices(initialChoices(next)); setResolutions(initialResolutions(next));
+      approveFamilyScope(''); setPreview(next); setChoices(initialChoices(next)); setResolutions(initialResolutions(next));
     } catch (error) { if (alive.current) setProblem(mergeLoadProblem(error)); }
     finally { if (alive.current) setLoading(false); }
   }, [pairId, reviewId]);
@@ -58,6 +59,8 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
   const view = mergeScreenView(preview, { loading, problem, busy }, resolutions);
   // A merge waiting for the administrator keeps the choices made when it was sent; only the payments are decided here.
   const editable = !preview?.review;
+  const scope = preview?.familyScope;
+  const needsApproval = !!preview?.familyContactProblem || (!!scope && (!scope.token || approvedFamilyScope !== scope.token));
   const pick = (part: keyof MergeChoices, key: string, side: Side) => setChoices(current => ({ ...current, [part]: { ...current[part], [key]: side } }));
   const resolve = (key: string, change: Partial<PaymentResolution>) => setResolutions(current => ({ ...current, [key]: { ...(current[key] || DEFAULT_RESOLUTION), ...change } }));
 
@@ -67,8 +70,10 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
     const mergeId = reviewId || current.review?.mergeId;
     try {
       const request = mergeRequest(current, choices, resolutions);
+      if (needsApproval) return;
+      if (current.familyScope?.token) request.familyScopeToken = approvedFamilyScope;
       const result = await callWithSession((base, token) => mergeId && current.canResolvePayments
-        ? resolveMergeReview(base, token, mergeId, resolutions, request.entryTokens)
+        ? resolveMergeReview(base, token, mergeId, resolutions, request.entryTokens, request.familyScopeToken)
         : submitMerge(base, token, request));
       setSavedResult(result);
       await finish(result);
@@ -92,7 +97,7 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   function submit() {
-    if (savedResult || stalePreview || !preview || !view.canSubmit) return;
+    if (savedResult || needsApproval || stalePreview || !preview || !view.canSubmit) return;
     const current = preview;
     const ask = mergeConfirm(current, view);
     confirmAction(ask.title, ask.message, ask.confirmText, () => void send(current));
@@ -142,13 +147,21 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
       {loading ? <Text style={ui.help} accessibilityLiveRegion="polite">Загружаем обе записи…</Text> : null}
       {preview && !savedResult ? <>
         <View style={ui.card}>
-          <Text accessibilityRole="header" style={ui.strong}>Останется: {preview.kept.fullName}</Text>
+          <Text accessibilityRole="header" style={ui.strong}>Останется: {preview.kept.fullName} · № {preview.kept.id}</Text>
           <Text style={ui.help}>{historyLine(preview.kept.history)}</Text>
         </View>
         <View style={ui.card}>
-          <Text accessibilityRole="header" style={ui.strong}>Будет удалена: {preview.removed.fullName}{preview.removed.website ? ' · с сайта' : ''}</Text>
+          <Text accessibilityRole="header" style={ui.strong}>Будет удалена: {preview.removed.fullName} · № {preview.removed.id}{preview.removed.website ? ' · с сайта' : ''}</Text>
           <Text style={ui.help}>{historyLine(preview.removed.history)}</Text>
         </View>
+        {preview.familyContactProblem ? <Text accessibilityLiveRegion="polite" style={ui.error}>{preview.familyContactProblem}</Text> : null}
+        {scope && !preview.familyContactProblem ? <Section title="Доступ родителей к другим детям">
+          <Text style={ui.text}>{scope.token
+            ? `После объединения родители обеих семей получат семейный доступ ко всем детям, в том числе: ${scope.children.join(', ')}. Проверьте, что каждый родитель вправе видеть их данные.`
+            : 'В семьях есть другие дети. Такое объединение должен проверить администратор федерации.'}</Text>
+          {scope.token ? <Chip testID="merge-family-access-approve" label="Проверил доступ каждого родителя к этим детям" selected={!needsApproval} accent={accent}
+            onPress={() => approveFamilyScope(needsApproval ? scope.token! : '')} /> : null}
+        </Section> : null}
         {[...preview.fields, ...preview.familyFields].map(fieldRow)}
         {preview.charges.length ? <Section title="Счета за один и тот же месяц или турнир">
           {preview.charges.map(charge => {
@@ -201,7 +214,7 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
       {problem ? <Btn testID="merge-reload" title="Загрузить снова" accent={accent} onPress={() => void load()} /> : null}
       {stalePreview ? <Btn testID="merge-refresh-preview" title="Обновить данные для сравнения" accent={accent} onPress={() => void load()} /> : null}
       {sendError ? <Text style={ui.error} accessibilityLiveRegion="polite">{sendError}</Text> : null}
-      {!savedResult ? <Btn testID="merge-submit" title={busy ? 'Объединяем…' : view.submitLabel} kind="primary" accent={accent} disabled={stalePreview || !view.canSubmit} onPress={submit} /> : null}
+      {!savedResult ? <Btn testID="merge-submit" title={busy ? 'Объединяем…' : view.submitLabel} kind="primary" accent={accent} disabled={needsApproval || stalePreview || !view.canSubmit} onPress={submit} /> : null}
     </ScrollView>
   </View>;
 }

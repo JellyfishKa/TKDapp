@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Modal, ScrollView, Text, View } from 'react-native';
-import { checkForUpdate, isSafeDownloadUrl, RecheckReason, remindLater, shouldRecheck, UpdateCheck, UpdateStorage } from './appUpdate';
+import { checkForUpdate, isSafeDownloadUrl, RecheckReason, refreshedUpdate, remindLater, shouldRecheck, UpdateCheck, UpdateStorage } from './appUpdate';
 import { getMeta, putMeta } from './local';
 import { Button, Card, makeStyles, Notice, radius, space, type } from './ui';
 
@@ -16,16 +16,26 @@ export function AppUpdateBanner({ base, refreshKey = 0 }: { base: string | null;
   const s = useStyles();
   const [check, setCheck] = useState<UpdateCheck | null>(null);
   const [failed, setFailed] = useState(false);
+  const request = useRef(0);
   const lastCheckAt = useRef<number | null>(null);
   const run = useRef<(reason: RecheckReason) => void>(() => undefined);
   run.current = reason => {
     if (!base || !shouldRecheck(reason, lastCheckAt.current)) return;
     lastCheckAt.current = Date.now();
-    checkForUpdate({ base, storage }).then(result => setCheck(result), () => undefined);
+    const id = ++request.current;
+    checkForUpdate({ base, storage }).then(result => {
+      if (id === request.current) setCheck(previous => refreshedUpdate(previous, result));
+    });
   };
 
   // On launch / another server, after a manual refresh, and (throttled) on return to the foreground.
-  useEffect(() => { lastCheckAt.current = null; run.current('launch'); }, [base]);
+  useEffect(() => {
+    lastCheckAt.current = null;
+    setCheck(null);
+    setFailed(false);
+    run.current('launch');
+    return () => { request.current += 1; };
+  }, [base]);
   const firstRefresh = useRef(true);
   useEffect(() => {
     if (firstRefresh.current) { firstRefresh.current = false; return; }
@@ -46,8 +56,9 @@ export function AppUpdateBanner({ base, refreshKey = 0 }: { base: string | null;
   }, [check]);
 
   const later = useCallback(async () => {
-    if (check?.info) await remindLater(storage, check.info.latestVersionCode);
-    setCheck({ ...check!, status: 'none' });
+    if (check?.status !== 'optional' || !check.info) return;
+    setCheck(previous => previous === check ? { ...check, status: 'none' } : previous);
+    await remindLater(storage, check.info.latestVersionCode);
   }, [check]);
 
   if (!check || check.status === 'none' || !check.info) return null;
@@ -69,6 +80,7 @@ export function AppUpdateBanner({ base, refreshKey = 0 }: { base: string | null;
         </Card>
         {problem}
         <Button title="Скачать" icon="send" large onPress={download} testID="update-download" />
+        <Button title="Проверить версию ещё раз" kind="quiet" onPress={() => run.current('manual')} />
       </ScrollView>
     </Modal>;
   }

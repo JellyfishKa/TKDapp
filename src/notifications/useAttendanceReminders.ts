@@ -25,7 +25,7 @@ export function useAttendanceReminders(data: AppData | null, server: string, pha
       if (phase === 'connect' || phase === 'login') void clearAttendanceReminders().catch(error => console.warn('Clearing attendance reminders failed:', error));
       return;
     }
-    void syncAttendanceReminders(account, data.collections, data.staff).catch(error => console.warn('Planning attendance reminders failed:', error));
+    void syncAttendanceReminders(account, data.collections, data.staff, phase === 'ready' && AppState.currentState === 'active').catch(error => console.warn('Planning attendance reminders failed:', error));
   }, [account, data?.collections, data?.staff, phase, resume]);
   useEffect(() => {
     if (!target || !data || phase !== 'ready') return;

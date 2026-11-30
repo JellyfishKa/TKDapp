@@ -7,10 +7,10 @@ export const MAX_REMINDERS = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ReminderLesson = { lessonId: string; groupId: string; dueAt: number; missing: number; needsDecision: boolean };
-export type ReminderPlan = { key: string; at?: number; daily?: { hour: number; minute: number }; lesson?: ReminderLesson };
+export type ReminderPlan = { key: string; at?: number; daily?: { hour: number; minute: number }; lesson?: ReminderLesson; followUpDueAt?: number };
 
 function assignedTo(lesson: Entity, collections: Collections, staff: Staff): boolean {
-  if (sameId(lesson.conductedBy, staff.id)) return true;
+  if (lesson.conductedBy != null && lesson.conductedBy !== '') return sameId(lesson.conductedBy, staff.id);
   if (lesson.coachId != null && lesson.coachId !== '') return sameId(lesson.coachId, staff.id);
   if ((collections.staffGrants || []).some(grant => sameId(grant.staffId, staff.id) && sameId(grant.groupId, lesson.groupId))) return true;
   return staff.role === 'coach' && staff.groupIds.some(groupId => sameId(groupId, lesson.groupId));
@@ -47,14 +47,24 @@ export function outstandingLessons(collections: Collections, staff: Staff, now =
 }
 
 /** Daily summaries are at 20:00 device time; one-off reminders follow absolute lesson end timestamps. */
-export function attendanceReminderPlan(collections: Collections, staff: Staff, now = Date.now()): ReminderPlan[] {
+export function attendanceReminderPlan(collections: Collections, staff: Staff, now = Date.now(), delayedDaily = false): ReminderPlan[] {
   const lessons = reminderLessons(collections, staff);
   const horizon = now + REMINDER_HORIZON_DAYS * DAY_MS;
   const plan: ReminderPlan[] = lessons.filter(lesson => lesson.dueAt > now && lesson.dueAt <= horizon)
-    .slice(0, MAX_REMINDERS - REMINDER_HORIZON_DAYS - 1)
+    .slice(0, delayedDaily ? MAX_REMINDERS - 1 : MAX_REMINDERS - REMINDER_HORIZON_DAYS - 1)
     .map(lesson => ({ key: 'lesson:' + lesson.lessonId + ':' + lesson.dueAt, at: lesson.dueAt, lesson }));
-  if (lessons.some(lesson => lesson.dueAt <= now)) {
+  const first = lessons[0];
+  if (!first || first.dueAt > horizon) return plan;
+  const firstEvening = new Date(first.dueAt);
+  firstEvening.setDate(firstEvening.getDate() + 1);
+  firstEvening.setHours(20, 0, 0, 0);
+  const nextEvening = new Date(now);
+  nextEvening.setHours(20, 0, 0, 0);
+  if (nextEvening.getTime() <= now) nextEvening.setDate(nextEvening.getDate() + 1);
+  if (firstEvening.getTime() <= nextEvening.getTime()) {
     plan.push({ key: 'daily', daily: { hour: 20, minute: 0 } });
+  } else if (delayedDaily) {
+    plan.push({ key: 'follow-up:' + first.dueAt, followUpDueAt: first.dueAt, at: firstEvening.getTime() });
   } else {
     const dueDay = (at: number) => {
       const date = new Date(at);

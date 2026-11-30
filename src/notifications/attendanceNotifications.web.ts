@@ -5,7 +5,7 @@ import type { ReminderStatus, ReminderTarget } from './attendanceNotifications';
 export async function attendanceReminderStatus(_account: string): Promise<ReminderStatus> {
   return { supported: false, enabled: false, granted: false, canAskAgain: false, scheduled: 0 };
 }
-export async function syncAttendanceReminders(_account: string, _collections: Collections, _staff: Staff): Promise<void> {}
+export async function syncAttendanceReminders(_account: string, _collections: Collections, _staff: Staff, _askOnFirstUse = false): Promise<void> {}
 export async function clearAttendanceReminders(): Promise<void> {}
 export async function setAttendanceRemindersEnabled(_account: string, _enabled: boolean, _collections: Collections, _staff: Staff): Promise<void> {}
 export async function testAttendanceReminder(_account: string): Promise<void> {}

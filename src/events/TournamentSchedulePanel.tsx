@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Collections, Entity } from '../types';
 import { Button, Chips, date, Field, makeStyles, Row, Section, space, type, useBlockStyles } from '../ui';
@@ -12,13 +12,20 @@ export function TournamentSchedulePanel({ collections, eventId }: { collections:
   const slots = useMemo(() => athletes.flatMap(a => a.slots), [athletes]);
   const [query, setQuery] = useState('');
   const [browse, setBrowse] = useState(false);
-  const [day, setDay] = useState('');
-  const [mat, setMat] = useState('');
+  const [selectedDay, setDay] = useState('');
+  const [selectedMat, setMat] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const b = useBlockStyles();
   const s = useStyles();
   const days = [...new Set(slots.map(row => row.day).filter(Boolean))].sort(orderScheduleValues);
+  const day = days.includes(selectedDay) ? selectedDay : '';
   const mats = [...new Set(slots.filter(row => !day || row.day === day).map(row => row.mat).filter(Boolean))].sort(orderScheduleValues);
+  const mat = mats.includes(selectedMat) ? selectedMat : '';
+  // A corrected or replaced protocol can remove a day or dojang during a sync.
+  useEffect(() => {
+    if (selectedDay !== day) { setDay(''); setMat(''); }
+    else if (selectedMat !== mat) setMat('');
+  }, [selectedDay, day, selectedMat, mat]);
   const showResults = browse || !!query.trim();
   const found = showResults ? findTournamentAthletes(athletes, query, day, mat) : [];
   const toggle = () => {

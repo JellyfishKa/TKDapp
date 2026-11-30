@@ -52,16 +52,23 @@ const entriesOf = (collections: Collections, event: Entity) =>
  * A tournament's entries: «В заявке» (verified; with obligatory payment only fully paid ones — the 0.8.x rule),
  * «Ждут ответа или проверки» (the parent or the coach still has to act), «Отказались». A withdrawn entry is in none.
  */
-export function competitionEntries(collections: Collections, event: Entity): { participants: Entity[]; waiting: Entity[]; declined: Entity[] } {
+export function competitionEntries(collections: Collections, event: Entity): { participants: Entity[]; awaitingPayment: Entity[]; waiting: Entity[]; declined: Entity[] } {
   const entries = entriesOf(collections, event);
-  const charges = collections.charges || [];
-  const paid = (entry: Entity) => {
-    if (!event.paymentRequired) return true;
-    const open = charges.filter(charge => sameId(charge.eventEntryId ?? charge.event_entry_id, entry.id) && charge.status === 'open');
-    return open.length > 0 && open.every(charge => Number(charge.paidKopecks || 0) >= Number(charge.amountKopecks || 0));
-  };
+  const requiresPayment = (event.paymentRequired ?? event.payment_required) === true;
+  const paid = new Map<string, boolean>();
+  if (requiresPayment) {
+    for (const charge of collections.charges || []) {
+      const entryId = asText(charge.eventEntryId ?? charge.event_entry_id);
+      if (!entryId || charge.status !== 'open') continue;
+      const amount = charge.amountKopecks ?? charge.amount_kopecks;
+      const received = Number(charge.paidKopecks ?? charge.paid_kopecks ?? 0);
+      paid.set(entryId, paid.get(entryId) !== false && amount != null && received >= Number(amount));
+    }
+  }
+  const verified = entries.filter(entry => asText(entry.status) === 'verified');
   return {
-    participants: entries.filter(entry => asText(entry.status) === 'verified' && paid(entry)),
+    participants: verified.filter(entry => !requiresPayment || paid.get(asText(entry.id))),
+    awaitingPayment: requiresPayment ? verified.filter(entry => !paid.get(asText(entry.id))) : [],
     waiting: entries.filter(entry => asText(entry.status) !== 'verified' && !INACTIVE_ENTRY_STATUSES.includes(asText(entry.status))),
     declined: entries.filter(entry => INACTIVE_ENTRY_STATUSES.includes(asText(entry.status))),
   };
@@ -82,7 +89,8 @@ export function eventCardLine(collections: Collections, event: Entity): string {
     return [`мест ${seats.taken} из ${seats.capacity}`, waitlisted ? `в листе ожидания ${waitlisted}` : '', waiting ? `ждут ответа ${waiting}` : ''].filter(Boolean).join(', ');
   }
   const lists = competitionEntries(collections, event);
-  return `в заявке ${lists.participants.length}, ждут ответа ${lists.waiting.length}`;
+  return [`в заявке ${lists.participants.length}`, `ждут ответа ${lists.waiting.length}`,
+    lists.awaitingPayment.length ? `оплата не подтверждена: ${lists.awaitingPayment.length}` : ''].filter(Boolean).join(', ');
 }
 
 /**

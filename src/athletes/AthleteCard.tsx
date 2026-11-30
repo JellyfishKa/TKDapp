@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { BackHandler } from '../backHandler';
 import { Collections, Entity, Parent, Role, asText, entityName, sameId } from '../types';
@@ -57,13 +57,21 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
   const { busy, error, setError, run } = useCommandRunner(onCommand);
   const waitingToSend = (collections.athletes || []).find(a => sameId(a.id, athleteId))?.pendingSync === true;
   useEffect(() => { if (!waitingToSend) setSavedNotice(false); }, [waitingToSend]);
+  const initialDetails = useRef('');
+  const dirtyDetails = mode === 'details' && JSON.stringify([name, birth, status, inactiveFrom, reason]) !== initialDetails.current;
+  const leaveEditor = useCallback(() => {
+    if (busy) return;
+    const leave = () => { setError(''); setMode('view'); };
+    if (dirtyDetails) confirmAction('Выйти без сохранения?', 'Введённые изменения в карточке будут потеряны.', 'Выйти без сохранения', leave);
+    else leave();
+  }, [busy, dirtyDetails, setError]);
   // Android back closes «Изменить данные» / «Изменить группы» first (newest BackHandler listener runs first,
   // before the navigation stack's one). The hall picker is a Modal and closes through onRequestClose.
   useEffect(() => {
     if (mode !== 'details' && mode !== 'groups' && mode !== 'family') return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { setError(''); setMode('view'); return true; });
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { leaveEditor(); return true; });
     return () => subscription.remove();
-  }, [mode, setError]);
+  }, [mode, leaveEditor]);
   const athlete = (collections.athletes || []).find(a => sameId(a.id, athleteId));
   if (!athlete) return <View style={ui.screen}><View style={ui.content}><ScreenHeader title="Спортсмен" purpose="Карточка спортсмена." onBack={onBack} />
     <Text style={ui.strong}>Спортсмен не найден</Text><Text style={ui.help}>Возможно, он ещё не загружен. Обновите данные и откройте карточку снова.</Text></View></View>;
@@ -96,6 +104,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
     try { await Linking.openURL(href); } catch { setError('Не удалось открыть звонок. Наберите номер вручную: ' + number); }
   }
   function openDetails() {
+    initialDetails.current = JSON.stringify([entityName(athlete!), toDateInput(athlete!.birthDate), inactive ? 'inactive' : 'active', toDateInput(athlete!.inactiveFrom), '']);
     setName(entityName(athlete!)); setBirth(toDateInput(athlete!.birthDate)); setStatus(inactive ? 'inactive' : 'active');
     setInactiveFrom(toDateInput(athlete!.inactiveFrom)); setReason(''); setError(''); setMode('details');
   }
@@ -152,14 +161,17 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
 
   return <View style={ui.screen}>
     <ScrollView contentContainerStyle={ui.content} keyboardShouldPersistTaps="handled">
-      <ScreenHeader title="Карточка спортсмена" purpose="Данные, группы, посещаемость и оплаты." onBack={mode === 'view' ? onBack : () => { setError(''); setMode('view'); }} />
-      <DuplicateNotice collections={collections} athleteId={athlete.id} role={role} />
+      <ScreenHeader title="Карточка спортсмена" purpose="Данные, группы, посещаемость и оплаты." onBack={mode === 'view' ? onBack : leaveEditor} />
       <Text style={ui.title}>{entityName(athlete)}</Text>
       {grading ? <Text testID="athlete-card-grade" style={ui.strong}>{grading}</Text> : null}
       <Text style={ui.text}>{[ageLabel(age), formatRuDate(athlete.birthDate) ? `родился(ась) ${formatRuDate(athlete.birthDate)}` : 'дата рождения не указана'].filter(Boolean).join(' · ')}</Text>
       {former ? <View style={[ui.badge, { backgroundColor: colors.page }]}><Text style={[ui.badgeText, { color: colors.muted }]}>Больше не занимается в ваших группах</Text></View>
         : <View style={[ui.badge, { backgroundColor: inactive ? colors.dangerBg : colors.successBg }]}><Text style={[ui.badgeText, { color: inactive ? colors.danger : colors.success }]}>
           {inactive ? `Не занимается${formatRuDate(athlete.inactiveFrom) ? ` с ${formatRuDate(athlete.inactiveFrom)}` : ''}` : 'Занимается'}</Text></View>}
+      {mode === 'view' && !isAnonymized(athlete) && !pending && !asText(athlete.id).startsWith('local:') ? <>
+        <DuplicateNotice collections={collections} athleteId={athlete.id} role={role} />
+        {canMergeManually(role) ? <Btn testID="athlete-merge-pick" kind="quiet" accent={accent} title="Найти дубликат карточки" onPress={() => nav.navigate({ name: 'mergePick', athleteId: athlete.id })} /> : null}
+      </> : null}
       {savedNotice && pending ? <Text style={[ui.help, { color: colors.success }]} accessibilityLiveRegion="polite">Изменения сохранены на этом устройстве и отправятся на сервер, когда будет интернет.</Text>
         : pending ? <Text style={ui.help}>Есть изменения, которые ещё не отправлены на сервер.</Text> : null}
       {notice ? <Text style={[ui.help, { color: colors.success }]} accessibilityLiveRegion="polite">{notice}</Text> : null}
@@ -178,12 +190,11 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
           onChangeText={text => { setReason(text); if (text.trim()) setError(''); }} placeholder="Например: переехал, перешёл в другой клуб" multiline maxLength={1000} /> : null}
         {error ? <Text style={ui.error}>{error}</Text> : null}
         <Btn testID="athlete-details-save" kind="primary" accent={accent} title={busy ? 'Сохраняем…' : 'Сохранить'} disabled={busy} onPress={() => void saveDetails()} />
-        <Btn kind="quiet" accent={accent} title="Отмена" onPress={() => { setError(''); setMode('view'); }} />
+        <Btn kind="quiet" accent={accent} title="Отмена" disabled={busy} onPress={leaveEditor} />
       </Section> : null}
-      {editor && mode !== 'details' && !isAnonymized(athlete) ? <Btn testID="athlete-details-edit" accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
+      {mode !== 'details' ? <>
+      {editor && mode === 'view' && !isAnonymized(athlete) ? <Btn testID="athlete-details-edit" accent={accent} title={pending ? 'Ждёт отправки' : 'Изменить имя, дату рождения или статус'} disabled={pending} onPress={openDetails} /> : null}
       {editor && pending ? <Text style={ui.help}>Предыдущее изменение ещё не отправлено. Изменить данные или зал снова можно, когда оно уйдёт на сервер.</Text> : null}
-      {canMergeManually(role) && !isAnonymized(athlete) && !pending && !asText(athlete.id).startsWith('local:')
-        ? <Btn testID="athlete-merge-pick" accent={accent} title="Объединить с другой записью" onPress={() => nav.navigate({ name: 'mergePick', athleteId: athlete.id })} /> : null}
       {onOpenProfile && !former ? <Btn testID="athlete-card-profile" accent={accent} title="Профиль и аттестация" accessibilityLabel={`Профиль и аттестация: ${entityName(athlete)}`} onPress={() => onOpenProfile(athlete.id)} /> : null}
 
       <Section title="Зал и группы">
@@ -318,5 +329,6 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
 
       {!editor ? <Text style={ui.help}>{former && canEditAthletes(role) ? 'Спортсмен не в ваших группах: его данные меняет его клуб или администратор.' : 'Данные спортсмена меняет руководитель клуба или администратор.'}</Text> : null}
       {mode === 'view' ? <AnonymizeBlock athlete={athlete} role={role} accent={accent} onCommand={onCommand} /> : null}
+      </> : null}
     </ScrollView></View>;
 }

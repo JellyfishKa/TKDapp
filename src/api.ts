@@ -309,6 +309,6 @@ export async function submitMerge(base: string, token: string, body: MergeReques
 export async function fetchMergeReview(base: string, token: string, mergeId: string): Promise<MergePreview> {
   return parseMergePreview(await request(base, `/api/mobile/athlete-merge/reviews/${encodeURIComponent(mergeId)}`, token, undefined, 'GET', SLOW_REQUEST_TIMEOUT_MS));
 }
-export async function resolveMergeReview(base: string, token: string, mergeId: string, payments: Record<string, PaymentResolution>, entryTokens?: Record<string, string>): Promise<MergeResult> {
-  return request(base, `/api/mobile/athlete-merge/reviews/${encodeURIComponent(mergeId)}`, token, { payments, ...(entryTokens ? { entryTokens } : {}) }, 'POST', SLOW_REQUEST_TIMEOUT_MS);
+export async function resolveMergeReview(base: string, token: string, mergeId: string, payments: Record<string, PaymentResolution>, entryTokens?: Record<string, string>, familyScopeToken?: string): Promise<MergeResult> {
+  return request(base, `/api/mobile/athlete-merge/reviews/${encodeURIComponent(mergeId)}`, token, { payments, ...(familyScopeToken ? { familyScopeToken } : {}), ...(entryTokens ? { entryTokens } : {}) }, 'POST', SLOW_REQUEST_TIMEOUT_MS);
 }

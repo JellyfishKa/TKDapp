@@ -50,6 +50,11 @@ describe('attendance reminder planning', () => {
     expect(outstandingLessons(data, staff, now)[0].missing).toBe(2);
   });
 
+  it('reminds the actual substitute rather than both assigned coaches', () => {
+    const data = { ...base, lessons: [lesson(1, 29, 18, { conductedBy: 9, coachId: 7 })] };
+    expect(outstandingLessons(data, staff, now)).toEqual([]);
+    expect(outstandingLessons(data, { ...staff, id: 9, groupIds: [] }, now)).toHaveLength(1);
+  });
   it('sets first notification 15 minutes after end, never before', () => {
     const data = { ...base, lessons: [lesson(1, 30, 12)] };
     expect(outstandingLessons(data, staff, now)).toEqual([]);
@@ -62,6 +67,14 @@ describe('attendance reminder planning', () => {
     const summaries = attendanceReminderPlan(data, staff, now).filter(item => !item.lesson);
     expect(summaries[0].at).toBe(new Date(2026, 11, 1, 20).getTime());
     expect(summaries.every(item => item.daily === undefined)).toBe(true);
+  });
+
+  it('avoids a second reminder on the same day even when reopened after the first one', () => {
+    const data = { ...base, lessons: [lesson(1, 30, 12)] };
+    const afterLesson = new Date(2026, 10, 30, 14).getTime();
+    const plan = attendanceReminderPlan(data, staff, afterLesson, true);
+    expect(plan).toEqual([{ key: 'follow-up:' + new Date(2026, 10, 30, 13, 15).getTime(),
+      at: new Date(2026, 11, 1, 20).getTime(), followUpDueAt: new Date(2026, 10, 30, 13, 15).getTime() }]);
   });
 
   it('keeps one indefinite daily summary for existing backlog and cancels it when complete', () => {

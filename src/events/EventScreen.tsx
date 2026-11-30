@@ -50,8 +50,7 @@ function useOnce(pending: Set<string>) {
 }
 
 /**
- * 0.9.1 one tournament or camp on its own screen (opened from a card of «Турниры»): header, the three steps
- * «1. Заявка», «2. Лист жеребьёвки», «3. Результаты», the folded lists, and the rare things under «Ещё действия».
+ * Opens a tournament or camp from its card. Tournaments give direct access to the schedule, application and results.
  * A created event is opened by its local id and moves to the server id after the sync.
  */
 export function EventScreen({ eventId, data, add, nav }: Props) {
@@ -157,10 +156,10 @@ function EventHeader({ event, data, extra, onRestore, busy }: { event: Entity; d
 }
 
 /** A folded list: «Ждут ответа: 9» opens on tap. */
-function Fold({ title, count, testID, children, startOpen = false }: { title: string; count?: number; testID?: string; children: React.ReactNode; startOpen?: boolean }) {
+function Fold({ title, subtitle, count, testID, children, startOpen = false }: { title: string; subtitle?: string; count?: number; testID?: string; children: React.ReactNode; startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
   return <View style={{ marginTop: space.m }}>
-    <Row testID={testID} title={count === undefined ? title : `${title}: ${count}`} right={open ? 'Скрыть' : 'Показать'} rightIsAction expanded={open} onPress={() => setOpen(value => !value)} />
+    <Row testID={testID} subtitle={subtitle} title={count === undefined ? title : `${title}: ${count}`} right={open ? 'Скрыть' : 'Показать'} rightIsAction expanded={open} onPress={() => setOpen(value => !value)} />
     {open ? <View>{children}</View> : null}
   </View>;
 }
@@ -224,45 +223,52 @@ function CompetitionView(props: ViewProps) {
   const collections = data.collections;
   const archived = isEventArchived(event);
   const lists = competitionEntries(collections, event);
-  const resultsStarted = resultsOpen(event) && !archived;
+  const resultsStarted = resultsOpen(event);
   // 0.9.0: an invitation waits for a parent who never connected the VK bot (only said when the tariff has the bot).
   const botOn = featureOn(data.license, 'parents');
-  const step = (current: boolean) => current ? 'solid' as const : 'outline' as const;
+  const applicationRow = <Row testID={`application-open-${id(event)}`} title="Заявка" icon="list"
+    subtitle={lists.waiting.length ? `Ждут ответа или проверки: ${lists.waiting.length}` : 'Участники, дисциплины и весовые категории'}
+    onPress={() => nav.navigate({ name: 'application', eventId: event.id, part: 'entries' })} />;
+  const resultsRow = <Row testID="results-open" title="Результаты" icon="check"
+    subtitle={!archived && placesHintVisible(event) && event.startsOn ? `Запись мест с ${date(event.startsOn)}` : 'Места спортсменов по дисциплинам и медали'}
+    onPress={() => nav.navigate({ name: 'results', eventId: event.id })} />;
   return <View>
     <ScreenHeader title={entityName(event)} onBack={nav.back} />
     <EventHeader event={event} data={data} onRestore={() => actions.toggleArchive(false)} busy={actions.once.busy('archive')} />
     <TournamentSchedulePanel collections={collections} eventId={event.id} />
 
-    <Button testID={`application-open-${id(event)}`} title="1. Заявка" icon="list" large kind={step(!resultsStarted)} accessibilityHint="Кто в заявке, дисциплины и весовые категории"
-      onPress={() => nav.navigate({ name: 'application', eventId: event.id, part: 'entries' })} style={{ marginTop: space.m }} />
-    <Button testID="draw-sheet-open" title="2. Лист жеребьёвки" icon="report" large kind="outline" accessibilityHint="Проверка, файл для судей и отправка организатору"
-      onPress={() => nav.navigate({ name: 'application', eventId: event.id, part: 'sheet' })} />
-    {data.staff.role === 'federation_admin' ? <Button testID="federation-application-open" title="Общая заявка федерации" icon="send" kind="outline" accessibilityHint="Все клубы, общий лист жеребьёвки и отправка организатору"
-      onPress={() => nav.navigate({ name: 'federationApplication', eventId: event.id })} /> : null}
-    <Button testID="results-open" title="3. Результаты" icon="check" large kind={step(resultsStarted)}
-      accessibilityHint={resultsStarted ? 'Места спортсменов по дисциплинам, медали и файл с результатами' : event.startsOn ? `Отмечать места можно с ${date(event.startsOn)}. Сейчас — список спортсменов и категории.` : 'Места спортсменов по дисциплинам'}
-      onPress={() => nav.navigate({ name: 'results', eventId: event.id })} />
-    {!archived && placesHintVisible(event) && event.startsOn ? <Text style={blockStyles.help}>{`Места отмечаются в «Результатах» с ${date(event.startsOn)}.`}</Text> : null}
+    {resultsStarted || archived ? resultsRow : applicationRow}
+    {resultsStarted || archived ? applicationRow : resultsRow}
 
-    <Adding {...props} actions={actions} title="Добавить спортсмена в заявку" />
+    <Fold testID="event-preparation" title={archived ? 'Материалы турнира' : 'Подготовка турнира'}
+      subtitle={[data.staff.role === 'federation_admin' ? 'Лист жеребьёвки, общая заявка и состав' : 'Лист жеребьёвки и состав участников',
+        lists.awaitingPayment.length ? `Оплата не подтверждена: ${lists.awaitingPayment.length}` : ''].filter(Boolean).join(' · ')}>
+      <Row testID="draw-sheet-open" title="Лист жеребьёвки" icon="report" onPress={() => nav.navigate({ name: 'application', eventId: event.id, part: 'sheet' })} />
+      {data.staff.role === 'federation_admin' ? <Row testID="federation-application-open" title="Общая заявка федерации" icon="send"
+        onPress={() => nav.navigate({ name: 'federationApplication', eventId: event.id })} /> : null}
+      <Adding {...props} actions={actions} title="Добавить спортсмена в заявку" />
 
-    <Section title="Спортсмены">
-      <Text style={blockStyles.help}>Путь заявки: родитель подтверждает участие, затем тренер проверяет заявку.</Text>
-      {lists.waiting.length ? <Fold title="Ждут ответа или проверки" count={lists.waiting.length} testID="event-waiting">
-        {lists.waiting.map(entry => <EntryRow key={id(entry)} entry={entry} event={event} data={data} actions={actions}
-          extra={asText(entry.status) === 'invited' && botOn && !parentsLinked(collections, entry.athleteId) ? 'Родитель не подключён к боту VK' : undefined} />)}
-      </Fold> : <Text style={blockStyles.help}>Все заявки проверены.</Text>}
-      <Fold title="В заявке" count={lists.participants.length} testID="event-participants">
-        {lists.participants.length ? lists.participants.map(entry => <Row key={id(entry)} title={actions.nameOf(entry)} accessibilityHint="Открыть заявку спортсмена"
-          onPress={() => nav.navigate({ name: 'entryEditor', entryId: entry.id })} />)
-          : <Empty title="Проверенных заявок нет" detail="Когда родитель подтвердит участие, нажмите «Проверить заявку» в списке «Ждут ответа или проверки»." />}
-        {event.paymentRequired ? <Text style={blockStyles.help}>Участвуют только проверенные и оплаченные заявки. После обновления данных сервер пересчитает список.</Text> : null}
-      </Fold>
-      {lists.declined.length ? <Fold title="Отказались" count={lists.declined.length} testID="event-declined">
-        {lists.declined.map(entry => <EntryRow key={id(entry)} entry={entry} event={event} data={data} actions={actions} />)}
-      </Fold> : null}
-    </Section>
-    <DeadlineDrops collections={collections} eventId={event.id} />
+      <Section title="Спортсмены">
+        {lists.waiting.length ? <Fold title="Ждут ответа или проверки" count={lists.waiting.length} testID="event-waiting">
+          {lists.waiting.map(entry => <EntryRow key={id(entry)} entry={entry} event={event} data={data} actions={actions}
+            extra={asText(entry.status) === 'invited' && botOn && !parentsLinked(collections, entry.athleteId) ? 'Родитель не подключён к боту VK' : undefined} />)}
+        </Fold> : <Text style={blockStyles.help}>Заявок, ожидающих ответа или проверки, нет.</Text>}
+        {lists.awaitingPayment.length > 0 && <Fold title="Оплата не подтверждена" count={lists.awaitingPayment.length} testID="event-awaiting-payment">
+          {lists.awaitingPayment.map(entry => <Row key={id(entry)} title={actions.nameOf(entry)} subtitle="Заявка проверена"
+            onPress={() => nav.navigate({ name: 'entryEditor', entryId: entry.id })} />)}
+        </Fold>}
+        <Fold title="В заявке" count={lists.participants.length} testID="event-participants">
+          {lists.participants.length ? lists.participants.map(entry => <Row key={id(entry)} title={actions.nameOf(entry)} accessibilityHint="Открыть заявку спортсмена"
+            onPress={() => nav.navigate({ name: 'entryEditor', entryId: entry.id })} />)
+            : <Empty title="Участников пока нет" detail={lists.awaitingPayment.length ? 'Проверенные заявки ждут подтверждения оплаты.' : 'Здесь появятся спортсмены с подтверждённым участием.'} />}
+          {(event.paymentRequired ?? event.payment_required) ? <Text style={blockStyles.help}>Участвуют только проверенные и оплаченные заявки. После обновления данных сервер пересчитает список.</Text> : null}
+        </Fold>
+        {lists.declined.length ? <Fold title="Отказались" count={lists.declined.length} testID="event-declined">
+          {lists.declined.map(entry => <EntryRow key={id(entry)} entry={entry} event={event} data={data} actions={actions} />)}
+        </Fold> : null}
+      </Section>
+      <DeadlineDrops collections={collections} eventId={event.id} />
+    </Fold>
 
     <MoreActions {...props} actions={actions} />
   </View>;

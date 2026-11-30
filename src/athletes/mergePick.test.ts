@@ -30,14 +30,19 @@ describe('manual merge entry (0.9.1)', () => {
     expect(mergePairId('local:a1', 5)).toBeNull();
     expect(mergePairId(5, '')).toBeNull();
     expect(mergePairId(5, 5.5)).toBeNull();
+    expect(mergePairId(5, 5)).toBeNull();
   });
   it('list: without the athlete itself, anonymized and not yet synced records; sorted by name', () => {
-    expect(mergeCandidates(c, 5, '').rows.map(r => r.id)).toEqual(['3', '12', '8']);
+    expect(mergeCandidates(c, 5, '').rows).toEqual([]);
+    const withPairs = { ...c, athleteDuplicates: ['12','8','20','9'].map(id => ({ id: '5:' + id, athleteA: '5', athleteB: id })) };
+    expect(mergeCandidates(withPairs, 5, '').rows.map(r => r.id)).toEqual(['12','8']);
+    expect(mergeCandidates(c, 5, '№ 12').rows.map(r => r.id)).toEqual(['12']);
+    expect(mergeCandidates(c, 5, '07.07.2012').rows.map(r => r.id)).toEqual(['8']);
   });
   it('a row has name, birth date and groups', () => {
-    const row = mergeCandidates(c, 5, '').rows.find(r => r.id === '8')!;
+    const row = mergeCandidates(c, 5, 'иван').rows.find(r => r.id === '8')!;
     expect(row).toMatchObject({ name: 'Сидоров Иван', birth: '07.07.2012', groups: 'Дети, Взрослые' });
-    expect(mergeCandidates(c, 5, '').rows.find(r => r.id === '12')!.groups).toBe('');
+    expect(mergeCandidates(c, 5, 'петрова').rows.find(r => r.id === '12')!.groups).toBe('');
   });
   it('search by name words, any order, ё = е', () => {
     expect(mergeCandidates(c, 5, 'петрова').rows.map(r => r.id)).toEqual(['12']);
@@ -46,7 +51,7 @@ describe('manual merge entry (0.9.1)', () => {
   });
   it('a long list is cut and says how many are hidden', () => {
     const many: Collections = { athletes: Array.from({ length: MERGE_PICK_LIMIT + 7 }, (_, i) => ({ id: i + 100, fullName: `Имя ${String(i).padStart(3, '0')}` })) };
-    const result = mergeCandidates(many, 1, '');
+    const result = mergeCandidates(many, 1, 'имя');
     expect(result.rows).toHaveLength(MERGE_PICK_LIMIT);
     expect(result.more).toBe(7);
   });

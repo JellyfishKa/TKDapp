@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'ru.tkdapp.attendance'
+version = '1.0.0'
+
+android {
+  namespace 'ru.tkdapp.attendance'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+}
+
+def notificationsProject = findProject(':expo-notifications')
+def notificationsVersion = new groovy.json.JsonSlurper().parse(file('../../../node_modules/expo-notifications/package.json')).version
+dependencies {
+  implementation(notificationsProject ?: "host.exp.exponent:expo.modules.notifications:$notificationsVersion")
+}

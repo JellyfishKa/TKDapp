@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildAppVersion, checkForUpdate, RECHECK_THROTTLE_MS, shouldRecheck, compareVersion, fetchAppVersion, installedVersion, isSafeDownloadUrl, parseAppVersion, remindLater, REMIND_LATER_MS, saveAppVersion, UpdateStorage } from './appUpdate';
+import { buildAppVersion, checkForUpdate, RECHECK_THROTTLE_MS, shouldRecheck, compareVersion, fetchAppVersion, installedVersion, isSafeDownloadUrl, parseAppVersion, refreshedUpdate, remindLater, REMIND_LATER_MS, saveAppVersion, UpdateStorage } from './appUpdate';
 
 const release = { latestVersion: '0.3.0', latestVersionCode: 6, minVersionCode: 0, downloadUrl: 'https://drive.google.com/file/d/abc/view', notes: 'Новое' };
 const installed = { versionName: '0.2.0', versionCode: 5 };
@@ -10,6 +10,15 @@ const memory = (): UpdateStorage & { data: Map<string, string> } => {
 };
 
 describe('app update check', () => {
+  it('keeps a confirmed minimum through a failed recheck and accepts an explicit server rollback', () => {
+    const installed = { versionName: '0.9.6', versionCode: 31 };
+    const blocked = { installed, status: 'required' as const, info: { ...release, latestVersionCode: 32, minVersionCode: 32 } };
+    const offline = { installed, status: 'none' as const, info: null };
+    const optional = { installed, status: 'optional' as const, info: { ...blocked.info, minVersionCode: 26 } };
+    expect(refreshedUpdate(blocked, offline)).toBe(blocked);
+    expect(refreshedUpdate(blocked, optional)).toBe(optional);
+    expect(refreshedUpdate(null, offline)).toBe(offline);
+  });
   it('reads the installed build from app.json', () => {
     const v = installedVersion();
     expect(v.versionName).toMatch(/^\d+\.\d+\.\d+(?:\.\d+)?$/);
@@ -42,6 +51,7 @@ describe('app update check', () => {
     expect(parseAppVersion({ ...release, downloadUrl: 'https://evil.example.com/a.apk' })).toBeNull();
     expect(parseAppVersion({ ...release, latestVersionCode: '6' })).toBeNull();
     expect(parseAppVersion('x')).toBeNull();
+    expect(parseAppVersion({ ...release, minVersionCode: release.latestVersionCode + 1 })).toBeNull();
     expect(parseAppVersion(release)).toEqual(release);
   });
 

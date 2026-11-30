@@ -23,7 +23,7 @@ export type MergeChoices = { fields: Record<string, Side>; charges: Record<strin
 export type MergeReview = { mergeId: string; requestedBy: string | null; requestedAt: string | null; choices: MergeChoices };
 export type MergePreview = {
   pairId: string; kept: MergeAthlete; removed: MergeAthlete;
-  fields: MergeField[]; familyFields: MergeField[]; sameFamily: boolean; siblings: number;
+  fields: MergeField[]; familyFields: MergeField[]; sameFamily: boolean; siblings: number; familyContactProblem?: string | null; familyScope?: { children: string[]; count: number; token: string | null } | null;
   charges: ChargeCollision[]; entries: EntryCollision[]; attendanceBoth: number;
   doublePayments: DoublePayment[];
   /** Only the administrator decides a double payment at once. */
@@ -32,7 +32,7 @@ export type MergePreview = {
 };
 /** `covering` = whose money covers the month; `other` = where the other record's money goes. */
 export type PaymentResolution = { covering: Side; other: 'overpayment' | { moveToChargeId: string } };
-export type MergeRequest = { keptId: string; removedId: string; versions: Record<string, number> } & MergeChoices & { payments?: Record<string, PaymentResolution>; entryTokens?: Record<string, string> };
+export type MergeRequest = { keptId: string; removedId: string; versions: Record<string, number> } & MergeChoices & { familyScopeToken?: string; payments?: Record<string, PaymentResolution>; entryTokens?: Record<string, string> };
 export type MergeResult = { status: 'merged'; keptId: string; mergeId: string } | { status: 'review'; mergeId: string };
 
 export const MERGE_OFFLINE = 'Объединение работает только при подключении к интернету. Подключитесь и откройте экран снова.';

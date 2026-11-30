@@ -29,13 +29,13 @@ export type ApplicationScreenProps = {
   /** Only this club's entries (from «Общая заявка федерации»; NO_CLUB = athletes without a club). */
   clubId?: string;
   /**
-   * 0.9.1 step of the event screen: 'entries' = «1. Заявка» (the athletes and their disciplines, no file block);
-   * 'sheet' = «2. Лист жеребьёвки» (everything). Unset = the whole screen under its old title.
+   * 0.9.1 step of the event screen: 'entries' = «Заявка» (the athletes and their disciplines, no file block);
+   * 'sheet' = «Лист жеребьёвки» (everything). Unset = the whole screen under its old title.
    */
   part?: 'entries' | 'sheet';
 };
 
-const PART_TITLES = { entries: '1. Заявка', sheet: '2. Лист жеребьёвки' } as const;
+const PART_TITLES = { entries: 'Заявка', sheet: 'Лист жеребьёвки' } as const;
 
 const OFFLINE = 'Нет интернета. Проверка на сервере и лист жеребьёвки работают только с интернетом. Заявку можно заполнять и без него.';
 type Filter = 'all' | 'problems';

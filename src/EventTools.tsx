@@ -166,7 +166,7 @@ export function EventTools({ event, accent, onUpdate, isAdmin = false, canEditOr
       <Field label="Описание" value={description} onChangeText={edit('description', setDescription)} multiline maxLength={EVENT_DESCRIPTION_MAX} />
       {fields.organizerEmail ? <>
         <Field testID="event-organizer-email" label="Почта организатора" value={organizerEmail} onChangeText={edit('organizerEmail', setOrganizerEmail)} keyboardType="email-address" maxLength={255} placeholder="org@example.ru"
-          error={emailCheck.ok ? undefined : emailCheck.emailError} hint="Сюда уйдёт заявка кнопкой «Отправить организатору» на экране «2. Лист жеребьёвки»." />
+          error={emailCheck.ok ? undefined : emailCheck.emailError} hint="Сюда уйдёт заявка кнопкой «Отправить организатору» в разделе «Подготовка турнира» → «Лист жеребьёвки»." />
         <Field testID="event-organizer-cc" label="Копия" value={organizerEmailCc} onChangeText={edit('organizerEmailCc', setOrganizerEmailCc)} keyboardType="email-address" maxLength={500} placeholder="Необязательно"
           error={emailCheck.ok ? undefined : emailCheck.ccError} hint="Ещё адреса через запятую, например судейская коллегия. Можно оставить пустым." />
       </> : null}
