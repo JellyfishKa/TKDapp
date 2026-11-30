@@ -12,7 +12,7 @@ const memory = (): UpdateStorage & { data: Map<string, string> } => {
 describe('app update check', () => {
   it('reads the installed build from app.json', () => {
     const v = installedVersion();
-    expect(v.versionName).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(v.versionName).toMatch(/^\d+\.\d+\.\d+(?:\.\d+)?$/);
     expect(v.versionCode).toBeGreaterThan(0);
   });
 
@@ -28,6 +28,8 @@ describe('app update check', () => {
   it('accepts only https links to Drive / the federation site', () => {
     expect(isSafeDownloadUrl('https://drive.google.com/file/d/abc/view')).toBe(true);
     expect(isSafeDownloadUrl('https://docs.google.com/uc?id=1')).toBe(true);
+    expect(isSafeDownloadUrl('https://itftkdrm.ru:8443/app.apk')).toBe(false);
+    expect(isSafeDownloadUrl('https://itftkdrm.ru.example.org/app.apk')).toBe(false);
     expect(isSafeDownloadUrl('http://drive.google.com/x')).toBe(false);
     expect(isSafeDownloadUrl('https://drive.google.com.evil.com/x')).toBe(false);
     expect(isSafeDownloadUrl('https://u:p@drive.google.com/x')).toBe(false);
@@ -79,6 +81,12 @@ describe('administrator form', () => {
   const form = { latestVersion: '0.3.0', latestVersionCode: '6', minVersionCode: '', downloadUrl: ' https://drive.google.com/file/d/abc/view ', notes: ' Новое ' };
   it('builds the payload with trimmed values and default minimum 0', () => {
     expect(buildAppVersion(form)).toEqual({ ok: true, payload: release });
+  });
+  it('accepts a four-part release on the federation host and compares it with an older version code', async () => {
+    const direct = { ...release, latestVersion: '0.9.4.1', latestVersionCode: 29, downloadUrl: 'https://itftkdrm.ru/app/releases/TKDapp-0.9.4.1.apk' };
+    expect(buildAppVersion({ ...form, latestVersion: direct.latestVersion, latestVersionCode: '29', downloadUrl: direct.downloadUrl })).toEqual({ ok: true, payload: direct });
+    const info = await fetchAppVersion('https://itftkdrm.ru', ok(direct));
+    expect(compareVersion({ versionName: '0.9.4', versionCode: 28 }, info)).toBe('optional');
   });
   it('explains what is wrong', () => {
     for (const patch of [{ latestVersion: 'abc' }, { latestVersionCode: '0' }, { latestVersionCode: '6.5' }, { minVersionCode: '7' }, { minVersionCode: 'x' }, { downloadUrl: 'https://example.com/a' }, { notes: 'x'.repeat(2001) }]) {

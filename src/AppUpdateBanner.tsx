@@ -62,8 +62,8 @@ export function AppUpdateBanner({ base, refreshKey = 0 }: { base: string | null;
         {info.notes ? <Card><Text style={s.notes}>{info.notes}</Text></Card> : null}
         <Card>
           <Text style={s.stepsTitle}>Как обновить</Text>
-          <Text style={s.step}>1. Нажмите «Скачать»: откроется файл на Google Диске.</Text>
-          <Text style={s.step}>2. Скачайте его (приложение «Google Диск» или браузер) и откройте скачанный файл.</Text>
+          <Text style={s.step}>1. Нажмите «Скачать», чтобы открыть ссылку на обновление.</Text>
+          <Text style={s.step}>2. После загрузки откройте APK из списка скачанных файлов.</Text>
           <Text style={s.step}>3. Если телефон спросит, разрешите установку из этого источника.</Text>
           <Text style={s.step}>4. Установите поверх старой версии: данные и вход сохранятся. Удалять приложение не нужно.</Text>
         </Card>

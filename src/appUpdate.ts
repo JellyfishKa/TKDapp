@@ -1,6 +1,6 @@
 import appConfig from '../app.json';
 
-// In-app update check (no app store): the federation administrator publishes the newest APK on Google Drive and
+// In-app update check (no app store): the federation administrator publishes the newest APK and
 // sets the version numbers; the app asks `GET /api/mobile/app-version` and compares versionCodes. Pure logic with
 // injectable fetch / storage / clock, no native modules, so it is unit-tested and can never break sync: every
 // network or parsing problem simply means «no update».
@@ -15,7 +15,7 @@ export type UpdateStorage = { get: (key: string) => Promise<string | null>; put:
 export const UPDATE_TIMEOUT_MS = 5000;
 export const REMIND_LATER_MS = 24 * 60 * 60 * 1000;
 export const REMIND_KEY = 'app_update_remind';
-export const ALLOWED_DOWNLOAD_HOSTS = ['drive.google.com', 'docs.google.com', 'tkdrm.ru'];
+export const ALLOWED_DOWNLOAD_HOSTS = ['drive.google.com', 'docs.google.com', 'tkdrm.ru', 'itftkdrm.ru'];
 
 /** Version of the installed build. app.json is baked into the JS bundle at build time, so it always matches the APK. */
 export function installedVersion(): InstalledVersion {
@@ -28,7 +28,7 @@ export function isSafeDownloadUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && ALLOWED_DOWNLOAD_HOSTS.includes(url.hostname.toLowerCase());
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && ALLOWED_DOWNLOAD_HOSTS.includes(url.hostname.toLowerCase());
   } catch { return false; }
 }
 
@@ -118,7 +118,7 @@ export function buildAppVersion(form: AppVersionForm): AppVersionBuild {
   if (!Number.isSafeInteger(minVersionCode) || minVersionCode > 2147483647) return { ok: false, error: 'Минимальный код — целое число или пусто.' };
   if (minVersionCode > latestVersionCode) return { ok: false, error: 'Минимальный код не может быть больше кода новой версии.' };
   const downloadUrl = form.downloadUrl.trim();
-  if (!isSafeDownloadUrl(downloadUrl)) return { ok: false, error: 'Нужна ссылка https на Google Drive (drive.google.com или docs.google.com).' };
+  if (!isSafeDownloadUrl(downloadUrl)) return { ok: false, error: 'Укажите HTTPS-ссылку на APK с сайта федерации или Google Диска.' };
   const notes = form.notes.trim();
   if (notes.length > 2000) return { ok: false, error: 'Описание не длиннее 2000 символов.' };
   return { ok: true, payload: { latestVersion, latestVersionCode, minVersionCode, downloadUrl, notes } };

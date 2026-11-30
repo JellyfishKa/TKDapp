@@ -5,8 +5,8 @@ import { getSession as getStoredSession } from './local';
 import { Button, Card, Field, makeStyles, Notice, ScreenHeader, Section, space, type } from './ui';
 
 /**
- * «Ещё → Обновление приложения» (federation administrator). After uploading a new APK to Google Drive
- * (access «Все, у кого есть ссылка») the administrator enters the version, its versionCode and the link here;
+ * «Ещё → Обновление приложения» (federation administrator). After publishing a new APK
+ * the administrator enters the version, its versionCode and the link here;
  * every phone then offers the update. «Минимальный код» forces the update for builds below it.
  */
 export function AppVersionAdmin({ base, onBack, getSession = getStoredSession }: { base: string; onBack: () => void; getSession?: () => Promise<{ token: string } | null> }) {
@@ -41,13 +41,13 @@ export function AppVersionAdmin({ base, onBack, getSession = getStoredSession }:
   };
 
   return <>
-    <ScreenHeader title="Обновление приложения" purpose="Загрузите новый APK на Google Диск и укажите здесь ссылку: у всех сотрудников появится «Доступна версия…». Нужен интернет." onBack={onBack} />
+    <ScreenHeader title="Обновление приложения" purpose="Укажите версию и общедоступную ссылку на APK с сайта федерации или Google Диска." onBack={onBack} />
     <Card><Text style={s.meta}>{`На этом телефоне: версия ${installed.versionName}, код ${installed.versionCode}`}</Text></Card>
     <Section title="Новая версия">
       <Field label="Версия" value={form.latestVersion} onChangeText={set('latestVersion')} placeholder="0.3.0" keyboardType="numbers-and-punctuation" maxLength={16} testID="update-version" />
       <Field label="Код версии" value={form.latestVersionCode} onChangeText={set('latestVersionCode')} placeholder="6" keyboardType="number-pad" maxLength={10} hint="versionCode сборки: больше, чем у установленной версии." testID="update-code" />
       <Field label="Минимальный код (необязательно)" value={form.minVersionCode} onChangeText={set('minVersionCode')} placeholder="0" keyboardType="number-pad" maxLength={10} hint="Сборки с меньшим кодом получат экран «Нужно обновить» без кнопки «Позже»." testID="update-min" />
-      <Field label="Ссылка на Google Диск" value={form.downloadUrl} onChangeText={set('downloadUrl')} placeholder="https://drive.google.com/file/d/…/view" urlField maxLength={2048} testID="update-url" />
+      <Field label="Ссылка на APK" value={form.downloadUrl} onChangeText={set('downloadUrl')} placeholder="https://itftkdrm.ru/app/releases/…" urlField maxLength={2048} testID="update-url" />
       <Field label="Что нового" value={form.notes} onChangeText={set('notes')} multiline maxLength={2000} testID="update-notes" />
     </Section>
     {error ? <Notice tone="error" title={error} /> : null}
