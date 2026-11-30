@@ -26,7 +26,8 @@ describe('protocol file', () => {
   it('only .htm / .html up to 5 MB', () => {
     expect(protocolFileProblem({ name: 'Протокол.htm', size: 120_000 })).toBeNull();
     expect(protocolFileProblem({ name: 'protocol.HTML', size: null })).toBeNull();
-    expect(protocolFileProblem({ name: 'protocol.xlsx', size: 1000 })).toMatch(/\.htm/);
+    expect(protocolFileProblem({ name: 'protocol.xlsx', size: 1000 })).toBeNull();
+    expect(protocolFileProblem({ name: 'protocol.xls', size: 1000 })).toMatch(/HTML/);
     expect(protocolFileProblem({ name: 'protocol.htm', size: 0 })).toBe('Файл пустой.');
     expect(protocolFileProblem({ name: 'protocol.htm', size: 6 * 1024 * 1024 })).toMatch(/больше 5 МБ/);
   });

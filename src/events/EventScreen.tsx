@@ -23,6 +23,7 @@ import { DeadlineDrops, TripInvitePanel } from './TripPanels';
 import { activeEntries, parentsLinked } from './tripInvite';
 import { WeightCategoriesPanel } from './WeightCategoriesPanel';
 import { isEventArchived } from '../archive';
+import { TournamentSchedulePanel } from './TournamentSchedulePanel';
 
 type AddCommand = (type: string, payload: Record<string, unknown>, entity?: Entity) => Promise<void>;
 type Props = { eventId: string | number; data: AppData; add: AddCommand; nav: Navigation };
@@ -230,6 +231,7 @@ function CompetitionView(props: ViewProps) {
   return <View>
     <ScreenHeader title={entityName(event)} onBack={nav.back} />
     <EventHeader event={event} data={data} onRestore={() => actions.toggleArchive(false)} busy={actions.once.busy('archive')} />
+    <TournamentSchedulePanel collections={collections} eventId={event.id} />
 
     <Button testID={`application-open-${id(event)}`} title="1. Заявка" icon="list" large kind={step(!resultsStarted)} accessibilityHint="Кто в заявке, дисциплины и весовые категории"
       onPress={() => nav.navigate({ name: 'application', eventId: event.id, part: 'entries' })} style={{ marginTop: space.m }} />

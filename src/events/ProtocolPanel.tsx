@@ -83,11 +83,11 @@ export function ProtocolPanel({ event, accent, notSynced, onChanged }: Props) {
 
   const protocol = check?.protocol ?? null;
   const groups = check && protocol ? groupProtocolProblems(check.problems) : [];
-  return <Section title="Протокол организатора" hint="Протокол из программы организатора (файл .htm): приложение найдёт в нём категории наших спортсменов и проверит, всё ли совпадает с заявкой. Работает только с интернетом.">
+  return <Section title="Протокол организатора" hint="Выберите полный протокол в формате HTML или Excel, чтобы сверить категории спортсменов с заявкой. Для загрузки нужен интернет.">
     {protocol ? <Text testID="protocol-current" style={s.current}>{protocolSummary(protocol)}</Text>
       : <Text style={s.help}>{check ? 'Протокол ещё не загружен.' : busy === 'check' ? 'Узнаём, загружен ли протокол…' : 'Нажмите «Проверить протокол», чтобы узнать, загружен ли он (нужен интернет).'}</Text>}
-    <Button testID="protocol-upload" title={busy === 'upload' ? 'Загружаем…' : protocol ? 'Загрузить новый протокол (.htm)' : 'Загрузить протокол (.htm)'} icon="plus" accent={accent}
-      kind={protocol ? 'outline' : 'solid'} disabled={!!busy || notSynced} onPress={() => void upload()} accessibilityHint="Файл .htm или .html до 5 МБ. Нужен интернет." />
+    <Button testID="protocol-upload" title={busy === 'upload' ? 'Загружаем…' : protocol ? 'Загрузить новый протокол' : 'Загрузить протокол'} icon="plus" accent={accent}
+      kind={protocol ? 'outline' : 'solid'} disabled={!!busy || notSynced} onPress={() => void upload()} accessibilityHint="Файл .htm, .html или .xlsx до 5 МБ. Нужен интернет." />
     {protocol ? <Button testID="protocol-delete" title={busy === 'delete' ? 'Удаляем…' : 'Удалить протокол'} kind="danger" accent={accent}
       disabled={!!busy || notSynced} onPress={askDelete} /> : null}
     {notSynced ? <Text style={s.help}>Турнир ещё не отправлен на сервер. Протокол можно будет загрузить после отправки.</Text> : null}

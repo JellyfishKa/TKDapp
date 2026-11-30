@@ -9,7 +9,7 @@ import { DISCIPLINE_LABELS, isDiscipline } from './entryRules';
 
 export const PROTOCOL_MAX_BYTES = 5 * 1024 * 1024;
 /** expo-document-picker types: some Android file managers give .htm files no type, hence also any file. */
-export const PROTOCOL_PICKER_TYPES: readonly string[] = ['text/html', '*/*'];
+export const PROTOCOL_PICKER_TYPES: readonly string[] = ['text/html', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '*/*'];
 
 
 /** Category of one entry and discipline from the uploaded protocol. */
@@ -40,10 +40,10 @@ export function venueLine(placement: Entity | undefined): string {
 }
 
 export type PickedProtocol = { name?: string | null; size?: number | null };
-/** Only .htm / .html up to 5 MB; returns the reason to show or null. */
+/** Only .htm / .html / .xlsx up to 5 MB; returns the reason to show or null. */
 export function protocolFileProblem(file: PickedProtocol): string | null {
   const name = asText(file.name).trim();
-  if (!/\.html?$/i.test(name)) return 'Нужен протокол из программы организатора — файл .htm или .html. Если организатор прислал другой файл, попросите у него протокол в формате HTML.';
+  if (!/\.(?:html?|xlsx)$/i.test(name)) return 'Выберите полный протокол организатора в формате HTML (.htm, .html) или Excel (.xlsx).';
   if (typeof file.size === 'number' && file.size <= 0) return 'Файл пустой.';
   if (typeof file.size === 'number' && file.size > PROTOCOL_MAX_BYTES) return `Файл больше 5 МБ (${(file.size / 1024 / 1024).toFixed(1)} МБ).`;
   return null;
