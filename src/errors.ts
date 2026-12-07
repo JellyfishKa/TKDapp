@@ -10,7 +10,7 @@ export type ProblemInfo = {
   technical: string;
 };
 
-const NETWORK_PATTERN = /network request failed|fetch failed|failed to fetch|networkerror|connectexception|unknownhostexception|unable to resolve host|sockettimeout|timed? ?out|econnrefused|econnreset|enotfound|ehostunreach|connection (refused|reset|abort)|abort/i;
+const NETWORK_PATTERN = /network request failed|fetch failed|failed to fetch|networkerror|connectexception|unknownhostexception|unable to resolve host|sockettimeout|timed? ?out|econnrefused|econnreset|enotfound|ehostunreach|enetunreach|epipe|broken pipe|socket closed|ssl|tls|cert|err_network|err_connection|err_tunnel|proxy|connection (refused|reset|abort)|abort/i;
 export const OFFLINE_MESSAGE = 'Нет связи с сервером. Изменения сохранены на этом устройстве и отправятся позже.';
 export const OFFLINE_SIGN_IN_MESSAGE = 'Нет связи с сервером. Проверьте интернет и адрес сервера.';
 

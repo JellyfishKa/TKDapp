@@ -4,20 +4,20 @@ import { foregroundOn, readableAccent } from '../theme';
 import { Entity } from '../types';
 import { CommandDraft } from './athleteForm';
 import { showAlert } from '../ui/dialog';
-import { makeStyles, useUiTheme } from '../ui';
+import { makeStyles, radius, space, tint, touch, type, useUiTheme } from '../ui';
 
-// Small local building blocks for the athlete screens (base font 16, touch targets ≥ 48dp).
+// Building blocks for the athlete screens, aligned with src/ui tokens and surface hierarchy.
 
 
 type BtnKind = 'primary' | 'outline' | 'quiet' | 'danger';
 export function Btn({ title, onPress, accent, kind = 'outline', disabled, accessibilityLabel, testID }: { title: string; onPress: () => void; accent: string; kind?: BtnKind; disabled?: boolean; accessibilityLabel?: string; testID?: string }) {
   const { colors } = useUiTheme();
   const ui = useUi();
-  const background = kind === 'primary' ? accent : 'transparent';
+  const background = kind === 'primary' ? accent : kind === 'danger' ? colors.dangerBg : kind === 'outline' ? colors.card : 'transparent';
   const color = kind === 'primary' ? foregroundOn(accent) : kind === 'danger' ? colors.danger : readableAccent(accent, colors);
-  const border = kind === 'primary' ? accent : kind === 'danger' ? colors.danger : kind === 'outline' ? readableAccent(accent, colors) : 'transparent';
+  const border = kind === 'primary' ? accent : kind === 'danger' ? tint(colors.danger, 0.4) : kind === 'outline' ? accent : 'transparent';
   return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [ui.btn, { backgroundColor: background, borderColor: border }, (pressed || disabled) && { opacity: disabled ? 0.45 : 0.75 }]}>
+    style={({ pressed }) => [ui.btn, { backgroundColor: background, borderColor: border }, (pressed || disabled) && { opacity: disabled ? 0.45 : 0.78 }]}>
     <Text style={[ui.btnText, { color }]}>{title}</Text>
   </Pressable>;
 }
@@ -63,29 +63,29 @@ export function confirmAction(title: string, message: string, confirmText: strin
 }
 
 export const useUi = makeStyles(({ colors }) => ({
-  screen: { flex: 1, backgroundColor: colors.card },
+  screen: { flex: 1, backgroundColor: colors.page },
   // The route overlay (src/shell/routes.tsx routeOverlay) already pads the top safe-area inset of these self-scrolling screens; 8 matches other stack screens.
-  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 40 },
+  content: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 40 },
   title: { fontSize: 24, fontWeight: '800', color: colors.ink },
-  text: { fontSize: 16, lineHeight: 22, color: colors.ink },
-  strong: { fontSize: 16, lineHeight: 22, color: colors.ink, fontWeight: '700' },
-  help: { fontSize: 15, lineHeight: 21, color: colors.muted, marginVertical: 4 },
-  error: { fontSize: 15, lineHeight: 21, color: colors.danger, marginVertical: 6 },
-  section: { marginTop: 24 },
-  sectionTitle: { fontSize: 19, fontWeight: '800', color: colors.ink, marginBottom: 8 },
-  row: { paddingVertical: 12, borderBottomWidth: 1, borderColor: colors.line, minHeight: 48, justifyContent: 'center' },
-  rowLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  card: { backgroundColor: colors.page, borderRadius: 12, padding: 14, marginVertical: 6 },
-  badge: { alignSelf: 'flex-start', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 5, marginTop: 8 },
-  badgeText: { fontSize: 14, fontWeight: '700' },
-  btn: { minHeight: 48, borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', marginVertical: 6 },
-  btnText: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
+  text: { fontSize: type.body, lineHeight: 22, color: colors.ink },
+  strong: { fontSize: type.body, lineHeight: 22, color: colors.ink, fontWeight: '700' },
+  help: { fontSize: type.small, lineHeight: 20, color: colors.muted, marginVertical: 4 },
+  error: { fontSize: type.small, lineHeight: 20, color: colors.danger, backgroundColor: colors.dangerBg, padding: 10, borderRadius: radius.s, marginVertical: 6, overflow: 'hidden' },
+  section: { marginTop: space.xl },
+  sectionTitle: { fontSize: type.title, fontWeight: '800', color: colors.ink, marginBottom: space.s },
+  row: { paddingVertical: 12, borderBottomWidth: 1, borderColor: colors.line, minHeight: touch, justifyContent: 'center' },
+  rowLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.m },
+  card: { backgroundColor: colors.card, borderRadius: radius.l, borderWidth: 1, borderColor: colors.line, padding: space.l, marginVertical: 6 },
+  badge: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 5, marginTop: 8 },
+  badgeText: { fontSize: type.small, fontWeight: '700' },
+  btn: { minHeight: touch, borderWidth: 1.5, borderRadius: radius.m, paddingHorizontal: 18, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', marginVertical: 5 },
+  btnText: { fontSize: type.body, fontWeight: '700', textAlign: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 6 },
-  chip: { minHeight: 48, borderWidth: 1, borderColor: colors.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8, justifyContent: 'center' },
-  chipText: { fontSize: 16, color: colors.ink, fontWeight: '600' },
-  chipDetail: { fontSize: 14, color: colors.muted, marginTop: 2 },
-  field: { marginVertical: 8 },
-  label: { fontSize: 16, fontWeight: '700', color: colors.ink, marginBottom: 6 },
-  input: { minHeight: 48, borderWidth: 1, borderColor: colors.line, borderRadius: 12, paddingHorizontal: 14, fontSize: 16, color: colors.ink },
-  link: { minHeight: 48, justifyContent: 'center' },
+  chip: { minHeight: touch, borderWidth: 1.5, borderColor: colors.lineStrong, backgroundColor: colors.card, borderRadius: radius.pill, paddingHorizontal: 16, paddingVertical: 8, justifyContent: 'center' },
+  chipText: { fontSize: type.body, color: colors.ink, fontWeight: '600' },
+  chipDetail: { fontSize: type.caption, color: colors.muted, marginTop: 2 },
+  field: { marginVertical: 7 },
+  label: { fontSize: type.small, fontWeight: '700', color: colors.ink, marginBottom: 6 },
+  input: { minHeight: touch + 4, borderWidth: 1.5, borderColor: colors.lineStrong, backgroundColor: colors.card, borderRadius: radius.s, paddingHorizontal: 14, paddingVertical: 10, fontSize: type.body, color: colors.ink },
+  link: { minHeight: touch, justifyContent: 'center' },
 }));

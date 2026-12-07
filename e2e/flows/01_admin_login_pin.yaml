@@ -53,7 +53,7 @@ env:
     visible: "Идёт сейчас"
     timeout: 15000
 - assertVisible: "Младшие"
-- assertVisible: "Отмечены 0 из 11"
+- assertVisible: "Заполнено 0 из 11.*"
 - assertVisible: "Отметить посещение"
 # Relaunch: the PIN screen comes back and the same PIN unlocks the data offline-first.
 - stopApp

@@ -51,6 +51,9 @@ function backendEnv(timezone) {
     RATE_LIMIT_MAX_REQUESTS: '100000', ADMIN_RATE_LIMIT_MAX_REQUESTS: '100000', ONBOARDING_RATE_LIMIT_MAX: '100000', REPEAT_PAYMENT_RATE_LIMIT_MAX: '100000',
     DOCUMENTS_MAIL_TRANSPORT: 'mock', E2E_MAIL_OUTBOX: 'true', VK_GROUP_TOKEN: '', VK_ACCESS_TOKEN: '', MOBILE_TEST_API: BACKEND_URL,
   });
+  for (const key of ['MESSENGER_BOT_SECRET', 'TKDSITE_BOT_TELEGRAM_TEST_IDS', 'TKDSITE_BOT_VK_TEST_IDS']) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
   return env;
 }
 

@@ -235,10 +235,14 @@ function CompetitionView(props: ViewProps) {
   return <View>
     <ScreenHeader title={entityName(event)} onBack={nav.back} />
     <EventHeader event={event} data={data} onRestore={() => actions.toggleArchive(false)} busy={actions.once.busy('archive')} />
-    <TournamentSchedulePanel collections={collections} eventId={event.id} />
+    <Section title="На турнире">
+      <TournamentSchedulePanel collections={collections} eventId={event.id} />
+    </Section>
 
-    {resultsStarted || archived ? resultsRow : applicationRow}
-    {resultsStarted || archived ? applicationRow : resultsRow}
+    <Section title="Заявка и результаты">
+      {resultsStarted || archived ? resultsRow : applicationRow}
+      {resultsStarted || archived ? applicationRow : resultsRow}
+    </Section>
 
     <Fold testID="event-preparation" title={archived ? 'Материалы турнира' : 'Подготовка турнира'}
       subtitle={[data.staff.role === 'federation_admin' ? 'Лист жеребьёвки, общая заявка и состав' : 'Лист жеребьёвки и состав участников',

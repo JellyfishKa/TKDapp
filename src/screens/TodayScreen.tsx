@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Text, View } from 'react-native';
+import { Text, View, useWindowDimensions } from 'react-native';
 import type { AppData } from '../sync';
 import { foregroundOn } from '../theme';
 import { entityName } from '../types';
@@ -25,6 +25,8 @@ type Props = {
 /** «Сегодня»: today's lessons of my groups, what needs attention, frequent actions. */
 export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAttendance, onReviewLesson, onOpenUnassigned, onOpenSync, onNewAthlete, onOpenPayments, onOpenEvents }: Props) {
   const s = useStyles();
+  const { width } = useWindowDimensions();
+  const wide = width >= 960;
   // 0.8.2: the screen stays mounted under the attendance overlay; recompute only when the data changes or a minute passes.
   const minute = Math.floor(now.getTime() / 60000);
   const { today, upcoming } = useMemo(() => homeLessons(data.collections, data.staff, data.outbox, data.idMappings, now), [data.collections, data.staff, data.outbox, data.idMappings, minute]);
@@ -41,15 +43,15 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
     <Text style={s.who}>{data.staff.fullName}</Text>
     <Text style={s.meta}>{roleLabel(data.staff.role)}. Сегодня {longDay(now)}.</Text>
 
-    <Section title="Занятия сегодня" count={today.length || undefined} hint={today.length ? 'Нажмите «Отметить посещение», чтобы отметить, кто пришёл.' : undefined}>
+    <Section title="Занятия сегодня" count={today.length || undefined}>
       {!hasGroups ? <Empty title="У вас пока нет групп" detail="Руководитель клуба назначит вам группы. После этого потяните экран вниз, чтобы обновить данные." />
-        : today.length ? orderedToday.map((card) => <LessonTile key={String(card.lesson.id)} card={card} hero={card === hero} now={now} onPress={() => onMarkAttendance(card)} />)
+        : today.length ? <View style={wide ? s.grid : undefined}>{orderedToday.map((card) => <View key={String(card.lesson.id)} style={wide ? s.gridItem : undefined}><LessonTile card={card} hero={card === hero} now={now} onPress={() => onMarkAttendance(card)} /></View>)}</View>
           : <Empty title="Сегодня занятий нет" detail="Занятия появляются из расписания группы. Вы можете добавить занятие вручную на экране «Все занятия и группы»." action="Все занятия и группы" onAction={onOpenAttendance} />}
       {upcoming.length ? <>
         <Text style={s.subhead}>Ближайшие занятия</Text>
-        {upcoming.map(card => <LessonTile key={String(card.lesson.id)} card={card} hero={false} now={now} showDay onPress={() => onMarkAttendance(card)} />)}
+        <View style={wide ? s.grid : undefined}>{upcoming.map(card => <View key={String(card.lesson.id)} style={wide ? s.gridItem : undefined}><LessonTile card={card} hero={false} now={now} showDay onPress={() => onMarkAttendance(card)} /></View>)}</View>
       </> : null}
-      {hasGroups && today.length ? <Button title="Все занятия и группы" kind="quiet" icon="list" onPress={onOpenAttendance} /> : null}
+      {hasGroups && today.length ? <Button title="Все занятия и группы" kind="quiet" icon="list" onPress={onOpenAttendance} style={wide ? { alignSelf: 'flex-start' } : undefined} /> : null}
     </Section>
 
     {unfinished.length ? <Section title="Требует отметок" count={unfinished.length}>
@@ -93,6 +95,8 @@ function startsIn(card: LessonCard, now: Date): string {
 
 function LessonTile({ card, hero, now, showDay, onPress }: { card: LessonCard; hero: boolean; now: Date; showDay?: boolean; onPress: () => void }) {
   const s = useStyles();
+  const { width } = useWindowDimensions();
+  const wide = width >= 960;
   const { accent, secondary, colors } = useUiTheme();
   const fg = hero ? foregroundOn(accent) : colors.ink;
   const sub = hero ? fg : colors.muted;
@@ -127,6 +131,8 @@ const useStyles = makeStyles(({ colors }) => ({
   meta: { color: colors.muted, fontSize: type.body, lineHeight: 22, marginTop: 2 },
   subhead: { color: colors.ink, fontSize: type.lead, fontWeight: '800', marginTop: space.l, marginBottom: 2 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.m, marginTop: 4 },
+  gridItem: { width: '48.5%', flexGrow: 1, minWidth: 300 },
   tile: { backgroundColor: colors.card, borderRadius: radius.l, borderWidth: 1, borderColor: colors.line, padding: space.l, paddingLeft: space.xl, marginVertical: 6, overflow: 'hidden' },
   pastTile: { backgroundColor: colors.page },
   cancelledTile: { backgroundColor: colors.page, opacity: .75 },

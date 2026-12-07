@@ -180,4 +180,5 @@ async function main() {
   console.log(`seed: ok (lesson ${state.lessonStart} ${TZ}, lessons ${JSON.stringify(state.lessons)})`);
 }
 
-main().catch(error => { console.error('seed failed:', error); process.exit(1); });
+if (require.main === module) main().catch(error => { console.error('seed failed:', error); process.exit(1); });
+module.exports = { post, signInTrusted };

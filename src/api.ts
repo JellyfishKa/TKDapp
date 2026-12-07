@@ -21,9 +21,11 @@ export function normalizeServerUrl(input: string): string {
   return url.origin + url.pathname.replace(/\/$/, '');
 }
 
-/** Default limit of one request; the snapshot of a large federation and file uploads get SLOW_REQUEST_TIMEOUT_MS. */
-export const REQUEST_TIMEOUT_MS = 30_000;
+/** Default limit of one request; 45s gives slow mobile/VPN routes time to finish TLS + response. */
+export const REQUEST_TIMEOUT_MS = 45_000;
 export const SLOW_REQUEST_TIMEOUT_MS = 120_000;
+const TRANSIENT_GATEWAY_STATUSES = new Set([502, 503, 504]);
+const RETRY_DELAY_MS = 600;
 /**
  * fetch with a time limit. React Native's fetch never gives up by itself, so a request stalled on a weak mobile
  * network kept the sync (and the app's sync lock) waiting until the app was restarted. Without an HTTP answer in
@@ -41,11 +43,19 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
 export const UNEXPECTED_ANSWER_MESSAGE = 'Сервер ответил не так, как ожидалось. Проверьте интернет: возможно, сеть Wi-Fi просит войти на своей странице.';
 
 async function request<T>(base: string, path: string, token?: string, body?: unknown, method?: 'GET' | 'POST' | 'PATCH' | 'DELETE', timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
-  const response = await fetchWithTimeout(base + path, {
-    method: method || (body === undefined ? 'GET' : 'POST'),
+  const effectiveMethod = method || (body === undefined ? 'GET' : 'POST');
+  const init: RequestInit = {
+    method: effectiveMethod,
+    cache: 'no-store',
     headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }, timeoutMs);
+  };
+  let response = await fetchWithTimeout(base + path, init, timeoutMs);
+  // Safe single retry for idempotent GETs on transient VPN / proxy gateway errors (502/503/504).
+  if (effectiveMethod === 'GET' && TRANSIENT_GATEWAY_STATUSES.has(response.status)) {
+    await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+    response = await fetchWithTimeout(base + path, init, timeoutMs);
+  }
   const parsed = await response.json().then(value => ({ value }), () => null);
   const json = parsed?.value ?? {};
   if (!response.ok) {

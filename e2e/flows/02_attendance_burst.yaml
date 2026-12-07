@@ -32,4 +32,4 @@ env:
 - extendedWaitUntil:
     visible: "Всё отправлено"
     timeout: 20000
-- assertVisible: "Отмечены 10 из 11"
+- assertVisible: "Заполнено 10 из 11.*"

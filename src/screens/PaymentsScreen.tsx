@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { EventBilling } from '../EventBilling';
 import { equipmentTotals, isEquipmentCharge } from '../equipmentSales';
@@ -9,11 +9,12 @@ import type { AppData } from '../sync';
 import { asText, Entity, entityName, sameId } from '../types';
 import { WebsitePayments } from '../WebsitePaymentsPanel';
 import { formatReceiptAmount, receiptAmount, reviewReceipts } from '../websitePayments';
-import { Button, Chips, chargeAmountText, chargeDiscount, chargeLabel, date, Empty, id, kopecksToInput, makeStyles, moneyKopecks, radius, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
+import { Button, Chips, chargeAmountText, chargeDiscount, chargeLabel, date, Empty, Field, id, kopecksToInput, makeStyles, moneyKopecks, radius, Row, ScreenHeader, Section, space, type, useUiTheme } from '../ui';
 import { MonthlyPaymentsPanel } from './MonthlyPaymentsPanel';
 import type { AddCommand, OpenForm } from './shared';
 
 type Segment = 'monthly' | 'bills' | 'equipment' | 'site';
+type BillFilter = 'all' | 'due' | 'review' | 'paid';
 const settleableKinds = ['event', 'camp', 'travel', 'lodging', 'monthly_subscription', 'annual_membership', 'single_group_lesson', 'individual_lesson'];
 
 function receiptValue(row: Entity): string {
@@ -38,6 +39,26 @@ export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppDa
   // 0.8.5: one long feed became four segments; «Абонементы» is what staff open the tab for most often.
   const [segment, setSegment] = useState<Segment>('monthly');
   const [reviewId, setReviewId] = useState('');
+  const [billSearch, setBillSearch] = useState('');
+  const [billFilter, setBillFilter] = useState<BillFilter>('all');
+  const filteredCharges = useMemo(() => {
+    const query = billSearch.trim().toLocaleLowerCase('ru');
+    return charges.filter(c => {
+      const due = Math.max(0, Number(c.amountKopecks || 0) - Number(c.paidKopecks || 0));
+      const flagged = c.reconciliationRequired === true;
+      if (billFilter === 'due' && (due <= 0 || flagged)) return false;
+      if (billFilter === 'review' && !flagged) return false;
+      if (billFilter === 'paid' && (due > 0 || flagged)) return false;
+      if (!query) return true;
+      const athlete = athletes.find(a => sameId(a.id, c.athleteId));
+      const hay = `${athlete ? entityName(athlete) : ''} ${chargeLabel(c)}`.toLocaleLowerCase('ru');
+      return hay.includes(query);
+    });
+  }, [charges, athletes, billSearch, billFilter]);
+  const filteredDue = useMemo(
+    () => filteredCharges.filter(c => !c.reconciliationRequired).reduce((n, c) => n + Math.max(0, Number(c.amountKopecks || 0) - Number(c.paidKopecks || 0)), 0),
+    [filteredCharges],
+  );
   const online = featureOn(data.license, 'onlinePayments');
   const segments: Array<{ value: Segment; label: string; testID: string }> = [
     { value: 'monthly', label: 'Абонементы', testID: 'payments-segment-monthly' }, { value: 'bills', label: 'Счета', testID: 'payments-segment-bills' },
@@ -49,9 +70,13 @@ export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppDa
   return <View>
     <ScreenHeader title="Оплаты" purpose="Кто сколько должен и что уже оплачено." />
     <View style={s.summary}>
-      <Text style={s.summaryLabel}>Осталось получить</Text>
+      <Text style={s.summaryLabel}>Выставленные счета к оплате</Text>
       <Text style={s.summaryAmount}>{moneyKopecks(outstanding)}</Text>
-      <Text style={s.summaryHint}>{toCheck ? `В сумму не вошли счета для сверки: ${toCheck} ${plural(toCheck, ['счёт', 'счёта', 'счетов'])}.` : 'Сумма по всем неоплаченным счетам.'}</Text>
+      <Text style={s.summaryHint}>{toCheck ? `В сумму не вошли счета для сверки: ${toCheck} ${plural(toCheck, ['счёт', 'счёта', 'счетов'])}.` : 'Только выставленные неоплаченные счета (без прогнозов).'}</Text>
+      <View style={s.quickActions}>
+        <Button testID="payments-debt-reminders" title="Напомнить в VK" kind="outline" icon="send" onPress={() => nav.navigate({ name: 'debtReminders' })} style={{ flex: 1 }} />
+        <Button testID="payments-reports" title="Отчёт в Excel" kind="outline" icon="report" onPress={() => nav.navigate({ name: 'reports' })} style={{ flex: 1 }} />
+      </View>
     </View>
 
     <Chips items={segments} value={shown} onChange={setSegment} wrap />
@@ -67,8 +92,23 @@ export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppDa
       </View> : null}
     </Section> : null}
 
-    {shown === 'bills' ? <><Section title="Счета" count={charges.length || undefined} hint={charges.length ? 'Счёт можно открыть и отметить оплату наличными или переводом.' : undefined}>
-      {charges.length ? charges.map(c => {
+    {shown === 'bills' ? <><Section title="Счета" count={filteredCharges.length || undefined}>
+      {charges.length ? <>
+        <Chips
+          items={[
+            { value: 'all', label: `Все (${charges.length})` },
+            { value: 'due', label: 'К оплате' },
+            ...(toCheck ? [{ value: 'review' as const, label: `На сверку (${toCheck})` }] : []),
+            { value: 'paid', label: 'Оплачено' },
+          ]}
+          value={billFilter}
+          onChange={setBillFilter}
+          wrap
+        />
+        <Field label="Поиск по фамилии или назначению" value={billSearch} onChangeText={setBillSearch} placeholder="Например: Иванов или турнир" />
+        {(billSearch.trim() || billFilter !== 'all') ? <Text style={s.summaryHint}>Показано: {filteredCharges.length} · к оплате: {moneyKopecks(filteredDue)}</Text> : null}
+      </> : null}
+      {filteredCharges.length ? filteredCharges.map(c => {
         const athlete = athletes.find(a => sameId(a.id, c.athleteId));
         const due = Math.max(0, Number(c.amountKopecks || 0) - Number(c.paidKopecks || 0));
         const settleable = c.status === 'open' && due > 0 && settleableKinds.includes(asText(c.kind)) && Number.isSafeInteger(Number(c.id)) && Number(c.id) > 0;
@@ -79,9 +119,10 @@ export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppDa
         const receipts = expanded ? (collections.paymentReceipts || []).filter(row => sameId(row.chargeId, c.id)) : [];
         const candidates = expanded ? reviewReceipts(collections.paymentReceipts || []).filter(row => c.athleteId != null && sameId(row.athleteId, c.athleteId) && row.chargeId == null && !row.periodStart) : [];
         return <View key={id(c)}><Row
-          title={chargeLabel(c)}
-          subtitle={[athlete ? entityName(athlete) : '', chargeDiscount(c) ? chargeAmountText(c) : '', c.dueAt ? `оплатить до ${date(c.dueAt)}` : '', c.reconciliationRequired ? 'старый платёж, нужно сверить' : ''].filter(Boolean).join(', ')}
+          title={athlete ? `${entityName(athlete)} · ${chargeLabel(c)}` : chargeLabel(c)}
+          subtitle={[chargeDiscount(c) ? chargeAmountText(c) : '', c.dueAt ? `оплатить до ${date(c.dueAt)}` : '', c.reconciliationRequired ? 'старый платёж, нужно сверить' : ''].filter(Boolean).join(', ')}
           right={flagged ? (expanded ? 'Свернуть' : 'Сверить') : due === 0 ? 'Оплачено' : moneyKopecks(due)}
+          rightTone={flagged ? 'warning' : due === 0 ? 'success' : undefined}
           rightIsAction={flagged || settleable} expanded={flagged ? expanded : undefined}
           accessibilityHint={flagged ? 'Показать или скрыть сведения для сверки счёта' : settleable ? 'Открывает приём оплаты' : undefined}
           onPress={flagged ? () => setReviewId(expanded ? '' : id(c)) : settleable ? recordPayment : undefined} />
@@ -99,7 +140,7 @@ export function PaymentsScreen({ data, add, openForm, onChanged }: { data: AppDa
             {settleable ? <Button title="Записать новый платёж" kind="outline" accessibilityHint="Открывает форму для суммы, которую вы сейчас приняли" onPress={recordPayment} /> : null}
           </View> : null}
         </View>;
-      }) : <Empty title="Счетов пока нет" detail="Счета появятся здесь после обновления данных. Счёт за турнир или сборы можно выставить ниже." />}
+      }) : <Empty title={charges.length ? 'Подходящих счетов нет' : 'Счетов пока нет'} detail={charges.length ? 'Попробуйте изменить фильтр или очистить поиск.' : 'Счета появятся здесь после обновления данных. Счёт за турнир или сборы можно выставить ниже.'} />}
     </Section>
 
     <View style={s.block}><EventBilling collections={collections} accent={accent} onChanged={onChanged} role={data.staff.role} onCommand={add} /></View></> : null}
@@ -113,6 +154,7 @@ const useStyles = makeStyles(({ colors }) => ({
   summaryLabel: { color: colors.muted, fontSize: type.body, fontWeight: '700' },
   summaryAmount: { color: colors.ink, fontSize: 34, fontWeight: '800', marginTop: 4, fontVariant: ['tabular-nums'] },
   summaryHint: { color: colors.muted, fontSize: type.small, lineHeight: 20, marginTop: 4 },
+  quickActions: { flexDirection: 'row', gap: space.s, marginTop: space.m },
   block: { marginTop: space.l },
   review: { padding: space.m, borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, backgroundColor: colors.card },
   reviewHeading: { color: colors.ink, fontSize: type.body, fontWeight: '700', marginTop: space.s },

@@ -81,7 +81,8 @@ const screens: RouteScreens = {
     onDiscard={c => void discardConflict(c.id).then(reload).catch(failed)} />,
   setup: (_route, { data, server, refresh, nav }) => <SetupScreen data={data} server={server} onChanged={async () => { await refresh(data); }} onBack={nav.back} />,
   theme: (_route, { data, setData, isSyncing, refresh, nav }) => <ThemeScreen data={data} onBack={nav.back} onChanged={async theme => { setData(current => current ? { ...current, federation: theme } : current); await saveProfile(theme, data.staff, data.cursor); while (isSyncing()) await new Promise(resolve => setTimeout(resolve, 100)); await refresh({ ...data, federation: theme }); }} />,
-  reports: (_route, { data, accent, nav }) => <ReportsScreen collections={data.collections} role={data.staff.role} staffId={data.staff.id} accent={accent} onBack={nav.back} />,
+  reports: (_route, { data, accent, selectGroup, setSelectedLesson, nav }) => <ReportsScreen collections={data.collections} role={data.staff.role} staffId={data.staff.id} accent={accent} onBack={nav.back}
+    onOpenLesson={(groupId, lessonId) => { selectGroup(groupId); setSelectedLesson(lessonId); nav.navigate({ name: 'attendance' }); }} />,
   federationReports: (_route, { nav }) => <FederationReportsScreen onBack={nav.back} />,
   account: (_route, { data, server, syncing, refresh, changeFederation, signOutOfAccount, sendThenSignOut, nav }) => <AccountScreen data={data} server={server} syncing={syncing} onSync={() => void refresh(data)} onSignOut={changeFederation}
     onLogout={signOutOfAccount} onSendAndLogout={sendThenSignOut} onOpenSecurity={() => nav.navigate({ name: 'security' })} onOpenAppearance={() => nav.navigate({ name: 'appearance' })} onBack={nav.back} />,

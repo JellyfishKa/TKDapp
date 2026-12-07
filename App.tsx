@@ -19,7 +19,7 @@ import { ErrorBoundary } from './src/ErrorBoundary';
 import { acceptBootstrap, AppData, bootstrap, loadData, readUnsent } from './src/sync';
 import { asText, Entity, Federation, sameId, Tab } from './src/types';
 import { NavigationProvider, useNavigationStack } from './src/navigation';
-import { BottomNav, ThemeStatusBar, UiThemeProvider, useResolvedTheme } from './src/ui';
+import { BottomNav, SideNav, ThemeStatusBar, UiThemeProvider, useResolvedTheme } from './src/ui';
 import { Appearance, DEFAULT_APPEARANCE } from './src/ui/appearance';
 import { AuthScreen, InviteScreen, LoadingScreen, OtherTabScreen } from './src/screens/AuthScreens';
 import { distributionFocusFor } from './src/athletes/DistributionScreen';
@@ -28,10 +28,10 @@ import { EntryForms } from './src/screens/EntryForms';
 import type { EventKind } from './src/events/eventList';
 import { AppUpdateBanner } from './src/AppUpdateBanner';
 import { LicenseContext } from './src/licenseContext';
-import { selectAttendance, unsentCount } from './src/screens/model';
+import { roleLabel, selectAttendance, unsentCount } from './src/screens/model';
 import type { FormInit, FormKind } from './src/screens/shared';
 import { showAlert } from './src/ui/dialog';
-import { WEB_MAX_WIDTH, webColumn } from './src/ui/webLayout';
+import { WEB_DESKTOP_BREAKPOINT, WEB_MAX_WIDTH, webColumn } from './src/ui/webLayout';
 import { TapPrompt } from './src/ui/TapPrompt';
 import { useForeground } from './src/shell/clock';
 import { Phase, signInError, signInFailure, startState } from './src/shell/startup';
@@ -296,21 +296,37 @@ function AppContent({ appearance }: { appearance: AppearanceControl }) {
     changeFederation: () => void changeFederation(), signOutOfAccount: () => void signOutOfAccount(), sendThenSignOut: () => void sendThenSignOut(),
   };
   const status = syncStatus(syncing, data.conflicts.length, unsentCount(data), colors);
+  const desktopWeb = Platform.OS === 'web' && windowSize.width >= WEB_DESKTOP_BREAKPOINT;
 
   return <UiThemeProvider theme={theme}><NavigationProvider value={nav}><LicenseContext.Provider value={{ license: data.license || null, outbox: data.outbox }}>
     <View style={[s.app, webColumn, webColumn && windowSize.width > WEB_MAX_WIDTH && s.webColumnFramed]}>
       <ThemeStatusBar />
-      <View style={[{ flex: 1 }, Platform.OS === 'web' && nav.current ? { display: 'none' } : null]} importantForAccessibility={nav.current ? 'no-hide-descendants' : 'auto'}>
-        <TopBar federation={data.federation} status={status} insets={insets} onOpenSync={() => nav.navigate({ name: 'sync' })} />
-        {syncProblem ? <SyncProblemBanner problem={syncProblem} detail={problemDetail} onToggleDetail={() => sync.setProblemDetail(value => !value)} onRetry={() => void refresh(data)} /> : null}
-        {/* Update check: offline or unreachable means «no update», so it never blocks offline work. */}
-        {/* Web: always the version on the server, there is no APK to update. */}
-        {Platform.OS === 'web' ? null : <View style={{ paddingHorizontal: 12 }}><AppUpdateBanner base={server || null} refreshKey={sync.updateCheckKey} /></View>}
-        <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={[s.page, { paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]} refreshControl={<RefreshControl refreshing={syncing} onRefresh={() => void refresh(data)} tintColor={accent} colors={[accent]} />} keyboardShouldPersistTaps="handled">
-          {tabContent(tab, { data, nav, server, add, openForm, refresh, setTab, setSelectedGroup, setSelectedLesson, openAddAthlete,
-            eventsKind, setEventsKind })}
-        </ScrollView>
-        <BottomNav items={navItems(data.conflicts.length)} active={tab} onChange={setTab} />
+      <View style={[{ flex: 1, flexDirection: desktopWeb ? 'row' : 'column' }, Platform.OS === 'web' && nav.current ? { display: 'none' } : null]} importantForAccessibility={nav.current ? 'no-hide-descendants' : 'auto'}>
+        {desktopWeb ? (
+          <SideNav
+            federation={data.federation}
+            status={status}
+            items={navItems(data.conflicts.length)}
+            active={tab}
+            onChange={setTab}
+            onOpenSync={() => nav.navigate({ name: 'sync' })}
+            staffName={data.staff.fullName}
+            roleText={roleLabel(data.staff.role)}
+          />
+        ) : (
+          <TopBar federation={data.federation} status={status} insets={insets} onOpenSync={() => nav.navigate({ name: 'sync' })} />
+        )}
+        <View style={{ flex: 1 }}>
+          {syncProblem ? <SyncProblemBanner problem={syncProblem} detail={problemDetail} onToggleDetail={() => sync.setProblemDetail(value => !value)} onRetry={() => void refresh(data)} /> : null}
+          {/* Update check: offline or unreachable means «no update», so it never blocks offline work. */}
+          {/* Web: always the version on the server, there is no APK to update. */}
+          {Platform.OS === 'web' ? null : <View style={{ paddingHorizontal: 12 }}><AppUpdateBanner base={server || null} refreshKey={sync.updateCheckKey} /></View>}
+          <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={[s.page, { paddingLeft: insets.left + (desktopWeb ? 28 : 16), paddingRight: insets.right + (desktopWeb ? 28 : 16), paddingTop: desktopWeb ? 20 : undefined }]} refreshControl={<RefreshControl refreshing={syncing} onRefresh={() => void refresh(data)} tintColor={accent} colors={[accent]} />} keyboardShouldPersistTaps="handled">
+            {tabContent(tab, { data, nav, server, add, openForm, refresh, setTab, setSelectedGroup, setSelectedLesson, openAddAthlete,
+              eventsKind, setEventsKind })}
+          </ScrollView>
+          {desktopWeb ? null : <BottomNav items={navItems(data.conflicts.length)} active={tab} onChange={setTab} />}
+        </View>
       </View>
 
       {routeOverlay(routeContext, insets, s)}

@@ -97,6 +97,7 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
     : 'Выберите группу и занятие.';
   const presentCount = roster.filter(presentFor).length;
   const filledCount = roster.filter(filledFor).length;
+  const fillRatio = roster.length ? Math.round((filledCount / roster.length) * 100) : 0;
   const groupId = selectedGroupEntity ? id(selectedGroupEntity) : '';
   const lessonId = activeLesson ? id(activeLesson) : '';
   const groupRow = useScrollToSelected(showPicker ? groupId : '', 'open');
@@ -141,9 +142,25 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
     </View>
     <ScrollView style={{ flex: 1 }} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
       {groups.length === 0 ? <Empty title="У вас пока нет групп" detail="Руководитель клуба назначит вам группы. После этого обновите данные: потяните вниз экран «Сегодня»." /> : <>
-        {activeLesson ? <View style={s.addRow}>
-          <Button title={showPicker ? 'Скрыть выбор' : 'Сменить занятие'} kind="quiet" style={{ flex: 1 }} onPress={() => setPanel(showPicker ? null : 'picker')} />
-          <Button title={panel === 'manage' ? 'Скрыть действия' : 'Действия с занятием'} kind="quiet" style={{ flex: 1 }} onPress={() => setPanel(panel === 'manage' ? null : 'manage')} />
+        {activeLesson ? <View style={s.lessonBar}>
+          <View style={s.lessonBarTop}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.lessonBarTitle}>{selectedGroupEntity ? entityName(selectedGroupEntity) : 'Занятие'}</Text>
+              <Text style={s.lessonBarMeta}>{[date(activeLesson.startsAt), time(activeLesson.startsAt), isCancelled(activeLesson) ? cancelledLessonLabel(activeLesson) : activeLesson.athleteId ? 'Индивидуально' : ''].filter(Boolean).join(' · ')}</Text>
+            </View>
+            <View style={s.lessonBarActions}>
+              <Pressable accessibilityRole="button" onPress={() => setPanel(showPicker ? null : 'picker')} style={[s.miniBtn, showPicker && { borderColor: accent, backgroundColor: tint(accent, 0.1) }]}>
+                <Text style={[s.miniBtnText, showPicker && { color: colors.ink }]}>{showPicker ? 'Скрыть' : 'Сменить'}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => setPanel(panel === 'manage' ? null : 'manage')} style={[s.miniBtn, panel === 'manage' && { borderColor: accent, backgroundColor: tint(accent, 0.1) }]}>
+                <Text style={[s.miniBtnText, panel === 'manage' && { color: colors.ink }]}>{panel === 'manage' ? 'Скрыть' : 'Действия'}</Text>
+              </Pressable>
+            </View>
+          </View>
+          {!isCancelled(activeLesson) && roster.length > 0 ? <View style={s.progressWrap}>
+            <View style={s.progressTrack}><View style={[s.progressFill, { width: `${fillRatio}%`, backgroundColor: accent }]} /></View>
+            <Text testID="attendance-counter" style={s.progressText}>Заполнено {filledCount} из {roster.length} · Были: {presentCount}</Text>
+          </View> : null}
         </View> : null}
         {showPicker ? <>
           <Text style={s.chipsLabel}>Группа</Text>
@@ -192,17 +209,25 @@ export function AttendanceScreen({ data, view, onSelectGroup, onSelectLesson, ad
         {/* 0.7.0: a cancelled lesson takes no trainer mark and no attendance. */}
         {activeLesson && !isCancelled(activeLesson) ? <>
           {panel === 'manage' ? <TrainerMark key={id(activeLesson)} lesson={activeLesson} staff={data.staff} accent={accent} onCommand={add} collections={data.collections} loadStaff={loadStaff} /> : null}
-          <Section title={activeLesson.athleteId ? 'Спортсмен' : 'Кто пришёл'} hintTestID="attendance-counter" hint={roster.length ? `Заполнено ${filledCount} из ${roster.length}. Были: ${presentCount}. Нажатие на имя меняет «Был» / «Не был».` : undefined}>
+          <Section title={activeLesson.athleteId ? 'Спортсмен' : 'Кто пришёл'} hint={roster.length ? undefined : undefined}>
             {roster.length ? roster.map(a => {
               const present = presentFor(a);
               const marked = filledFor(a);
-              return <View key={id(a)}><Pressable testID={`attendance-athlete-${id(a)}`} accessibilityRole="checkbox" accessibilityState={{ checked: present }} accessibilityLabel={entityName(a)} onPress={() => tap(a, present)} style={({ pressed }) => [s.person, present && { borderColor: tint(accent, .5), backgroundColor: tint(accent, .07) }, pressed && { opacity: .8 }]}>
-                <View style={[s.check, present && { backgroundColor: accent, borderColor: accent }]}>{present ? <Icon name="check" color={foregroundOn(accent)} size={20} /> : null}</View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.name}>{entityName(a)}</Text>
-                  <Text style={[s.state, present && { color: colors.ink }]}>{present ? 'Был' : marked ? 'Не был' : 'Нет отметки'}</Text>
-                </View>
-              </Pressable>{!marked ? <Button title="Не был" kind="quiet" testID={`attendance-absent-${id(a)}`} onPress={() => saveMark(a, false)} /> : null}</View>;
+              const stateLabel = present ? 'Был' : marked ? 'Не был' : 'Нет отметки';
+              return <View key={id(a)} style={[s.person, present && { borderColor: tint(accent, .5), backgroundColor: tint(accent, .07) }, !present && marked && { borderColor: tint(colors.danger, .35), backgroundColor: tint(colors.dangerBg, .6) }]}>
+                <Pressable testID={`attendance-athlete-${id(a)}`} accessibilityRole="checkbox" accessibilityState={{ checked: present }} accessibilityLabel={`${entityName(a)} — ${stateLabel}`} onPress={() => tap(a, present)} style={({ pressed }) => [s.personMain, pressed && { opacity: .8 }]}>
+                  <View style={[s.check, present && { backgroundColor: accent, borderColor: accent }, !present && marked && { borderColor: colors.danger }]}>
+                    {present ? <Icon name="check" color={foregroundOn(accent)} size={20} /> : marked ? <Text style={[s.absentMark, { color: colors.danger }]}>×</Text> : null}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.name}>{entityName(a)}</Text>
+                    <Text style={[s.state, present && { color: colors.ink }, !present && marked && { color: colors.danger }]}>{stateLabel}</Text>
+                  </View>
+                </Pressable>
+                {!marked ? <Pressable testID={`attendance-absent-${id(a)}`} accessibilityRole="button" accessibilityLabel={`Отметить отсутствие: ${entityName(a)}`} onPress={() => saveMark(a, false)} style={({ pressed }) => [s.absentBtn, pressed && { opacity: .7 }]}>
+                  <Text style={s.absentBtnText}>Не был</Text>
+                </Pressable> : null}
+              </View>;
             }) : <Empty title="В группе нет спортсменов" detail={data.staff.role === 'coach' ? 'Попросите руководителя клуба добавить спортсменов в эту группу.' : 'Добавьте спортсменов в группу на вкладке «Спортсмены».'} />}
           </Section>
           {canAddGuests(activeLesson) ? <Section title="Гости" count={guests.length || undefined} hint="Спортсмены других групп и клубов: отрабатывают пропуск или тренируются дополнительно. В посещаемость группы не входят.">
@@ -242,8 +267,23 @@ const useStyles = makeStyles(({ colors }) => ({
   lessonKind: { color: colors.muted, fontSize: type.caption, marginTop: 2 },
   cancelledChip: { opacity: .6, backgroundColor: colors.page },
   addRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  person: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingHorizontal: 14, paddingVertical: 10, marginVertical: 4, borderRadius: radius.m, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.card },
-  check: { width: 34, height: 34, borderWidth: 2, borderColor: colors.lineStrong, borderRadius: radius.s, alignItems: 'center', justifyContent: 'center' },
+  lessonBar: { backgroundColor: colors.card, borderRadius: radius.l, borderWidth: 1, borderColor: colors.line, padding: 14, marginTop: 10 },
+  lessonBarTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  lessonBarTitle: { color: colors.ink, fontSize: type.lead, fontWeight: '800' },
+  lessonBarMeta: { color: colors.muted, fontSize: type.small, marginTop: 2 },
+  lessonBarActions: { flexDirection: 'row', gap: 6 },
+  miniBtn: { minHeight: 40, paddingHorizontal: 12, borderRadius: radius.s, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.page, justifyContent: 'center', alignItems: 'center' },
+  miniBtnText: { color: colors.muted, fontSize: type.caption, fontWeight: '700' },
+  progressWrap: { marginTop: 10 },
+  progressTrack: { height: 6, borderRadius: 3, backgroundColor: colors.page, overflow: 'hidden' },
+  progressFill: { height: 6, borderRadius: 3 },
+  progressText: { color: colors.muted, fontSize: type.small, fontWeight: '600', marginTop: 6, fontVariant: ['tabular-nums'] },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 58, paddingLeft: 14, paddingRight: 10, paddingVertical: 8, marginVertical: 4, borderRadius: radius.m, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.card },
+  personMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+  check: { width: 32, height: 32, borderWidth: 2, borderColor: colors.lineStrong, borderRadius: radius.s, alignItems: 'center', justifyContent: 'center' },
+  absentMark: { fontSize: 22, lineHeight: 24, fontWeight: '800' },
+  absentBtn: { minHeight: 40, paddingHorizontal: 12, borderRadius: radius.s, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.page, justifyContent: 'center', alignItems: 'center' },
+  absentBtnText: { color: colors.muted, fontSize: type.small, fontWeight: '700' },
   name: { color: colors.ink, fontSize: type.body, fontWeight: '700' },
   state: { color: colors.muted, fontSize: type.small, marginTop: 2 },
   guestLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },

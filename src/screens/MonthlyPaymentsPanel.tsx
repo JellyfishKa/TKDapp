@@ -39,13 +39,16 @@ export function MonthlyPaymentsPanel({ collections }: { collections: Collections
     <Field label="Поиск по имени" value={search} onChangeText={text => { setSearch(text); setLimit(PAGE); }} placeholder="Например: Иванов" />
     {rows.length ? rows.slice(0, limit).map(({ athlete, payment, status }) => {
       const amount = payment.amount ?? payment.expected;
+      const unbilled = payment.amount === null && !payment.paid && !status.debts.length;
       const detail = [
         status.tone === 'full' || (status.tone === 'unpaid' && !status.debts.length) ? '' : status.text,
-        payment.amount !== null ? `абонемент ${moneyKopecks(payment.amount)}` : amount !== null ? `примерно ${moneyKopecks(amount)}, начисления нет` : 'начисления нет',
+        payment.amount !== null ? `абонемент ${moneyKopecks(payment.amount)}` : amount !== null ? `ориентир ${moneyKopecks(amount)}, счёт не выставлен` : 'счёт не выставлен',
         payment.paid ? status.sourcesText : '',
         payment.pending ? 'ждёт отправки' : '',
       ].filter(Boolean).join(', ');
-      return <Row key={id(athlete)} title={entityName(athlete)} subtitle={detail} right={status.label} rightTone={toneChips[status.tone]}
+      return <Row key={id(athlete)} title={entityName(athlete)} subtitle={detail}
+        right={unbilled ? 'Нет счёта' : status.label}
+        rightTone={unbilled ? 'neutral' : toneChips[status.tone]}
         accessibilityHint="Открывает приём оплаты за месяц"
         onPress={() => nav.navigate({ name: 'acceptPayment', athleteId: athlete.id, period })} />;
     }) : <Empty title={search ? 'Никого не нашли' : onlyDebts ? 'Долгов нет' : 'Спортсменов пока нет'}

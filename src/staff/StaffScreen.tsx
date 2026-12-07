@@ -7,7 +7,7 @@ import { live } from '../archive';
 import { StaffMember, createInvite, fetchStaff, grantClub, grantStaffGroup, grantStaffPoint, revokeStaffGroup, setStaffActive, updateStaff } from './staffApi';
 import { EMAIL_PATTERN, canCoach, canReceiveGrants, groupCoaches, inviteShareMessage, leaderClubNames, memberGroupIds, roleLabel, staffEditDraft, staffEditRights, staffHalls } from './staffLogic';
 import { CoachTarget, CommandDraft, clubCoachState, coachClubCommand, coachGroupCommand, isGroupCoach, leaderClubRemoval, pendingLeaderRemoval } from './coachAssignment';
-import { makeStyles, ScreenHeader, useUiTheme } from '../ui';
+import { makeStyles, radius, ScreenHeader, space, touch, type, useUiTheme } from '../ui';
 import { shareText } from '../shareText';
 import { showAlert } from '../ui/dialog';
 
@@ -375,35 +375,35 @@ export function StaffScreen({ base, role, collections, accent, staffId, onChange
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  page: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 48 },
-  label: { color: colors.ink, fontSize: 16, fontWeight: '700', marginTop: 12, marginBottom: 4 },
-  body: { color: colors.ink, fontSize: 16, lineHeight: 22 },
-  help: { color: colors.muted, fontSize: 15, lineHeight: 21 },
+  page: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 48 },
+  label: { color: colors.ink, fontSize: type.small, fontWeight: '700', marginTop: 12, marginBottom: 4 },
+  body: { color: colors.ink, fontSize: type.body, lineHeight: 22 },
+  help: { color: colors.muted, fontSize: type.small, lineHeight: 20 },
   field: { marginTop: 4 },
-  input: { borderWidth: 1, borderColor: colors.line, borderRadius: 10, minHeight: 48, paddingHorizontal: 14, fontSize: 16, color: colors.ink, backgroundColor: colors.card },
+  input: { borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.s, minHeight: touch + 4, paddingHorizontal: 14, fontSize: type.body, color: colors.ink, backgroundColor: colors.card },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 8 },
   chips: { marginVertical: 6, flexGrow: 0 },
-  chip: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 24, paddingHorizontal: 16, marginRight: 8 },
-  chipText: { color: colors.ink, fontSize: 16, fontWeight: '600' },
-  button: { minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 10, marginVertical: 6 },
-  buttonText: { fontSize: 16, fontWeight: '800', textAlign: 'center' },
-  outline: { borderWidth: 2, backgroundColor: colors.card },
-  danger: { borderWidth: 2, borderColor: colors.danger, backgroundColor: colors.dangerBg },
+  chip: { minHeight: touch, justifyContent: 'center', borderWidth: 1.5, borderColor: colors.lineStrong, backgroundColor: colors.card, borderRadius: radius.pill, paddingHorizontal: 16, marginRight: 8 },
+  chipText: { color: colors.ink, fontSize: type.body, fontWeight: '600' },
+  button: { minHeight: touch, borderRadius: radius.m, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 10, marginVertical: 5 },
+  buttonText: { fontSize: type.body, fontWeight: '700', textAlign: 'center' },
+  outline: { borderWidth: 1.5, backgroundColor: colors.card },
+  danger: { borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.dangerBg },
   disabled: { opacity: .45 },
-  panel: { backgroundColor: colors.page, borderRadius: 12, padding: 14, marginVertical: 6 },
-  message: { backgroundColor: colors.page, borderRadius: 10, padding: 12, marginTop: 10 },
-  card: { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 14, marginTop: 10, backgroundColor: colors.card },
-  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
-  name: { color: colors.ink, fontSize: 17, fontWeight: '800' },
-  badge: { fontSize: 14, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, overflow: 'hidden' },
+  panel: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: radius.l, padding: space.l, marginVertical: 6 },
+  message: { backgroundColor: colors.page, borderRadius: radius.s, padding: 12, marginTop: 10 },
+  card: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.l, padding: space.l, marginTop: 10, backgroundColor: colors.card },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: touch },
+  name: { color: colors.ink, fontSize: type.lead, fontWeight: '800' },
+  badge: { fontSize: type.caption, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, overflow: 'hidden' },
   badgeOn: { backgroundColor: colors.successBg, color: colors.success },
   badgeOff: { backgroundColor: colors.page, color: colors.muted },
-  more: { fontSize: 15, fontWeight: '700', marginTop: 8 },
+  more: { fontSize: type.small, fontWeight: '700', marginTop: 8 },
   details: { borderTopWidth: 1, borderTopColor: colors.line, marginTop: 10, paddingTop: 6 },
-  groupRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 4 },
+  groupRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 6 },
   hallGroup: { borderTopWidth: 1, borderTopColor: colors.line, marginTop: 8, paddingTop: 8 },
   groupCoaches: { marginTop: 2 },
-  empty: { backgroundColor: colors.page, borderRadius: 12, padding: 18, marginTop: 12 },
-  notice: { backgroundColor: colors.successBg, color: colors.success, fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
-  error: { backgroundColor: colors.dangerBg, color: colors.danger, fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
+  empty: { backgroundColor: colors.card, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.lineStrong, borderRadius: radius.m, padding: 18, marginTop: 12 },
+  notice: { backgroundColor: colors.successBg, color: colors.success, fontSize: type.body, padding: 12, borderRadius: radius.s, marginTop: 10 },
+  error: { backgroundColor: colors.dangerBg, color: colors.danger, fontSize: type.body, padding: 12, borderRadius: radius.s, marginTop: 10 },
 }));

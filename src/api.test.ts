@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STALE_VERSION_MESSAGE, UNEXPECTED_ANSWER_MESSAGE, archiveEntity, changes, configureRefreshTokenStore, fetchMergePreview, fetchMergeReview, fetchWithTimeout, normalizeServerUrl, parseOrgConflict, refreshToken, resolveMergeReview, restoreEntity, sendCommands, submitMerge, updateGroup, updateSchedule } from './api';
+import { REQUEST_TIMEOUT_MS, STALE_VERSION_MESSAGE, UNEXPECTED_ANSWER_MESSAGE, archiveEntity, changes, configureRefreshTokenStore, fetchMergePreview, fetchMergeReview, fetchWithTimeout, normalizeServerUrl, parseOrgConflict, refreshToken, resolveMergeReview, restoreEntity, sendCommands, submitMerge, updateGroup, updateSchedule } from './api';
 import { describeProblem } from './errors';
 
 describe('federation server address', () => {
@@ -74,7 +74,7 @@ describe('request limits and unexpected answers (0.8.1)', () => {
     vi.stubGlobal('fetch', vi.fn((_url: string, init: { signal?: AbortSignal }) => { signal = init.signal; return new Promise(() => {}); }));
     const pending = sendCommands('https://x.ru', 't', []);
     const outcome = pending.then(() => null, (error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
     const error = await outcome as Error & { status?: number };
     expect(error).toBeInstanceOf(Error);
     expect(error.status).toBeUndefined();

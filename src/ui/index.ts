@@ -7,6 +7,7 @@ export type { StatusTone } from './Blocks';
 export { ScreenHeader } from './ScreenHeader';
 export { BottomNav } from './BottomNav';
 export type { NavItem } from './BottomNav';
+export { SideNav } from './SideNav';
 export { Icon } from './Icon';
 export type { IconName } from './Icon';
 export { UiThemeProvider, useUiTheme, makeStyles, useResolvedTheme } from './UiTheme';

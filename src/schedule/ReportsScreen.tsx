@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { foregroundOn, readableAccent } from '../theme';
-import { makeStyles, ScreenHeader, useUiTheme } from '../ui';
+import { makeStyles, radius, ScreenHeader, space, touch, type, useUiTheme } from '../ui';
 import { Collections, Role } from '../types';
 import { GroupReport, LessonLine, buildMonthReport, monthKey, monthLabel, reportMonths, reportText, shiftMonth, reportLessonWhen } from './reports';
 import { XlsxReport, reportClubs, reportGroups, xlsxProblemText, xlsxReportLabel, xlsxReportPath } from './excelReports';
@@ -11,7 +11,14 @@ import { withSession } from '../EventTools';
 import { FEATURE_OFF_TEXT, featureOn } from '../license';
 import { useLicense } from '../licenseContext';
 
-export type ReportsScreenProps = { collections: Collections; role: Role; staffId: string | number; accent: string; onBack: () => void };
+export type ReportsScreenProps = {
+  collections: Collections;
+  role: Role;
+  staffId: string | number;
+  accent: string;
+  onBack: () => void;
+  onOpenLesson?: (groupId: string, lessonId: string) => void;
+};
 
 const showPercent = (value: number | null) => value === null ? '—' : `${value}%`;
 
@@ -24,12 +31,14 @@ function lessonStatus(lesson: LessonLine): string {
   return lesson.past ? 'Проведение не подтверждено' : 'Впереди';
 }
 
-export function ReportsScreen({ collections, role, staffId, accent, onBack }: ReportsScreenProps) {
+export function ReportsScreen({ collections, role, staffId, accent, onBack, onOpenLesson }: ReportsScreenProps) {
   const s = useStyles();
   const coach = role === 'coach';
   const months = useMemo(() => reportMonths(collections), [collections]);
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [view, setView] = useState<'groups' | 'coaches'>('groups');
+  const [groupDetailTab, setGroupDetailTab] = useState<'lessons' | 'athletes'>('lessons');
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [openGroup, setOpenGroup] = useState('');
   const [openAthlete, setOpenAthlete] = useState('');
   const [shareError, setShareError] = useState('');
@@ -101,7 +110,7 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
       <View style={s.stats}>
         {stat('по плану', item.planned)}
         {stat('проведено', item.held)}
-        {stat('без отметки', item.unmarked, item.unmarked > 0)}
+        {stat('не подтверждено', item.unmarked, item.unmarked > 0)}
         {item.cancelled ? stat('отменено', item.cancelled) : null}
         {report.substitutionsKnown ? stat('замен', item.substitutions) : null}
         {stat('посещаемость', showPercent(item.percent))}
@@ -110,8 +119,11 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
       {item.individual ? <Text style={s.help}>Индивидуальных занятий: {item.individual}</Text> : null}
       <Pressable accessibilityRole="button" onPress={() => setOpenGroup(open ? '' : item.groupId)} style={s.toggle}><Text style={[s.toggleText, { color: link }]}>{open ? 'Свернуть' : 'Спортсмены и занятия'}</Text></Pressable>
       {open ? <>
-        <Text style={s.label}>Посещаемость спортсменов</Text>
-        {item.athletes.length ? item.athletes.map(athlete => {
+        <View style={s.row}>
+          {chip('tab-lessons', `По занятиям (${item.lessons.length})`, groupDetailTab === 'lessons', () => setGroupDetailTab('lessons'))}
+          {chip('tab-athletes', `По спортсменам (${item.athletes.length})`, groupDetailTab === 'athletes', () => setGroupDetailTab('athletes'))}
+        </View>
+        {groupDetailTab === 'athletes' ? (item.athletes.length ? item.athletes.map(athlete => {
           const key = `${item.groupId}:${athlete.athleteId}`;
           const expanded = openAthlete === key;
           return <View key={athlete.athleteId}>
@@ -125,18 +137,22 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
             </Pressable>
             {expanded ? athlete.visits.map(visit => <Text key={visit.lessonId} style={s.help}>{lessonWhen(visit.startsAt)} · {visit.status === 'present' ? 'был' : visit.status === 'absent' ? 'не был' : 'нет отметки'}</Text>) : null}
           </View>;
-        }) : <Text style={s.help}>Отметок посещения в этом месяце нет.</Text>}
-        <Text style={s.label}>Занятия</Text>
-        {item.lessons.length ? item.lessons.map(lesson => <View key={lesson.lessonId} style={s.lineRow}>
+        }) : <Text style={s.help}>Отметок посещения в этом месяце нет.</Text>) : null}
+        {groupDetailTab === 'lessons' ? (item.lessons.length ? item.lessons.map(lesson => <View key={lesson.lessonId} style={s.lineRow}>
           <View style={{ flex: 1 }}>
             <Text style={s.body}>{lessonWhen(lesson.startsAt)}</Text>
-            <Text style={[s.help, lesson.past && !lesson.cancelled && !lesson.confirmed && s.warn]}>{lessonStatus(lesson)}{lesson.counted ? ` · пришли ${lesson.present} из ${lesson.expected} · не были ${lesson.absent} · без отметки ${lesson.unmarked}` : ''}{lesson.guests ? ` · гости: ${lesson.guests}` : ''}</Text>
+            <Text style={[s.help, lesson.past && !lesson.cancelled && !lesson.confirmed && s.warn]}>{lessonStatus(lesson)}{lesson.counted ? ` · пришли ${lesson.present} из ${lesson.expected} · не были ${lesson.absent} · нет отметки: ${lesson.unmarked}` : ''}{lesson.guests ? ` · гости: ${lesson.guests}` : ''}</Text>
             {lesson.presentNames.length ? <Text style={s.help}>Были: {lesson.presentNames.join(', ')}</Text> : null}
             {lesson.absentNames.length ? <Text style={s.help}>Не были: {lesson.absentNames.join(', ')}</Text> : null}
             {lesson.unmarkedNames.length ? <Text style={s.help}>Нет отметки: {lesson.unmarkedNames.join(', ')}</Text> : null}
           </View>
-          {lesson.substitution ? <Text style={s.badge}>Замена</Text> : null}
-        </View>) : <Text style={s.help}>Групповых занятий в этом месяце нет.</Text>}
+          <View style={s.lessonRight}>
+            {lesson.substitution ? <Text style={s.badge}>Замена</Text> : null}
+            {onOpenLesson ? <Pressable testID={`report-open-lesson-${lesson.lessonId}`} accessibilityRole="button" accessibilityLabel={`Открыть занятие ${lessonWhen(lesson.startsAt)}`} onPress={() => onOpenLesson(item.groupId, lesson.lessonId)} style={s.openBtn}>
+              <Text style={[s.openBtnText, { color: link }]}>Открыть</Text>
+            </Pressable> : null}
+          </View>
+        </View>) : <Text style={s.help}>Групповых занятий в этом месяце нет.</Text>) : null}
       </> : null}
     </View>;
   }
@@ -155,13 +171,16 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
       <View style={s.stats}>
         {stat('по плану', report.totals.planned)}
         {stat('проведено', report.totals.held)}
-        {stat('без отметки', report.totals.unmarked, report.totals.unmarked > 0)}
+        {stat('не подтверждено', report.totals.unmarked, report.totals.unmarked > 0)}
         {report.totals.cancelled ? stat('отменено', report.totals.cancelled) : null}
         {report.substitutionsKnown ? stat('замен', report.totals.substitutions) : null}
         {stat('посещаемость', showPercent(report.totals.percent))}
         {report.totals.guests ? stat('гости', report.totals.guests) : null}
       </View>
-      <Text style={s.help}>Даты указаны по московскому времени. «Без отметки» — время занятия наступило, но тренер не подтвердил проведение. Посещаемость — доля посещений от ожидаемых; незаполненные отметки показаны отдельно. {report.substitutionsKnown ? '«Замена» — занятие провёл тренер, у которого нет доступа к этой группе.' : ''}{report.totals.cancelled ? ' Непроведённые и отменённые занятия показаны в списке и не входят в план и посещаемость.' : ''}{report.totals.guests ? ' Гости — спортсмены других групп: считаются отдельно и не входят в посещаемость группы.' : ''}</Text>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: rulesOpen }} onPress={() => setRulesOpen(!rulesOpen)} style={s.rulesToggle}>
+        <Text style={[s.rulesToggleText, { color: link }]}>{rulesOpen ? 'Скрыть правила подсчёта' : 'Как считается отчёт?'}</Text>
+      </Pressable>
+      {rulesOpen ? <Text style={s.help}>Даты указаны по московскому времени. «Не подтверждено» — время занятия наступило, но тренер не подтвердил проведение. Посещаемость — доля посещений от ожидаемых; незаполненные отметки показаны отдельно. {report.substitutionsKnown ? '«Замена» — занятие провёл тренер, у которого нет доступа к этой группе.' : ''}{report.totals.cancelled ? ' Непроведённые и отменённые занятия показаны в списке и не входят в план и посещаемость.' : ''}{report.totals.guests ? ' Гости — спортсмены других групп: считаются отдельно и не входят в посещаемость группы.' : ''}</Text> : null}
     </View>
 
     <View style={s.row}>{chip('groups', 'По группам', view === 'groups', () => setView('groups'))}{chip('coaches', 'По тренерам', view === 'coaches', () => setView('coaches'))}</View>
@@ -223,36 +242,41 @@ export function ReportsScreen({ collections, role, staffId, accent, onBack }: Re
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  page: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 48 },
-  label: { color: colors.ink, fontSize: 16, fontWeight: '700', marginTop: 14, marginBottom: 4 },
-  body: { color: colors.ink, fontSize: 16, lineHeight: 22 },
-  help: { color: colors.muted, fontSize: 15, lineHeight: 21 },
-  preview: { maxHeight: 300, marginVertical: 8, backgroundColor: colors.page, padding: 10, borderRadius: 8 },
+  page: { paddingHorizontal: space.l, paddingTop: space.s, paddingBottom: 48 },
+  label: { color: colors.ink, fontSize: type.body, fontWeight: '700', marginTop: 14, marginBottom: 4 },
+  body: { color: colors.ink, fontSize: type.body, lineHeight: 22 },
+  help: { color: colors.muted, fontSize: type.small, lineHeight: 20 },
+  preview: { maxHeight: 300, marginVertical: 8, backgroundColor: colors.page, padding: 10, borderRadius: radius.s },
   warn: { color: colors.danger },
   monthRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  arrow: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  arrow: { width: touch, height: touch, borderRadius: radius.pill, borderWidth: 1.5, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
   arrowText: { fontSize: 24, fontWeight: '800', marginTop: -2 },
-  month: { flex: 1, textAlign: 'center', color: colors.ink, fontSize: 20, fontWeight: '800' },
+  month: { flex: 1, textAlign: 'center', color: colors.ink, fontSize: type.title, fontWeight: '800' },
   disabled: { opacity: .35 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 10 },
   chips: { marginVertical: 8, flexGrow: 0 },
-  chip: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 24, paddingHorizontal: 16, marginRight: 8 },
-  chipText: { color: colors.ink, fontSize: 16, fontWeight: '600' },
-  summary: { backgroundColor: colors.infoBg, borderRadius: 12, padding: 14, marginTop: 10 },
+  chip: { minHeight: touch, justifyContent: 'center', borderWidth: 1.5, borderColor: colors.lineStrong, backgroundColor: colors.card, borderRadius: radius.pill, paddingHorizontal: 16, marginRight: 8 },
+  chipText: { color: colors.ink, fontSize: type.body, fontWeight: '600' },
+  summary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: radius.l, padding: space.l, marginTop: 10 },
+  rulesToggle: { minHeight: 36, justifyContent: 'center', alignSelf: 'flex-start', marginTop: 4 },
+  rulesToggleText: { fontSize: type.small, fontWeight: '700' },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginVertical: 8 },
   stat: { minWidth: 72 },
-  statValue: { color: colors.ink, fontSize: 22, fontWeight: '800' },
-  statLabel: { color: colors.muted, fontSize: 14 },
-  card: { borderWidth: 1, borderColor: colors.line, borderRadius: 12, padding: 14, marginTop: 10, backgroundColor: colors.card },
-  cardHead: { minHeight: 48, justifyContent: 'center' },
-  name: { color: colors.ink, fontSize: 17, fontWeight: '800' },
-  toggle: { minHeight: 48, justifyContent: 'center' },
-  toggleText: { fontSize: 16, fontWeight: '700' },
-  lineRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 6 },
-  badge: { backgroundColor: colors.warningBg, color: colors.warning, fontSize: 14, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, overflow: 'hidden' },
-  empty: { backgroundColor: colors.page, borderRadius: 12, padding: 18, marginTop: 12 },
-  button: { minHeight: 52, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, marginTop: 20, marginBottom: 6 },
-  buttonText: { fontSize: 16, fontWeight: '800' },
-  outline: { backgroundColor: colors.card, borderWidth: 2, marginTop: 8 },
-  error: { backgroundColor: colors.dangerBg, color: colors.danger, fontSize: 16, padding: 12, borderRadius: 8, marginTop: 10 },
+  statValue: { color: colors.ink, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  statLabel: { color: colors.muted, fontSize: type.small },
+  card: { borderWidth: 1, borderColor: colors.line, borderRadius: radius.l, padding: space.l, marginTop: 10, backgroundColor: colors.card },
+  cardHead: { minHeight: touch, justifyContent: 'center' },
+  name: { color: colors.ink, fontSize: type.lead, fontWeight: '800' },
+  toggle: { minHeight: touch, justifyContent: 'center' },
+  toggleText: { fontSize: type.body, fontWeight: '700' },
+  lineRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: touch, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 8 },
+  lessonRight: { alignItems: 'flex-end', gap: 6 },
+  openBtn: { minHeight: 36, paddingHorizontal: 10, borderRadius: radius.s, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.page, justifyContent: 'center' },
+  openBtnText: { fontSize: type.small, fontWeight: '700' },
+  badge: { backgroundColor: colors.warningBg, color: colors.warning, fontSize: type.caption, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, overflow: 'hidden' },
+  empty: { backgroundColor: colors.card, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.lineStrong, borderRadius: radius.m, padding: 18, marginTop: 12 },
+  button: { minHeight: 52, borderRadius: radius.m, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, marginTop: 20, marginBottom: 6 },
+  buttonText: { fontSize: type.body, fontWeight: '800' },
+  outline: { backgroundColor: colors.card, borderWidth: 1.5, marginTop: 8 },
+  error: { backgroundColor: colors.dangerBg, color: colors.danger, fontSize: type.body, padding: 12, borderRadius: radius.s, marginTop: 10 },
 }));

@@ -18,3 +18,9 @@ it('keeps Russian server messages and hides English ones behind a neutral senten
   expect(describeProblem(crash)).toMatchObject({ offline: false, message: 'Сервер ответил ошибкой (500).', technical: 'Internal Server Error' });
   expect(isNetworkError(crash)).toBe(false);
 });
+
+it('treats VPN / TLS / proxy drops as offline network errors', () => {
+  expect(isNetworkError(new Error('javax.net.ssl.SSLHandshakeException: Connection closed by peer'))).toBe(true);
+  expect(isNetworkError(new Error('net::ERR_TUNNEL_CONNECTION_FAILED'))).toBe(true);
+  expect(isNetworkError(new Error('write EPIPE'))).toBe(true);
+});

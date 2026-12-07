@@ -28,17 +28,29 @@ export function DebtRemindersScreen({ collections, accent, onCommand, onBack }: 
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState('');
   const [common, setCommon] = useState('');
+  const [search, setSearch] = useState('');
   const [queued, setQueued] = useState(false);
   const enabled = featureOn(license, 'parents');
   const families = useMemo(() => debtorFamilies(collections, period), [collections, period]);
-  const chosen = families.filter(family => family.parents > 0 && !skipped[family.familyId]);
+  const visibleFamilies = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase('ru');
+    if (!query) return families;
+    return families.filter(family => `${family.parentName} ${family.text}`.toLocaleLowerCase('ru').includes(query));
+  }, [families, search]);
+  const linkedFamilies = families.filter(family => family.parents > 0);
+  const chosen = linkedFamilies.filter(family => !skipped[family.familyId]);
 
-  function pickPeriod(value: string) { setPeriod(value); setSkipped({}); setTexts({}); setEditing(''); setQueued(false); runner.setError(''); }
+  function pickPeriod(value: string) { setPeriod(value); setSkipped({}); setTexts({}); setEditing(''); setSearch(''); setQueued(false); runner.setError(''); }
+  function selectAll(selected: boolean) {
+    setSkipped(selected ? {} : Object.fromEntries(linkedFamilies.map(family => [family.familyId, true])));
+  }
   function fillAll() { setTexts(current => ({ ...current, ...Object.fromEntries(chosen.map(family => [family.familyId, common])) })); }
   function send() {
     const draft = buildDebtReminder(license, chosen, texts);
     if (!draft.ok) { runner.setError(draft.error); return; }
-    confirmAction('Отправить напоминания?', `Сообщение в VK получат: ${chosen.length} ${plural(chosen.length, ['семья', 'семьи', 'семей'])}.`, 'Отправить',
+    const names = chosen.slice(0, 5).map(family => family.parentName).join(', ');
+    const more = chosen.length > 5 ? ` и ещё ${chosen.length - 5}` : '';
+    confirmAction('Отправить напоминания?', `Сообщение в VK получат ${chosen.length} ${plural(chosen.length, ['семья', 'семьи', 'семей'])}: ${names}${more}.`, 'Отправить',
       () => void runner.run([draft]).then(done => { if (done) { setQueued(true); setTexts({}); setEditing(''); } }));
   }
 
@@ -51,7 +63,15 @@ export function DebtRemindersScreen({ collections, accent, onCommand, onBack }: 
     {runner.error ? <Notice tone="error" title="Не получилось" detail={runner.error} /> : null}
 
     {!families.length ? <Empty title="Долгов за этот месяц нет" detail="Когда кто-то из ваших спортсменов задолжает, он появится здесь." /> : null}
-    {families.map(family => {
+    {families.length > 1 ? <View style={s.toolbar}>
+      <Field label="Поиск семьи" value={search} onChangeText={setSearch} placeholder="Фамилия родителя или ребёнка" />
+      {linkedFamilies.length > 1 && enabled ? <View style={s.selectRow}>
+        <Button title="Выбрать всех" kind="outline" onPress={() => selectAll(true)} style={{ flex: 1 }} />
+        <Button title="Снять всех" kind="quiet" onPress={() => selectAll(false)} style={{ flex: 1 }} />
+      </View> : null}
+    </View> : null}
+    {families.length > 0 && !visibleFamilies.length ? <Empty title="Никого не нашли" detail="Проверьте фамилию или очистите поиск." /> : null}
+    {visibleFamilies.map(family => {
       const linked = family.parents > 0;
       const on = linked && !skipped[family.familyId];
       const text = texts[family.familyId] ?? family.text;
@@ -86,6 +106,8 @@ export function DebtRemindersScreen({ collections, accent, onCommand, onBack }: 
 
 const useStyles = makeStyles(({ colors }) => ({
   line: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: touch, paddingVertical: 4 },
+  toolbar: { marginTop: 4 },
+  selectRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
   muted: { opacity: 0.6 },
   box: { width: 28, height: 28, borderRadius: 6, borderWidth: 2, borderColor: colors.lineStrong, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1 },

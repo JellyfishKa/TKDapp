@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { isEventArchived } from '../events/eventArchive';
 import { eventLevelLabel } from '../events/eventLevel';
 import { EventKind, eventCardLine, eventDates, listEvents } from '../events/eventList';
@@ -27,6 +27,9 @@ const KINDS: Array<{ value: EventKind; label: string }> = [{ value: 'competition
  */
 export function EventsScreen({ data, openForm, kind, onKind }: Props) {
   const nav = useNavigation();
+  const s = useStyles();
+  const { width } = useWindowDimensions();
+  const wide = width >= 960;
   const camp = kind === 'camp';
   // 0.8.5: archived events are hidden behind «Показать архив» (camps too since 0.9.1).
   const [showArchive, setShowArchive] = useState(false);
@@ -43,7 +46,7 @@ export function EventsScreen({ data, openForm, kind, onKind }: Props) {
     <Section title={camp ? 'Сборы' : 'Турниры'} count={list.length || undefined}>
       {archivedCount ? <Button testID="events-archive-toggle" title={showArchive ? 'Скрыть архив' : `Показать архив (${archivedCount})`} kind="quiet"
         onPress={() => setShowArchive(value => !value)} style={{ alignSelf: 'flex-start' }} /> : null}
-      {list.length ? list.map(event => <EventCard key={id(event)} event={event} data={data} onPress={() => nav.navigate({ name: 'event', eventId: event.id })} />)
+      {list.length ? <View style={wide ? s.grid : undefined}>{list.map(event => <View key={id(event)} style={wide ? s.gridItem : undefined}><EventCard event={event} data={data} onPress={() => nav.navigate({ name: 'event', eventId: event.id })} /></View>)}</View>
         : archivedCount ? <Empty title={camp ? 'Действующих сборов нет' : 'Действующих турниров нет'} detail={`В архиве: ${archivedCount}. Нажмите «Показать архив», чтобы посмотреть.`} />
         : camp ? <Empty title="Сборов пока нет" detail="Создайте сборы кнопкой «Новые сборы» и укажите количество мест. Место подтверждается после ответа родителя." />
         : <Empty title="Турниров пока нет" detail="Создайте турнир кнопкой «Новый турнир». Без интернета он сохранится на этом устройстве и отправится позже." />}
@@ -88,6 +91,8 @@ function EventCard({ event, data, onPress }: { event: Entity; data: AppData; onP
 
 const useStyles = makeStyles(({ colors }) => ({
   switch: { flexDirection: 'row', gap: space.s, marginTop: space.m },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.m },
+  gridItem: { width: '48.5%', flexGrow: 1, minWidth: 300 },
   half: { flex: 1, minHeight: touch + 8, borderWidth: 1.5, borderColor: colors.lineStrong, borderRadius: radius.m, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   halfText: { color: colors.ink, fontSize: type.lead, fontWeight: '800' },
   card: { flexDirection: 'row', alignItems: 'center', gap: space.m, borderWidth: 1, borderColor: colors.line, borderRadius: radius.m, backgroundColor: colors.card, padding: space.l, marginVertical: 6, minHeight: 88 },

@@ -26,7 +26,7 @@ export function SyncProblemBanner({ problem, detail, onToggleDetail, onRetry }: 
   const s = useShellStyles();
   return <View style={{ paddingHorizontal: 12 }}>
     <Notice tone="warning" title={problem.offline ? 'Нет связи с сервером' : 'Не удалось обновить данные'}
-      detail={`${problem.offline ? 'Изменения сохранены на этом устройстве и отправятся позже.' : `${problem.message} Изменения сохранены на этом устройстве.`} Нажмите, чтобы попробовать снова.`}
+      detail={`${problem.offline ? 'Изменения сохранены на этом устройстве и отправятся позже. Если включён VPN, проверьте его соединение.' : `${problem.message} Изменения сохранены на этом устройстве.`} Нажмите, чтобы попробовать снова.`}
       onPress={onRetry} />
     {problem.technical ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: detail }} onPress={onToggleDetail} style={s.detailToggle}>
       <Text style={s.detailToggleText}>{detail ? 'Скрыть подробности' : 'Подробнее'}</Text>
