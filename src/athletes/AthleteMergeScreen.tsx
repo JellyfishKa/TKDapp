@@ -103,13 +103,16 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
     confirmAction(ask.title, ask.message, ask.confirmText, () => void send(current));
   }
 
+  const keptTag = preview ? `основная · № ${preview.kept.id}${preview.kept.clubName ? ` (${preview.kept.clubName})` : ''}` : 'первая запись';
+  const removedTag = preview ? `объединяемая · № ${preview.removed.id}${preview.removed.clubName ? ` (${preview.removed.clubName})` : ''}` : 'вторая запись';
+
   function fieldRow(field: MergeField) {
     const side = choices.fields[field.key];
     return <View key={field.key} style={ui.row}>
       <Text style={ui.label}>{field.label}</Text>
       {field.choose && editable ? <View style={ui.chips}>
-        <Chip testID={`merge-field-${field.key}-kept`} label={fieldText(field.kept)} detail="первая запись" selected={side !== 'removed'} accent={accent} onPress={() => pick('fields', field.key, 'kept')} />
-        <Chip testID={`merge-field-${field.key}-removed`} label={fieldText(field.removed)} detail="вторая запись" selected={side === 'removed'} accent={accent} onPress={() => pick('fields', field.key, 'removed')} />
+        <Chip testID={`merge-field-${field.key}-kept`} label={fieldText(field.kept)} detail={keptTag} selected={side !== 'removed'} accent={accent} onPress={() => pick('fields', field.key, 'kept')} />
+        <Chip testID={`merge-field-${field.key}-removed`} label={fieldText(field.removed)} detail={removedTag} selected={side === 'removed'} accent={accent} onPress={() => pick('fields', field.key, 'removed')} />
       </View> : <Text style={ui.text}>{fieldText(fieldValue(field, side))}</Text>}
     </View>;
   }
@@ -123,8 +126,8 @@ export function AthleteMergeScreen({ pairId, reviewId, accent, onDone, onBack }:
     return <View key={double.key} style={ui.card}>
       <Text style={ui.strong}>Какая оплата закрывает {doubleSubject(double.label)}</Text>
       <View style={ui.chips}>
-        <Chip testID={`merge-cover-${double.key}-kept`} label={paymentText(double.kept)} detail="первая запись" selected={covering === 'kept'} accent={accent} onPress={() => resolve(double.key, { covering: 'kept' })} />
-        <Chip testID={`merge-cover-${double.key}-removed`} label={paymentText(double.removed)} detail="вторая запись" selected={covering === 'removed'} accent={accent} onPress={() => resolve(double.key, { covering: 'removed' })} />
+        <Chip testID={`merge-cover-${double.key}-kept`} label={paymentText(double.kept)} detail={keptTag} selected={covering === 'kept'} accent={accent} onPress={() => resolve(double.key, { covering: 'kept' })} />
+        <Chip testID={`merge-cover-${double.key}-removed`} label={paymentText(double.removed)} detail={removedTag} selected={covering === 'removed'} accent={accent} onPress={() => resolve(double.key, { covering: 'removed' })} />
       </View>
       {absorbed ? <Text style={ui.help}>{absorbed}</Text> : null}
       <Text style={ui.strong}>Что сделать с другой оплатой</Text>

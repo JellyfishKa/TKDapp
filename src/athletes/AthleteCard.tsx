@@ -297,6 +297,7 @@ export function AthleteCard({ athleteId, collections, role, accent, onCommand, o
           {balance.reconciliationRequired ? <Text style={[ui.help, { color: colors.warning }]}>Есть старый платёж с сайта, который нужно сверить. Сумма может быть меньше.</Text> : null}
           {balance.invalidCharges ? <Text style={[ui.help, { color: colors.warning }]}>Некоторые суммы не распознаны — проверьте их на сайте.</Text> : null}</View>
         {former ? null : <Btn testID="athlete-card-accept-payment" kind="primary" accent={accent} title="Принять оплату" accessibilityLabel={`Принять оплату от ${entityName(athlete)}`} onPress={() => nav.navigate({ name: 'acceptPayment', athleteId: athlete.id })} />}
+        {!former && balance.due > 0 && family?.id != null ? <Btn kind="outline" accent={accent} title="Напомнить семье в VK" onPress={() => nav.navigate({ name: 'debtReminders', familyId: asText(family.id) })} /> : null}
         {former ? null : <Btn accent={accent} title="Продажа экипировки" accessibilityLabel={`Записать продажу экипировки для ${entityName(athlete)}`} testID="equipment-sale-open" onPress={() => nav.navigate({ name: 'equipmentSale', athleteId: athlete.id })} />}
         {shownPayments.length ? shownPayments.map(m => <View key={m.month || 'unknown'} style={ui.card}>
           <View style={ui.rowLine}><Text style={ui.strong}>{monthLabel(m.month)}</Text>{m.charges.length ? <Text style={[ui.strong, { color: m.due > 0 ? colors.danger : colors.success }]}>{m.due > 0 ? `долг ${formatKopecks(m.due)}` : 'оплачено'}</Text> : null}</View>

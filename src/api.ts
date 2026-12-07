@@ -12,13 +12,22 @@ export function normalizeServerUrl(input: string): string {
     const decoded = JSON.parse(trimmed) as { serverUrl?: string; url?: string };
     candidate = decoded.serverUrl || decoded.url || candidate;
   } catch { /* invite may be a plain URL */ }
+  // Auto-prepend scheme when the user types a bare domain like "itftkdrm.ru" or "localhost:3919".
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(candidate)) {
+    if (/^(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(\/.*)?$/i.test(candidate)) candidate = `http://${candidate}`;
+    else if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/.*)?$/i.test(candidate)) candidate = `https://${candidate}`;
+  }
   let url: URL;
   try { url = new URL(candidate); }
   catch { throw new Error('Введите полный адрес сервера, например https://itftkdrm.ru'); }
+  // If a QR code points to the web app URL (e.g. https://site.ru/app/?server=...), unwrap it cleanly.
+  const embedded = url.searchParams.get('server');
+  if (embedded && embedded !== input) return normalizeServerUrl(embedded);
   const local = ['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('Адрес федерации должен использовать HTTPS');
   if (url.username || url.password) throw new Error('Адрес федерации не должен содержать пароль');
-  return url.origin + url.pathname.replace(/\/$/, '');
+  const cleanPath = url.pathname.replace(/\/+$/, '').replace(/\/app$/i, '');
+  return url.origin + cleanPath;
 }
 
 /** Default limit of one request; 45s gives slow mobile/VPN routes time to finish TLS + response. */

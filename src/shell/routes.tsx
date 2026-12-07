@@ -116,7 +116,7 @@ const screens: RouteScreens = {
   appVersionAdmin: (_route, { server, nav }) => <AppVersionAdmin base={server} onBack={nav.back} />,
   daysOff: (_route, { data, add, nav }) => <DaysOffScreen collections={data.collections} role={data.staff.role} onCommand={add} onBack={nav.back} />,
   priceList: (_route, { data, accent, add, nav }) => <PriceListScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back} />,
-  debtReminders: (_route, { data, accent, add, nav }) => <DebtRemindersScreen collections={data.collections} accent={accent} onCommand={add} onBack={nav.back} />,
+  debtReminders: (route, { data, accent, add, nav }) => <DebtRemindersScreen collections={data.collections} accent={accent} onCommand={add} onBack={nav.back} initialFamilyId={route.familyId} initialPeriod={route.period} />,
   parentMessages: (_route, { data, accent, add, nav }) => <ParentMessagesScreen collections={data.collections} accent={accent} onCommand={add} onBack={nav.back} />,
   duplicates: (_route, { data, accent, add, nav }) => <DuplicatesScreen collections={data.collections} role={data.staff.role} accent={accent} onCommand={add} onBack={nav.back}
     onOpenMerge={(pairId, reviewId) => nav.navigate({ name: 'athleteMerge', pairId, reviewId })} />,

@@ -7,8 +7,11 @@ describe('federation server address', () => {
     expect(() => normalizeServerUrl('thttp')).toThrow('Введите полный адрес сервера');
   });
 
-  it('accepts the HTTPS origin', () => {
+  it('accepts the HTTPS origin, bare domains and /app QR links', () => {
     expect(normalizeServerUrl('https://tkdrm.ru/')).toBe('https://tkdrm.ru');
+    expect(normalizeServerUrl('itftkdrm.ru')).toBe('https://itftkdrm.ru');
+    expect(normalizeServerUrl('https://itftkdrm.ru/app/')).toBe('https://itftkdrm.ru');
+    expect(normalizeServerUrl('https://itftkdrm.ru/app/?server=https%3A%2F%2Fitftkdrm.ru')).toBe('https://itftkdrm.ru');
   });
 });
 

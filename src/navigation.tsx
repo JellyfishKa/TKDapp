@@ -70,7 +70,7 @@ export type Route =
   /** «Прайс» (0.8.11, every role): the club's prices for parents; the administrator and club leaders edit it. */
   | { name: 'priceList' }
   /** «Напомнить об оплате» (0.9.0, every role): the VK bot reminds the parents of the athletes who owe for a month. */
-  | { name: 'debtReminders' }
+  | { name: 'debtReminders'; familyId?: string; period?: string }
   | { name: 'parentMessages' }
   /** «Возможные дубли» (0.9.0, every role): records with the same surname, name and birth date. */
   | { name: 'duplicates' }

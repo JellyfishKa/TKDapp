@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import type { AppData } from '../sync';
 import { foregroundOn } from '../theme';
@@ -27,6 +27,7 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
   const s = useStyles();
   const { width } = useWindowDimensions();
   const wide = width >= 960;
+  const [showAllUnfinished, setShowAllUnfinished] = useState(false);
   // 0.8.2: the screen stays mounted under the attendance overlay; recompute only when the data changes or a minute passes.
   const minute = Math.floor(now.getTime() / 60000);
   const { today, upcoming } = useMemo(() => homeLessons(data.collections, data.staff, data.outbox, data.idMappings, now), [data.collections, data.staff, data.outbox, data.idMappings, minute]);
@@ -55,7 +56,7 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
     </Section>
 
     {unfinished.length ? <Section title="Требует отметок" count={unfinished.length}>
-      {unfinished.slice(0, 3).map(target => {
+      {(showAllUnfinished ? unfinished : unfinished.slice(0, 3)).map(target => {
         const lesson = data.collections.lessons?.find(row => String(row.id) === target.lessonId);
         const group = data.collections.groups?.find(row => String(row.id) === target.groupId);
         return <Row key={target.lessonId} testID={`attendance-overdue-${target.lessonId}`} icon="warning"
@@ -63,7 +64,7 @@ export function TodayScreen({ data, now = new Date(), onMarkAttendance, onOpenAt
           subtitle={target.missing ? `Без отметки: ${target.missing}. Откройте занятие и заполните посещение.` : 'Укажите, проводилось ли занятие.'}
           onPress={() => onReviewLesson ? onReviewLesson(target) : onOpenAttendance()} />;
       })}
-      {unfinished.length > 3 ? <Button title="Открыть все занятия" kind="quiet" onPress={onOpenAttendance} /> : null}
+      {unfinished.length > 3 ? <Button title={showAllUnfinished ? 'Свернуть список' : `Показать все (${unfinished.length})`} kind="quiet" onPress={() => setShowAllUnfinished(v => !v)} /> : null}
     </Section> : null}
 
     <Section title="Требует внимания">
@@ -97,6 +98,7 @@ function LessonTile({ card, hero, now, showDay, onPress }: { card: LessonCard; h
   const s = useStyles();
   const { width } = useWindowDimensions();
   const wide = width >= 960;
+  const [showAllUnfinished, setShowAllUnfinished] = useState(false);
   const { accent, secondary, colors } = useUiTheme();
   const fg = hero ? foregroundOn(accent) : colors.ink;
   const sub = hero ? fg : colors.muted;

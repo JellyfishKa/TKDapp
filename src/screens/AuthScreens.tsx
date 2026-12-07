@@ -83,7 +83,7 @@ export function AuthScreen(p: AuthProps) {
     <Text style={s.lead}>{lead}</Text>
     {p.phase === 'login' ? <Text style={s.server}>Федерация: {p.server}</Text> : null}
     {p.phase === 'connect' ? <>
-      <Field label="Адрес сайта федерации" value={p.serverInput} onChangeText={p.setServerInput} placeholder="https://example.org" urlField testID="server-url-input" />
+      <Field label="Адрес сайта федерации" value={p.serverInput} onChangeText={p.setServerInput} placeholder="https://ваш-сервер.ru" hint="Можно ввести домен без https:// или отсканировать QR-код." urlField testID="server-url-input" onSubmit={p.onConnect} />
       <Button testID="server-url-continue" title="Продолжить" large onPress={p.onConnect} />
       <Button title="Сканировать QR-код" kind="outline" onPress={p.onScan} />
     </> : p.phase === 'login' ? <>
@@ -105,8 +105,8 @@ export function AuthScreen(p: AuthProps) {
           <Text style={s.scannerTitle}>QR-код федерации</Text>
           <Text style={s.scannerHint}>Наведите камеру на QR-код из приглашения.</Text>
         </View>
-        {p.cameraGranted ? <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => p.onScanned(data)} />
-          : <View style={{ padding: 20 }}><Empty title="Нет доступа к камере" detail="Разрешите доступ к камере в настройках телефона или браузера или введите адрес вручную." /></View>}
+        {p.cameraGranted ? <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (data?.trim()) p.onScanned(data.trim()); }} />
+          : <View style={{ padding: 20 }}><Empty title="Нет доступа к камере" detail="Разрешите доступ к камере в настройках телефона или браузера или введите адрес вручную." action="Запросить доступ к камере" onAction={p.onScan} /></View>}
         <View style={{ padding: 20, paddingBottom: insets.bottom + 20 }}><Button title="Закрыть" large accent="#FFFFFF" onPress={p.onCloseScanner} /></View>
       </View>
     </Modal>

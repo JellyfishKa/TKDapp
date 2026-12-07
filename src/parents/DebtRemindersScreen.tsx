@@ -10,21 +10,25 @@ import { Button, Card, Chips, confirmAction, Empty, Field, Icon, makeStyles, Not
 import { REMINDER_MAX, buildDebtReminder, debtorFamilies } from './debtReminders';
 import { PARENT_BOT_OFF_TEXT } from './parentBot';
 
-type Props = { collections: Collections; accent: string; onCommand: OnCommand; onBack: () => void };
+type Props = { collections: Collections; accent: string; onCommand: OnCommand; onBack: () => void; initialFamilyId?: string; initialPeriod?: string };
 
 /**
  * 0.9.0 «Напомнить об оплате»: the bot writes to the parents of the athletes of your groups who owe for the month.
  * The texts come from the debt rules of the payments tab; the sender may rewrite one or write his own for everybody.
  * The reminder only tells what is owed: nothing here creates or changes a charge or a payment (parentReminder.send).
  */
-export function DebtRemindersScreen({ collections, accent, onCommand, onBack }: Props) {
+export function DebtRemindersScreen({ collections, accent, onCommand, onBack, initialFamilyId, initialPeriod }: Props) {
   const s = useStyles();
   const { colors } = useUiTheme();
   const { license } = useLicense();
   const runner = useCommandRunner(onCommand);
   const now = currentPeriod();
-  const [period, setPeriod] = useState(now);
-  const [skipped, setSkipped] = useState<Record<string, boolean>>({});
+  const [period, setPeriod] = useState(initialPeriod || now);
+  const [skipped, setSkipped] = useState<Record<string, boolean>>(() => {
+    if (!initialFamilyId) return {};
+    const initialList = debtorFamilies(collections, initialPeriod || now);
+    return Object.fromEntries(initialList.filter(f => f.familyId !== initialFamilyId).map(f => [f.familyId, true]));
+  });
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState('');
   const [common, setCommon] = useState('');
