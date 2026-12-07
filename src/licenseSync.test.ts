@@ -46,7 +46,7 @@ beforeEach(() => { state.meta.clear(); state.outbox = []; state.conflicts = []; 
 
 it('bootstrap and changes cache the license; loadData hands it to the screens', async () => {
   const data = await acceptBootstrap({ federation: { name: 'Федерация' }, staff, collections: {}, cursor: '1', license: LICENSE });
-  expect(data.license).toMatchObject({ plan: 'base', usage: { athletes: 80, applications: { 7: 3 } } });
+  expect(data.license).toMatchObject({ plan: 'individual', usage: { athletes: 80, applications: { 7: 3 } } });
   state.license = { ...LICENSE, usage: { ...LICENSE.usage, athletes: 79 } };
   const next = await synchronize('https://fed.example', 'token', data);
   expect(next.license?.usage.athletes).toBe(79);
@@ -55,7 +55,7 @@ it('bootstrap and changes cache the license; loadData hands it to the screens', 
 it('an older server without a license keeps nothing limited, a cached license stays until a new one arrives', async () => {
   expect((await loadData(previous.federation, staff)).license).toBeUndefined();
   state.meta.set('license', JSON.stringify(LICENSE));
-  expect((await synchronize('https://fed.example', 'token', previous)).license?.plan).toBe('base');
+  expect((await synchronize('https://fed.example', 'token', previous)).license?.plan).toBe('individual');
 });
 
 it('a LICENSE_LIMIT refusal lands in «Требуют решения» with its code and the server message', async () => {

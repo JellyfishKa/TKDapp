@@ -63,7 +63,7 @@ describe('payment reminders to parents', () => {
     expect(buildDebtReminder(individual, families, { '2': 'Свой текст' })).toEqual({ ok: true, type: 'parentReminder.send',
       payload: { recipients: [{ familyId: 2, athleteIds: [3, 4], text: 'Свой текст' }] } });
     expect(buildDebtReminder(individual, families, {})).toMatchObject({ ok: true, payload: { recipients: [{ text: families[0].text }] } });
-    expect(buildDebtReminder(baseWithoutParents, families, {})).toEqual({ ok: false, error: PARENT_BOT_OFF_TEXT });
+    expect(buildDebtReminder(baseWithoutParents, families, {})).toMatchObject({ ok: true, payload: { recipients: [{ text: families[0].text }] } });
     expect(buildDebtReminder(individual, [{ ...families[0], parents: 0 }], {})).toEqual({ ok: false, error: 'Никто из выбранных родителей не подключён к боту VK.' });
     expect(buildDebtReminder(individual, families, { '2': 'а'.repeat(1001) })).toEqual({ ok: false, error: 'Текст напоминания — не длиннее 1000 символов.' });
     expect(buildDebtReminder(individual, families, { '2': '   ' })).toEqual({ ok: false, error: 'Введите текст напоминания.' });

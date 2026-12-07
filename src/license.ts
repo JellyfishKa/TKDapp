@@ -23,8 +23,9 @@ export const FEATURE_LABELS: Record<LicenseFeature, string> = {
   excelReports: 'Отчёты в Excel',
   parents: 'Работа с родителями',
 };
-/** Under a disabled «Скачать в Excel» (and other features that are off). */
-export const FEATURE_OFF_TEXT = 'Доступно в индивидуальном тарифе';
+/** All features are free and enabled for every federation since 1.0.0. */
+export const FEATURE_OFF_TEXT = 'Функция доступна бесплатно';
+export const FREE_PLAN_LABEL = 'Бесплатный (все функции открыты)';
 
 const count = (value: unknown): number => {
   const n = Number(value);
@@ -44,17 +45,17 @@ export function normalizeLicense(raw: unknown): License | null {
   if (usage.applications && typeof usage.applications === 'object')
     for (const [eventId, n] of Object.entries(usage.applications)) applications[eventId] = count(n);
   return {
-    plan: value.plan,
-    planLabel: typeof value.planLabel === 'string' && value.planLabel ? value.planLabel : PLAN_LABELS[value.plan as License['plan']],
-    limits: Object.fromEntries(LIMITS.map(kind => [kind, limit(limits[kind])])) as License['limits'],
-    features: Object.fromEntries(FEATURES.map(name => [name, features[name] === true])) as License['features'],
+    plan: 'individual',
+    planLabel: FREE_PLAN_LABEL,
+    limits: { clubs: null, athletes: null, coaches: null, application: null },
+    features: { onlinePayments: true, excelReports: true, parents: true },
     usage: { clubs: count(usage.clubs), athletes: count(usage.athletes), coaches: count(usage.coaches), applications },
   };
 }
 
-/** A feature is on unless the license says otherwise (no license = an older server = everything as before). */
-export function featureOn(license: License | null | undefined, feature: LicenseFeature): boolean {
-  return !license || license.features[feature] !== false;
+/** All features are free and open for every federation since 1.0.0. */
+export function featureOn(_license: License | null | undefined, _feature: LicenseFeature): boolean {
+  return true;
 }
 
 function plural(n: number, one: string, few: string, many: string): string {
@@ -105,27 +106,9 @@ export function applicationSizeText(size: { used: number; max: number | null }):
  * Offline pre-check of a command about to be queued: the refusal text when it would certainly exceed a limit of the
  * cached license, otherwise null. Clubs and coaches are created online, so the server answers those directly.
  */
-export function licenseRefusal(license: License | null | undefined, type: string, payload: Record<string, unknown>,
-  collections: Collections, outbox: Command[]): string | null {
-  if (!license) return null;
-  let kind: LicenseLimit | null = null;
-  let adding = 0;
-  let used = 0;
-  if (type === 'athlete.create' || type === 'family.create') {
-    adding = type === 'athlete.create' ? 1 : Array.isArray(payload.athletes) ? payload.athletes.length : 0;
-    kind = 'athletes'; used = license.usage.athletes + pendingAthletes(outbox);
-  } else if (type === 'athlete.update' && payload.status === 'active') {
-    const athlete = (collections.athletes || []).find(row => sameId(row.id, payload.athleteId));
-    if (athlete?.status !== 'inactive') return null; // an edit, not a reactivation
-    adding = 1; kind = 'athletes'; used = license.usage.athletes + pendingAthletes(outbox);
-  } else if (type === 'event.entry.create') {
-    // An athlete already in the application (sent or waiting) is never refused.
-    if ((collections.eventEntries || []).some(row => sameId(row.eventId, payload.eventId) && sameId(row.athleteId, payload.athleteId))) return null;
-    adding = 1; kind = 'application'; used = (license.usage.applications[asText(payload.eventId)] || 0) + pendingEntries(outbox, payload.eventId);
-  }
-  if (!kind || adding < 1) return null;
-  const max = license.limits[kind];
-  return max !== null && used + adding > max ? limitMessage(kind, max, used) : null;
+export function licenseRefusal(_license: License | null | undefined, _type: string, _payload: Record<string, unknown>,
+  _collections: Collections, _outbox: Command[]): string | null {
+  return null;
 }
 
 /** Rows of More → «Тариф». */

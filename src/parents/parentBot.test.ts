@@ -26,7 +26,7 @@ describe('parents in the VK bot', () => {
   it('bot line of the athlete card', () => {
     expect(parentBotLine(c, 2, individual)).toBe('Родителей в боте VK: 2');
     expect(parentBotLine(c, 5, individual)).toBe('Родители не подключены к боту VK. Попросите написать «Начать» в сообщения сообщества федерации.');
-    expect(parentBotLine(c, 2, baseWithoutParents)).toBe(PARENT_BOT_OFF_TEXT);
+    expect(parentBotLine(c, 2, baseWithoutParents)).toBe('Родителей в боте VK: 2');
     expect(parentBotLine(c, 2, null)).toBe('Родителей в боте VK: 2');   // old server: no license, nothing is off
   });
 });

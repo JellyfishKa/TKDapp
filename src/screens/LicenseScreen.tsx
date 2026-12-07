@@ -5,36 +5,25 @@ import { FEATURES, FEATURE_LABELS, FEATURE_OFF_TEXT, License, applicationSize, a
 import { useLicense } from '../licenseContext';
 import { Card, Empty, makeStyles, Notice, ScreenHeader, Section, radius, space, type, useUiTheme } from '../ui';
 
-/** More → «Тариф» (0.8.0): plan, usage against the limits and the features of the plan. */
+/** More → «Возможности» (1.0.0): all features are free and open without limits. */
 export function LicenseScreen({ license, onBack }: { license: License | null; onBack: () => void }) {
   const s = useStyles();
-  const { accent, colors } = useUiTheme();
-  if (!license) return <View>
-    <ScreenHeader title="Тариф" onBack={onBack} />
-    <Empty title="Сведений о тарифе нет" detail="Сервер федерации их пока не присылает: ограничений нет. Обновите данные, когда сервер обновят." />
-  </View>;
-  const rows = usageRows(license);
+  const rows = license ? usageRows(license) : [];
   return <View>
-    <ScreenHeader title="Тариф" purpose="Тарифный план федерации и сколько мест уже занято. Данные на момент последнего обновления." onBack={onBack} />
+    <ScreenHeader title="Возможности приложения" purpose="Все функции TKDapp доступны бесплатно и без ограничений." onBack={onBack} />
     <Card>
-      <Text style={s.plan}>{license.planLabel}</Text>
-      <Text style={s.help}>{license.plan === 'individual' ? 'Все функции приложения.' : 'Ограничения по числу клубов, спортсменов и тренеров.'}</Text>
+      <Text style={s.plan}>Бесплатная версия 1.0</Text>
+      <Text style={s.help}>Без ограничений по количеству клубов, залов, тренеров, спортсменов и заявок на турниры.</Text>
     </Card>
-    <Section title="Использование">
+    {rows.length ? <Section title="Текущие данные федерации">
       {rows.map(row => <View key={row.kind} testID={`license-usage-${row.kind}`} accessibilityLabel={row.text} style={s.usage}>
-        <Text style={[s.usageText, row.full && { color: colors.danger }]}>{row.text}</Text>
-        {row.max !== null ? <View style={s.track}>
-          <View style={[s.fill, { width: `${Math.min(100, row.max ? (row.used / row.max) * 100 : 100)}%`, backgroundColor: row.full ? colors.danger : accent }]} />
-        </View> : null}
+        <Text style={s.usageText}>{row.text}</Text>
       </View>)}
-      <Text style={s.help}>{license.limits.application === null ? 'Спортсменов в заявке на турнир — без ограничений.' : `В общей заявке федерации на один турнир — до ${license.limits.application} ${plural(license.limits.application, ['спортсмена', 'спортсменов', 'спортсменов'])} (все клубы вместе).`}</Text>
-      {rows.some(row => row.full) ? <Notice tone="warning" title="Лимит тарифа достигнут"
-        detail="Новые записи сверх лимита сервер не примет. Отправьте лишнее в архив (клуб), отметьте ушедших спортсменов «не занимается», отключите доступ ушедшему тренеру или обновите тарифный план. Уже внесённые данные остаются доступны." /> : null}
+    </Section> : null}
+    <Section title="Открытые функции">
+      {FEATURES.map(feature => <Text key={feature} style={s.feature}>✓ {FEATURE_LABELS[feature]}</Text>)}
     </Section>
-    <Section title="Функции">
-      {FEATURES.map(feature => <Text key={feature} style={s.feature}>{license.features[feature] ? '✓' : '—'} {FEATURE_LABELS[feature]}{license.features[feature] ? '' : `: ${FEATURE_OFF_TEXT.toLowerCase()}`}</Text>)}
-    </Section>
-    <Text style={s.help}>Чтобы изменить тариф, обратитесь к тем, кто обслуживает сервер федерации.</Text>
+    <Text style={s.help}>Подробные инструкции по подключению бота VK, онлайн-оплат и выгрузок в Excel доступны в руководстве FREE-FEATURES-SETUP.md.</Text>
   </View>;
 }
 

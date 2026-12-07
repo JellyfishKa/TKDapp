@@ -49,7 +49,7 @@ export function MoreScreen({ data, navigate, server = '' }: { data: AppData; nav
     </Section> : null}
 
     <Section title="Федерация">
-      <Row testID="license-open" icon="list" title="Тариф" subtitle={data.license ? `${data.license.planLabel}: ${usageRows(data.license).map(row => row.text.toLocaleLowerCase('ru')).join(', ')}` : 'Тарифный план и лимиты'}
+      <Row testID="license-open" icon="list" title="Возможности приложения" subtitle="Бесплатная версия: все функции открыты, без ограничений"
         onPress={() => navigate({ name: 'license' })} />
     </Section>
 
